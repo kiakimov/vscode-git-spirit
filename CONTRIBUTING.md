@@ -70,9 +70,13 @@ other VS Code windows first.
 
 ## The icon
 
-`media/panel-icon.svg` is the mark: a metro line with a branch that leaves it and rejoins it. The store icon
-(`media/icon.svg`, rendered to `media/icon.png`) and the status bar font
-(`media/gitmetro-icons.woff`, built by `scripts/build-icon-font.py`) are drawn from it.
+The status bar font (`media/gitmetro-icons.woff`, built by `scripts/build-icon-font.py`) has the earlier mark: a
+metro line with a branch that leaves it and rejoins it.
+
+The activity bar and panel icon (`media/panel-icon.svg`, one colour as VS Code draws it), the store icon (`media/icon.svg`, rendered with `rsvg-convert -w 256 -h 256 media/icon.svg -o media/icon.png`)
+and the log tab icon (`media/tab.svg`) are VS Code's Source Control mark, the `source-control` codicon
+([vscode-codicons](https://github.com/microsoft/vscode-codicons), CC BY 4.0); the last two with the line in
+blue and the branch in red. `media/tab-dirty-*.svg` is the blue dot a log tab shows while its repository has uncommitted files.
 
 ## Working on the UI in a browser
 

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'child_process';
-import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync, appendFileSync, realpathSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, appendFileSync, realpathSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import Module, { createRequire } from 'module';
@@ -294,6 +294,20 @@ test('crafted revision URIs and webview messages are refused', async () => {
   const outside = vscode.Uri.from({ scheme: 'gitmetro', path: '/etc/passwd', query: JSON.stringify({ root: '/', ref: 'HEAD' }) });
   assert.equal(await content.provideTextDocumentContent(outside), '');
   await assert.rejects(provider.onMessage({ type: 'review', hashes: ['--output=/tmp/x'] }));
+  // A URI showing one file but naming another in its query: nothing is served, nothing applied.
+  const head = g('rev-parse', 'HEAD');
+  const [shownFile, otherFile] = g('ls-files').split('\n');
+  const swapped = vscode.Uri.file(path.join(repo, shownFile)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: head, file: otherFile, change: { base: 'HEAD~1' } }) });
+  eq(await content.provideTextDocumentContent(swapped), '');
+  vlog.length = 0;
+  await globalThis.__commands['gitmetro.cherryPickFile'](swapped);
+  ok(!vlog.some((l) => l[0] === 'progress'), 'a URI that names another file than it shows runs nothing');
+  const back = vscode.Uri.from({ scheme: 'gitmetro', path: '/x', query: JSON.stringify({ root: repo, ref: head, file: '..\\..\\etc\\passwd' }) });
+  eq(await content.provideTextDocumentContent(back), '', 'a .. with a backslash is refused too');
+  mkdirSync(path.join(repo, 'not-a-root'), { recursive: true });
+  const inner = vscode.Uri.file(path.join(repo, 'not-a-root', shownFile)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: path.join(repo, 'not-a-root'), ref: head, file: shownFile }) });
+  eq(await content.provideTextDocumentContent(inner), '', 'a folder inside the repository is not a root: git would read the file of the top folder');
+  rmSync(path.join(repo, 'not-a-root'), { recursive: true, force: true });
   vlog.length = 0;
   await globalThis.__commands['gitmetro.cherryPickFile'](changeUri('HEAD', 'README.md', '--output=/tmp/gitmetro-pwned'));
   ok(!vlog.some((l) => l[0] === 'progress'), 'a crafted base runs no git command');
@@ -335,7 +349,7 @@ test('several repositories: one session each, a log tab per repository', async (
   await globalThis.__commands['gitmetro.openEditor'](second);
   const tab2 = globalThis.__panel;
   await provider.onMessage({ type: 'ready' }, tab2.webview);
-  eq(tab2.title, 'second');
+  eq(tab2.title, 'second [main]', 'the repository and its branch');
   eq(tab2.webview.sent.filter((m) => m.type === 'log').pop().rows.map((r) => r.subject), ['only commit in second']);
   await globalThis.__commands['gitmetro.openEditor'](repo);
   const tab1 = globalThis.__panel;
@@ -402,7 +416,7 @@ test('the review tab opens right of the log tab; from the panel, in the active e
   let refocused = 0;
   panel.reveal = () => refocused++;
   await provider.onMessage({ type: 'ready' }, panel.webview);
-  const commands = () => vlog.filter((l) => l[0] === 'command').map((l) => l[1]);
+  const commands = () => vlog.filter((l) => l[0] === 'command' && l[1] !== 'setContext').map((l) => l[1]);
   vlog.length = 0;
   await provider.onMessage({ type: 'review', hashes: [g('rev-parse', 'HEAD')] }, panel.webview);
   eq(commands(), ['workbench.action.focusSecondEditorGroup', 'vscode.changes', 'multiDiffEditor.collapseAll'], 'opens beside the log, files collapsed');
@@ -528,6 +542,206 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
   eq(last('state').state.local, { staged: 0, unstaged: 0 });
 });
 
+/** Makes each review VS Code opens an open, active tab, as the review tab looks for it; undo with the result. */
+function liveReviewTabs() {
+  const groups = vscode.window.tabGroups;
+  const original = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = (id, ...a) => {
+    const done = original(id, ...a);
+    if (id === 'vscode.changes') {
+      const tab = { label: a[0], isActive: true, group: { viewColumn: 2, isActive: true } };
+      groups.activeTabGroup.activeTab = tab;
+      groups.all = [{ tabs: [tab] }];
+    }
+    return done;
+  };
+  return () => {
+    vscode.commands.executeCommand = original;
+    groups.all = [];
+  };
+}
+
+test('from the review of uncommitted changes: stage, unstage and discard a file; the review shows the files as they are then', async () => {
+  const restore = liveReviewTabs();
+  const file = g('ls-files').split('\n')[0];
+  const sides = () => {
+    const rs = reviewed().resources;
+    return {
+      staged: rs.find(([, , r]) => r?.scheme === 'gitmetro' && query(r).file === file),
+      unstaged: rs.find(([, , r]) => r?.scheme === 'file' && r.path === path.join(repo, file)),
+    };
+  };
+  try {
+    appendFileSync(path.join(repo, file), 'an edit\n');
+    writeFileSync(path.join(repo, 'untracked-one.txt'), 'new\n');
+    await send({ type: 'reviewLocal', focus: true });
+    const [, left, right] = sides().unstaged;
+    eq(query(left).layer, 'unstaged', 'the index as the unstaged diff\x27s left side');
+    vlog.length = 0;
+    await globalThis.__commands['gitmetro.stageFile'](right);
+    eq(g('diff', '--cached', '--name-only'), file);
+    ok(sides().staged && !sides().unstaged, 'the review shows it staged now');
+    ok(!vlog.some((l) => l[1] === 'multiDiffEditor.collapseAll'), 'without collapsing the files again');
+    const stagedRight = sides().staged[2];
+    eq([query(stagedRight).ref, query(stagedRight).layer], [':index', 'staged']);
+    await globalThis.__commands['gitmetro.unstageFile'](stagedRight);
+    eq(g('diff', '--cached', '--name-only'), '');
+    ok(sides().unstaged && !sides().staged, 'and unstaged again');
+    await globalThis.__commands['gitmetro.unstageFile'](sides().unstaged[2]);
+    ok(vlog.some((l) => l[0] === 'info' && /no staged changes to unstage/.test(l[1])), 'nothing staged: says so');
+    answer('Discard Changes');
+    await globalThis.__commands['gitmetro.discardFile'](sides().unstaged[2]);
+    eq(g('status', '--porcelain', '--', file), '', 'the edit is gone');
+    answer('Delete File');
+    await globalThis.__commands['gitmetro.discardFile'](vscode.Uri.file(path.join(repo, 'untracked-one.txt')));
+    ok(!existsSync(path.join(repo, 'untracked-one.txt')), 'an untracked file is deleted (to the trash in VS Code)');
+  } finally {
+    restore();
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'untracked-one.txt'), { force: true });
+  }
+});
+
+test('file actions in the review: only its files, renames whole, no folders, nothing discarded that changed meanwhile', async () => {
+  const restore = liveReviewTabs();
+  const [a, b] = g('ls-files').split('\n').filter((f) => !f.includes('/'));
+  const cached = () => g('diff', '--cached', '--name-status');
+  const info = () => vlog.filter((l) => l[0] === 'info' || l[0] === 'error').map((l) => l[1]).join('\n');
+  const local = () => reviewed().resources;
+  try {
+    // A file not in the review is not acted on, whatever the menu hands over.
+    appendFileSync(path.join(repo, a), 'edit\n');
+    await send({ type: 'reviewLocal', focus: true });
+    writeFileSync(path.join(repo, 'outsider.txt'), 'x\n');
+    vlog.length = 0;
+    await globalThis.__commands['gitmetro.stageFile'](vscode.Uri.file(path.join(repo, 'outsider.txt')));
+    eq(cached(), '', 'a file the review does not show is not staged');
+    ok(/acts on the files of the review/.test(info()));
+    rmSync(path.join(repo, 'outsider.txt'));
+    // Discard: the file changes during the confirmation, its status does not.
+    const original = vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (...x) => (appendFileSync(path.join(repo, a), 'newer edit\n'), Promise.resolve('Discard Changes'));
+    try {
+      await globalThis.__commands['gitmetro.discardFile'](local().find(([, , r]) => r?.scheme === 'file')[2]);
+    } finally {
+      vscode.window.showWarningMessage = original;
+    }
+    ok(readFileSync(path.join(repo, a), 'utf8').endsWith('newer edit\n'), 'the newer edit stays');
+    ok(/changed while the confirmation was open/.test(info()));
+    g('checkout', '--', a);
+    // A staged rename unstages whole, from its HEAD side (which names the old path).
+    g('mv', a, 'renamed.txt');
+    await send({ type: 'reviewLocal', focus: true });
+    const [, headSide] = local().find(([, , r]) => r && query(r).file === 'renamed.txt');
+    eq(query(headSide).file, a);
+    await globalThis.__commands['gitmetro.unstageFile'](headSide);
+    eq(cached(), '', 'both paths left the index');
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'renamed.txt'), { force: true });
+    // A deletion staged, the file back as untracked: both states.
+    g('rm', '-q', '--cached', b);
+    const s = await provider.sessions.get(repo).git.fileState(b);
+    eq([s.staged, s.untracked], ['D', true]);
+    g('reset', '-q', '--hard');
+    // A folder in place of a file is not staged as a whole.
+    rmSync(path.join(repo, b));
+    mkdirSync(path.join(repo, b));
+    writeFileSync(path.join(repo, b, 'inside.txt'), 'x\n');
+    await send({ type: 'reviewLocal', focus: true });
+    vlog.length = 0;
+    await globalThis.__commands['gitmetro.stageFile'](local().find(([n]) => n.path === path.join(repo, b))[1]);
+    eq(cached(), '', 'nothing staged');
+    ok(/is a folder now/.test(info()));
+  } finally {
+    restore();
+    rmSync(path.join(repo, b), { recursive: true, force: true });
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'renamed.txt'), { force: true });
+    rmSync(path.join(repo, 'outsider.txt'), { force: true });
+  }
+});
+
+test('a refresh of the review after a file action never replaces a review asked for since; staged versions are read again', async () => {
+  const restore = liveReviewTabs();
+  const file = g('ls-files').split('\n')[0];
+  try {
+    appendFileSync(path.join(repo, file), 'edit\n');
+    await send({ type: 'reviewLocal', focus: true });
+    const since = provider.reviewTab.mark();
+    await send({ type: 'review', hashes: [g('rev-parse', 'HEAD')], focus: true });
+    const commit = reviewed();
+    await provider.reviewTab.refresh([], since);
+    eq(reviewed(), commit, 'the commit review stays, with its files');
+    // An open staged version hears that the index moved.
+    await send({ type: 'reviewLocal', focus: true });
+    const working = reviewed().resources.find(([, , r]) => r?.scheme === 'file')[2];
+    const index = vscode.Uri.file(path.join(repo, file)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: ':index', file, layer: 'staged' }) });
+    vscode.workspace.textDocuments.push({ uri: index });
+    const fired = [];
+    const sub = content.onDidChange((u) => fired.push(String(u)));
+    await globalThis.__commands['gitmetro.stageFile'](working);
+    sub.dispose();
+    ok(fired.includes(String(index)), 'the staged version is read again');
+  } finally {
+    vscode.workspace.textDocuments.length = 0;
+    restore();
+    g('reset', '-q', '--hard');
+  }
+});
+
+test('review comments on uncommitted changes go to the Varro chat draft, and leave when their diff changes', async () => {
+  const restore = liveReviewTabs();
+  const added = [];
+  const sent = new vscode.EventEmitter();
+  provider.comments.useSink({ available: () => true, add: async (items) => (added.push(...items), { accepted: items.map((i) => i.id), rejected: [] }), remove: async () => {}, onDidChange: sent.event });
+  const file = g('ls-files').split('\n')[0];
+  const full = path.join(repo, file);
+  const threads = globalThis.__commentController.threads;
+  try {
+    appendFileSync(full, 'staged line\n');
+    g('add', file);
+    appendFileSync(full, 'unstaged line\n');
+    await send({ type: 'reviewLocal', focus: true });
+    const rs = reviewed().resources;
+    const stagedRight = rs.find(([, , r]) => r?.scheme === 'gitmetro' && query(r).file === file)[2];
+    const [, unstagedLeft, working] = rs.find(([, , r]) => r?.scheme === 'file' && r.path === full);
+    ok(stagedRight.toString() !== unstagedLeft.toString(), 'the index is two documents, one per diff');
+    const t = (u) => { const x = provider.comments.target(u); return x && [x.layer, x.side]; };
+    eq([t(stagedRight), t(unstagedLeft), t(working)], [['staged', 'new'], ['unstaged', 'old'], ['unstaged', 'new']]);
+    const lines = readFileSync(full, 'utf8').split('\n').length - 1;
+    const ranges = await provider.comments.commentingRanges({ uri: working });
+    ok(ranges.enableFileComments && ranges.ranges.some((r) => r.start.line <= lines - 1 && r.end.line >= lines - 1), 'the changed lines take comments');
+    // A comment on the last line, the unstaged one.
+    const thread = provider.comments.controller.createCommentThread(working, new vscode.Range(lines - 1, 0, lines - 1, 0), []);
+    await provider.comments.add({ thread, text: 'Why this line?' });
+    await Promise.all(provider.comments.all().map((c) => c.queue));
+    eq(added.map(({ source, side, lineRanges, comment, path: p }) => ({ source, side, lineRanges, comment, p })), [
+      { source: 'unstaged', side: 'new', lineRanges: [{ startLine: lines, endLine: lines }], comment: 'Why this line?', p: full },
+    ]);
+    ok(/\+unstaged line/.test(added[0].excerpt), 'it quotes the line');
+    eq(thread.label, 'Unstaged change, new side');
+    // A comment on the whole file, from the menu on the staged side.
+    answer('The staged part looks off');
+    await globalThis.__commands['gitmetro.commentOnFile'](stagedRight);
+    await Promise.all(provider.comments.all().map((c) => c.queue));
+    eq([added[1].source, added[1].lineRanges, added[1].comment], ['staged', [], 'The staged part looks off']);
+    const fileThread = threads.at(-1);
+    eq(fileThread.uri.toString(), stagedRight.toString(), 'on the side the review shows');
+    // The unstaged diff changes: its comment is outdated; the staged one stays.
+    appendFileSync(full, 'another line\n');
+    await provider.sessions.get(repo).refreshLocal();
+    for (let i = 0; i < 50 && !thread.disposed; i++) await new Promise((r) => setTimeout(r, 20));
+    ok(thread.disposed && !fileThread.disposed, 'only the comment whose diff changed left');
+    // Varro sent the other one with a message.
+    sent.fire({ ids: [added[1].id], state: 'sent' });
+    ok(fileThread.disposed && provider.comments.all().length === 0);
+  } finally {
+    restore();
+    g('reset', '-q', '--hard');
+    await send({ type: 'refresh' });
+  }
+});
+
 test('an edit seen by VS Code Git recounts the uncommitted files only, and says so only when they moved', async () => {
   await send({ type: 'refresh' });
   const session = provider.sessions.get(repo);
@@ -549,7 +763,8 @@ test('a repository with uncommitted files gets a dot in the list and on its log 
   await globalThis.__commands['gitmetro.openEditor'](repo);
   const panel = globalThis.__panel;
   await provider.onMessage({ type: 'ready' }, panel.webview);
-  const listed = () => last('repos').repos.find((r) => r.root === repo);
+  // The list comes a moment after a change: summaries are batched.
+  const listed = () => last('repos')?.repos.find((r) => r.root === repo);
   const settle = async (dirty) => {
     for (let i = 0; i < 50 && listed()?.dirty !== dirty; i++) await new Promise((r) => setTimeout(r, 20));
   };
@@ -558,12 +773,12 @@ test('a repository with uncommitted files gets a dot in the list and on its log 
     await provider.sessions.get(repo).refreshLocal();
     await settle(true);
     eq(listed().dirty, true);
-    ok(String(panel.iconPath).endsWith('icon-dirty.svg'), 'the tab icon has the dot');
+    ok(String(panel.iconPath.dark).endsWith('tab-dirty-dark.svg'), 'the tab icon has the dot');
     g('checkout', '--', 'README.md');
     await provider.sessions.get(repo).refreshLocal();
     await settle(false);
     eq(listed().dirty, false);
-    ok(String(panel.iconPath).endsWith('icon.png'), 'and loses it');
+    ok(String(panel.iconPath.dark).endsWith('tab.svg'), 'and loses it');
   } finally {
     g('checkout', '--', 'README.md');
     panel.dispose();
@@ -602,9 +817,9 @@ test('the dot of a repository no log shows: VS Code Git seeing nothing is checke
     const panel = globalThis.__panel;
     await provider.onMessage({ type: 'ready' }, panel.webview);
     await provider.sessions.get(repo).refreshLocal();
-    await until(() => String(panel.iconPath).endsWith('icon-dirty.svg'));
+    await until(() => String(panel.iconPath.dark).endsWith('tab-dirty-dark.svg'));
     await provider.onMessage({ type: 'setRepo', root: other }, panel.webview);
-    ok(String(panel.iconPath).endsWith('icon.png'), 'the tab now shows the clean repository: no dot');
+    ok(String(panel.iconPath.dark).endsWith('tab.svg'), 'the tab now shows the clean repository: no dot');
     panel.dispose();
   } finally {
     g('checkout', '--', 'README.md');
@@ -961,7 +1176,7 @@ test('a log tab whose repository is deleted does not switch to another repositor
   for (let i = 0; i < 100 && !tab.webview.sent.some((m) => m.type === 'empty' || m.type === 'log'); i++) await new Promise((r) => setTimeout(r, 20));
   ok(tab.webview.sent.some((m) => m.type === 'empty'), 'the tab says its repository is gone');
   ok(!tab.webview.sent.some((m) => m.type === 'log'), 'the tab does not show another repository');
-  eq(tab.title, 'vanishing');
+  assert.match(tab.title, /^vanishing\b/);
   tab.dispose();
   vscode.workspace.workspaceFolders = saved;
   await provider.reload();

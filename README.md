@@ -61,6 +61,17 @@ Right-click inside a diff for **Show File History in GitMetro**, **Open This Ver
 change to cherry-pick from. Uncommitted files can be opened and their history shown, but not
 restored or cherry-picked.
 
+The review of uncommitted changes works on its files as [Flat Review](https://github.com/kiakimov/vscode-flat-review)
+does. Right-click inside a file's diff for **Stage File**, **Unstage File**, **Discard Unstaged
+Changes** (an untracked file goes to the trash), **Open File** and **Comment on File**; the
+same buttons show in the tab's title bar for the file in front, when VS Code tells which one it
+is. The review then shows the files as they are. With [Varro](https://github.com/kiakimov/opencode-varro) (`koltyakov.varro`)
+installed, the changed lines of a diff take review comments (the + in the gutter): each goes to
+the Varro chat draft at once, quoting the lines, and leaves the diff when Varro sends it, when
+you delete it, or when its diff changes. Varro takes comments on uncommitted changes only, not
+on commits. With Flat Review installed, it comments on the working files and GitMetro on the
+staged and index versions.
+
 ### Conflicts without the guesswork
 
 ![A merge stopped on a conflict, with keep ours / keep theirs and continue / abort](images/conflicts.png)
@@ -193,3 +204,6 @@ against a generated demo repository.
 ## License
 
 [MIT](LICENSE)
+
+The icon is the `source-control` icon of [VS Code Codicons](https://github.com/microsoft/vscode-codicons)
+by Microsoft, recoloured, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

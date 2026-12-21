@@ -40,6 +40,19 @@ export function setGitTrace(fn: ((line: string) => void) | undefined): void {
   traceGit = fn;
 }
 
+/** A file's uncommitted state, from git status: each letter is git's (M, A, D, R, U…). */
+export interface FileState {
+  path: string;
+  /** Its change in the index (HEAD to the index). */
+  staged?: string;
+  /** The path a rename (R) or copy (C) in the index came from. */
+  stagedFrom?: string;
+  /** Its change in the working tree (the index to the working tree); A for an untracked file. */
+  unstaged?: string;
+  untracked: boolean;
+  conflicted: boolean;
+}
+
 export class Git {
   constructor(readonly root: string, private readonly bin = 'git') {}
 
@@ -286,6 +299,50 @@ export class Git {
   }
 
   /** Untracked files, as paths from the repository root; ignored ones left out. */
+  /**
+   * Every uncommitted file's state, by path. From one status run of the whole repository, so a
+   * staged rename knows its old path; a path git lists twice (deleted in the index, back as an
+   * untracked file) has both of its states.
+   */
+  async uncommitted(): Promise<Map<string, FileState>> {
+    const out = await this.run(['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']);
+    const files = new Map<string, FileState>();
+    const parts = out.split('\0');
+    for (let i = 0; i < parts.length; i++) {
+      const e = parts[i];
+      if (e.length < 4) continue;
+      const [x, y, p] = [e[0], e[1], e.slice(3)];
+      // A rename or copy in the index is followed by the path it came from.
+      const from = x === 'R' || x === 'C' ? parts[++i] : undefined;
+      if (x === '!') continue;
+      const state = files.get(p) ?? { path: p, untracked: false, conflicted: false };
+      if (x === '?') {
+        state.untracked = true;
+        state.unstaged = 'A';
+      } else {
+        const conflicted = x === 'U' || y === 'U' || (x === 'A' && y === 'A') || (x === 'D' && y === 'D');
+        state.conflicted ||= conflicted;
+        if (conflicted) state.unstaged = 'U';
+        else {
+          if (x !== ' ') state.staged = x;
+          if (from) state.stagedFrom = from;
+          if (y !== ' ') state.unstaged = y;
+        }
+      }
+      files.set(p, state);
+    }
+    return files;
+  }
+
+  /**
+   * One file's uncommitted state; nothing when it has none. The old path of a staged rename (the
+   * path its HEAD side names) gives the rename, whose `path` is the new one.
+   */
+  async fileState(file: string): Promise<FileState | undefined> {
+    const all = await this.uncommitted();
+    return all.get(file) ?? [...all.values()].find((s) => s.staged === 'R' && s.stagedFrom === file);
+  }
+
   async untracked(): Promise<string[]> {
     const out = await this.run(['ls-files', '--others', '--exclude-standard', '-z']);
     return out.split('\0').filter(Boolean);

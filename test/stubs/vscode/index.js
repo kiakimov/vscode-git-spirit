@@ -18,15 +18,32 @@ const providers = (globalThis.__providers = {});
 const commands = (globalThis.__commands = {});
 let clip = '';
 const tabGroups = { all: [], activeTabGroup: { activeTab: undefined }, close: () => Promise.resolve(true), onDidChangeTabs: ev(), onDidChangeTabGroups: ev() };
+class EventEmitter {
+  constructor() { this.listeners = []; this.event = (f) => (this.listeners.push(f), { dispose: () => (this.listeners = this.listeners.filter((g) => g !== f)) }); }
+  fire(e) { this.listeners.forEach((f) => f(e)); }
+  dispose() {}
+}
 module.exports = {
   Uri,
+  EventEmitter,
+  version: '1.105.0',
+  CommentMode: { Editing: 0, Preview: 1 },
+  CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
+  // The review comments' controller, with the threads it made (globalThis.__commentController).
+  comments: {
+    createCommentController: (id, label) => (globalThis.__commentController = {
+      id, label, threads: [],
+      createCommentThread(uri, range, comments) { const t = { uri, range, comments, dispose() { t.disposed = true; } }; this.threads.push(t); return t; },
+      dispose() {},
+    }),
+  },
   RelativePattern: class { constructor(b, p) { this.base = b; this.pattern = p; } },
   ProgressLocation: { Notification: 15 },
   ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
   FileType: { File: 1, Directory: 2 },
   ThemeColor: class { constructor(id) { this.id = id; } },
   MarkdownString: class { constructor(v = '') { this.value = v; } appendMarkdown(t) { this.value += t; return this; } },
-  Range: class { constructor(a, b, c, d) { Object.assign(this, { a, b, c, d }); } },
+  Range: class { constructor(a, b, c, d) { Object.assign(this, { a, b, c, d, start: { line: a, character: b }, end: { line: c, character: d } }); } },
   StatusBarAlignment: { Left: 1, Right: 2 },
   ViewColumn: { Active: -1, Beside: -2 },
   workspace: {
@@ -37,10 +54,19 @@ module.exports = {
     onDidChangeConfiguration: ev(),
     onDidChangeTextDocument: ev(),
     onDidCloseTextDocument: ev(),
+    onDidSaveTextDocument: ev(),
+    textDocuments: [],
+    asRelativePath: (p) => String(p),
     createFileSystemWatcher: () => ({ onDidChange: ev(), onDidCreate: ev(), onDidDelete: ev(), dispose() {} }),
     registerTextDocumentContentProvider: (s, p) => ((providers[s] = p), { dispose() {} }),
-    fs: { stat: (u) => require('fs').promises.stat(u.fsPath).then((st) => ({ type: st.isDirectory() ? 2 : 1 })), readFile: (u) => require('fs').promises.readFile(u.fsPath).then((b) => new Uint8Array(b)) },
-    openTextDocument: (o) => (log.push(['openTextDocument', o]), Promise.resolve(o)),
+    fs: { stat: (u) => require('fs').promises.stat(u.fsPath).then((st) => ({ type: st.isDirectory() ? 2 : 1 })), readFile: (u) => require('fs').promises.readFile(u.fsPath).then((b) => new Uint8Array(b)), delete: (u) => require('fs').promises.rm(u.fsPath) },
+    // A file:// document has its lines, enough for a review comment on them.
+    openTextDocument: (o) => {
+      log.push(['openTextDocument', o]);
+      if (!(o instanceof Uri) || o.scheme !== 'file') return Promise.resolve(o);
+      const lines = require('fs').readFileSync(o.fsPath, 'utf8').split('\n');
+      return Promise.resolve({ uri: o, lineCount: lines.length, lineAt: (i) => ({ text: lines[i] }) });
+    },
   },
   window: {
     registerWebviewViewProvider: (id, p) => ((providers[id] = p), { dispose() {} }),
@@ -59,6 +85,8 @@ module.exports = {
     onDidChangeVisibleTextEditors: ev(),
     onDidChangeActiveColorTheme: ev(),
     onDidChangeWindowState: ev(),
+    onDidChangeActiveTextEditor: ev(),
+    activeTextEditor: undefined,
     activeColorTheme: { kind: 2 },
     visibleTextEditors: [],
     createOutputChannel: () => Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'appendLine', 'show', 'dispose'].map((k) => [k, () => {}])),
@@ -91,6 +119,6 @@ module.exports = {
       return Promise.resolve();
     },
   },
-  extensions: { getExtension: () => undefined },
+  extensions: { getExtension: () => undefined, onDidChange: ev() },
   env: { shell: '/bin/bash', clipboard: { writeText: (t) => ((clip = t), Promise.resolve()), readText: () => Promise.resolve(clip) }, openExternal: (u) => log.push(['openExternal', String(u)]) },
 };

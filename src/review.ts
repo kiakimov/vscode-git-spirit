@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { driveCase } from './content';
 import type { ReviewResource } from './session';
 
 /** VS Code's commands that focus an editor group by its position; one past the last group creates it. */
@@ -13,6 +14,12 @@ const openTabs = (): vscode.Tab[] => vscode.window.tabGroups.all.flatMap((group)
 const isReview = (tab: vscode.Tab | undefined, title: string): tab is vscode.Tab =>
   !!tab && tab.label.startsWith(title) && (MultiDiffInput ? tab.input instanceof MultiDiffInput : tab.input === undefined);
 
+/** What the review tab showed, and the last review asked for, at one moment. */
+export interface ReviewMark {
+  shown: ReviewRequest | undefined;
+  issued: number;
+}
+
 /** What one review shows, and where the log that asked for it is. */
 export interface ReviewRequest {
   /** From `reserve()`, taken before git ran: a later reservation makes this request stale. */
@@ -25,6 +32,10 @@ export interface ReviewRequest {
   focus: boolean;
   /** Gives the keyboard back to the log. */
   refocus(): void;
+  /** The repository whose uncommitted changes it shows: its files can be staged, discarded, commented on. */
+  local?: string;
+  /** The same review again after a change to its files: files stay as they are, not all collapsed. */
+  keepLayout?: boolean;
 }
 
 /**
@@ -39,6 +50,8 @@ export class ReviewTab implements vscode.Disposable {
   private key = '';
   private issued = 0;
   private requested: ReviewRequest | undefined;
+  /** The last review opened: shown again, with new files, after a file in it is staged or discarded. */
+  private shown: ReviewRequest | undefined;
   private opening: Promise<void> | undefined;
   private readonly subscriptions: vscode.Disposable[];
 
@@ -46,9 +59,51 @@ export class ReviewTab implements vscode.Disposable {
     // The editor context menu offers GitMetro's file actions while the review tab is in front.
     const sync = () => {
       const tab = this.find();
-      void vscode.commands.executeCommand('setContext', 'gitmetro.reviewActive', !!tab?.isActive && tab.group.isActive);
+      const active = !!tab?.isActive && tab.group.isActive;
+      void vscode.commands.executeCommand('setContext', 'gitmetro.reviewActive', active);
+      void vscode.commands.executeCommand('setContext', 'gitmetro.reviewUncommitted', active && !!this.shown?.local);
+      this.onDidChange?.();
     };
+    this.sync = sync;
     this.subscriptions = [vscode.window.tabGroups.onDidChangeTabs(sync), vscode.window.tabGroups.onDidChangeTabGroups(sync)];
+  }
+
+  private readonly sync: () => void;
+  /** The review tab came to the front, went behind, or shows something else. */
+  onDidChange?: () => void;
+
+  /** The repository whose uncommitted changes the open review tab shows, if it does. */
+  get local(): string | undefined {
+    return this.find() ? this.shown?.local : undefined;
+  }
+
+  /** Whether the review tab is the editor in front. */
+  get active(): boolean {
+    const tab = this.find();
+    return !!tab?.isActive && tab.group.isActive;
+  }
+
+  /** Taken before git reads the files for `refresh`: what the tab shows then, and the last review asked for. */
+  mark(): ReviewMark {
+    return { shown: this.shown, issued: this.issued };
+  }
+
+  /**
+   * Shows the open review again with new files (a file was staged): where it is, in the same
+   * layout. Only if nothing else was asked for or shown since `mark`: that one wins.
+   */
+  refresh(resources: ReviewResource[], since: ReviewMark): Promise<void> {
+    const last = this.shown;
+    if (!last || last !== since.shown || this.issued !== since.issued || !this.find()) return Promise.resolve();
+    return this.open({ ...last, ticket: this.reserve(), resources, logColumn: undefined, focus: true, keepLayout: true, refocus: () => {} });
+  }
+
+  /** Whether the open review tab shows this file version (or working copy). */
+  shows(uri: vscode.Uri): boolean {
+    // VS Code writes a drive letter in lower case when it hands a URI back.
+    const keyOf = (u: vscode.Uri) => `${u.scheme}:${driveCase(u.path)}?${u.query}`;
+    const key = keyOf(uri);
+    return !!this.find() && !!this.shown?.resources.some((r) => r.some((u) => !!u && keyOf(u) === key));
   }
 
   dispose(): void {
@@ -105,8 +160,10 @@ export class ReviewTab implements vscode.Disposable {
     // Files start collapsed: the list first, each diff a click away (or Expand All). VS Code's
     // Collapse All acts on the active editor: only when that is the tab just opened, not another
     // one with the same title that the user switched to meanwhile.
-    if (this.title && !before.has(opened!)) await vscode.commands.executeCommand('multiDiffEditor.collapseAll').then(undefined, (e) => this.log.debug(`review: collapse all: ${e instanceof Error ? e.message : e}`));
+    if (this.title && !before.has(opened!) && !r.keepLayout) await vscode.commands.executeCommand('multiDiffEditor.collapseAll').then(undefined, (e) => this.log.debug(`review: collapse all: ${e instanceof Error ? e.message : e}`));
     this.key = this.title ? key : '';
+    this.shown = this.title ? r : undefined;
+    this.sync();
     if (previous && previous !== opened && openTabs().includes(previous) && !(await vscode.window.tabGroups.close(previous, true))) {
       this.log.warn(`review: the previous review tab "${previous.label}" did not close`);
     }

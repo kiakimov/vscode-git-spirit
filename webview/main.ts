@@ -414,7 +414,10 @@ function renderSidebar(): void {
         const where = r.branch || (r.head ? `detached ${r.head.slice(0, 7)}` : 'no commits');
         const op = r.operation ? `<span class="badge warn" title="${esc(r.operation)} in progress${r.conflicts ? `, ${r.conflicts} conflict${r.conflicts === 1 ? '' : 's'}` : ''}">${r.conflicts ? `⚠${r.conflicts}` : r.operation}</span>` : '';
         const track = r.ahead || r.behind ? `${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}` : '';
-        return `<div ${item} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw"></span><span class="muted-ic">${icons.mark}</span>${r.dirty ? '<span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span>' : ''}<span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}</span></div>`;
+        return `<div ${item} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw"></span>${
+          // The dot takes the mark's place, so the names stay in one column.
+          r.dirty ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>' : `<span class="muted-ic">${icons.mark}</span>`
+        }<span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}</span></div>`;
       }
       if (n.kind === 'worktree') {
         const w = n.worktree!;

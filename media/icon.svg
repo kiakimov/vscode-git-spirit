@@ -6,14 +6,13 @@
     </linearGradient>
   </defs>
   <rect width="128" height="128" rx="28" fill="url(#bg)"/>
-  <!-- A metro line with a branch that leaves and rejoins it: branch and merge. Hollow stations, as in the log. -->
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="11">
-    <path d="M46 12V116" stroke="#3b82f6"/>
-    <path d="M46 32L75.63 59.89Q80 64 75.63 68.11L46 96" stroke="#f05252"/>
-  </g>
-  <g fill="#0f1729" stroke="#fff" stroke-width="5">
-    <circle cx="46" cy="32" r="8.5"/>
-    <circle cx="46" cy="96" r="8.5"/>
-    <circle cx="80" cy="64" r="8.5"/>
+  <!-- VS Code's Source Control mark (the source-control codicon, CC BY 4.0): the line in blue,
+       the branch that leaves it in red. The same as the log tab's icon, media/tab.svg. -->
+  <g transform="translate(16 16) scale(4)" fill="none" stroke-width="1.6" stroke-linecap="round">
+    <path d="M17.25 11.25C17.25 12.9 15.9 14.25 14.25 14.25H9.75C8.1 14.25 6.75 15.6 6.75 17.25" stroke="#f05252"/>
+    <circle cx="17.25" cy="8.25" r="3" stroke="#f05252"/>
+    <path d="M6.75 6.75V17.25" stroke="#3b82f6"/>
+    <circle cx="6.75" cy="3.75" r="3" stroke="#3b82f6"/>
+    <circle cx="6.75" cy="20.25" r="3" stroke="#3b82f6"/>
   </g>
 </svg>

@@ -1,8 +1,9 @@
+import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { revUri, shortRef, WORKTREE } from './content';
+import { Layer, revUri, shortRef, WORKTREE } from './content';
 import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
 import { GraphLayout } from './graph';
 import type { Commit, FileChange, LogFilter, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from './protocol';
@@ -35,8 +36,9 @@ export type ReviewResource = [vscode.Uri, vscode.Uri | undefined, vscode.Uri | u
 /**
  * Starts a review; call it before running git. The function it returns shows the files in the
  * review tab, unless a later review was started meanwhile. `focus`: move the keyboard there.
+ * `local`: the repository whose uncommitted changes it shows, which its files can be staged in.
  */
-export type ReviewOpener = () => (title: string, resources: ReviewResource[], focus?: boolean) => Promise<void>;
+export type ReviewOpener = () => (title: string, resources: ReviewResource[], focus?: boolean, local?: string) => Promise<void>;
 
 
 export interface Config {
@@ -60,6 +62,11 @@ export interface SessionHost {
   summaryChanged(): void;
   /** git can't be run for this repository any more (or at all). */
   repoProblem(session: RepoSession, message: string): void;
+  /**
+   * The uncommitted files may have changed (a status run finished): their diffs, which review
+   * comments are on, are read again. `byGitMetro`: a file was staged or discarded from GitMetro.
+   */
+  filesChanged(session: RepoSession, byGitMetro: boolean): Promise<void>;
 }
 
 /**
@@ -215,7 +222,8 @@ export class RepoSession implements vscode.Disposable {
     this.setDirty(status.staged + status.unstaged > 0, run);
   }
 
-  private async refreshLocal(): Promise<void> {
+  /** `notify`: tell the host the files may have changed; a file action does that itself, once. */
+  private async refreshLocal(notify = true): Promise<void> {
     const run = ++this.statusRuns;
     const status = await this.git.status('all');
     if (run !== this.statusRuns) return;
@@ -224,6 +232,7 @@ export class RepoSession implements vscode.Disposable {
       return;
     }
     this.setDirty(status.staged + status.unstaged > 0, run);
+    if (notify) void this.host.filesChanged(this, false);
     if (status.staged === this.local.staged && status.unstaged === this.local.unstaged) return;
     this.local = { staged: status.staged, unstaged: status.unstaged };
     this.post({ type: 'local', local: this.local });
@@ -273,6 +282,7 @@ export class RepoSession implements vscode.Disposable {
         this.dirty = status.staged + status.unstaged > 0;
         if (showsLog) this.local = { staged: status.staged, unstaged: status.unstaged };
       }
+      void this.host.filesChanged(this, false);
     }
     const operation = await git.operation(head.branch, status?.conflicts);
     // Conflicts from our own per-file cherry-pick: name the commit, not a stash.
@@ -433,11 +443,11 @@ export class RepoSession implements vscode.Disposable {
     const base = (await git.head()).hash;
     const [staged, unstaged, untracked] = await Promise.all([git.diffStaged(base), git.diffUnstaged(), git.untracked()]);
     const files = [
-      ...this.reviewFiles(base, INDEX, staged, true),
-      ...this.reviewFiles(INDEX, WORKTREE, [...unstaged, ...untracked.map((p) => ({ status: 'A' as const, path: p }))]),
+      ...this.reviewFiles(base, INDEX, staged, true, 'staged'),
+      ...this.reviewFiles(INDEX, WORKTREE, [...unstaged, ...untracked.map((p) => ({ status: 'A' as const, path: p }))], false, 'unstaged'),
     ];
     if (this.tooManyToShow(files.length, focus, reply)) return;
-    await show('Uncommitted changes', files, focus);
+    await show('Uncommitted changes', files, focus, this.root);
   }
 
   /**
@@ -445,16 +455,16 @@ export class RepoSession implements vscode.Disposable {
    * by its version when `byVersion` (the staged block, so a file in both blocks stays two files).
    * VS Code's Open File opens the right side, or the left one for a deleted file.
    */
-  private reviewFiles(base: string, target: string, files: FileChange[], byVersion = false): ReviewResource[] {
+  private reviewFiles(base: string, target: string, files: FileChange[], byVersion = false, layer?: Layer): ReviewResource[] {
     const root = this.git.root;
     // Only a commit's change can be cherry-picked; the index or the working tree has none.
     const commit = !!base && base !== INDEX && target !== INDEX && target !== WORKTREE;
     return files.map((f) => {
-      const left = f.status === 'A' || !base ? undefined : revUri(root, base, f.oldPath ?? f.path);
+      const left = f.status === 'A' || !base ? undefined : revUri(root, base, f.oldPath ?? f.path, undefined, layer);
       // The old path only for a rename: a copy's source is a different file, with its own change.
       const change = commit ? { base, ...(f.status === 'R' && f.oldPath ? { renamedFrom: f.oldPath } : {}) } : undefined;
-      const right = f.status === 'D' ? undefined : revUri(root, target, f.path, change);
-      const name = f.status === 'D' || byVersion ? (right ?? left ?? revUri(root, base, f.path)) : vscode.Uri.file(path.join(root, f.path));
+      const right = f.status === 'D' ? undefined : revUri(root, target, f.path, change, layer);
+      const name = f.status === 'D' || byVersion ? (right ?? left ?? revUri(root, base, f.path, undefined, layer)) : vscode.Uri.file(path.join(root, f.path));
       return [name, left, right];
     });
   }
@@ -503,6 +513,121 @@ export class RepoSession implements vscode.Disposable {
     }
     if (await this.confirm(`Replace local ${file} with the version from ${shortRef(ref)}? What is staged stays as it is.`, 'Replace'))
       await this.exec(`Restore ${file}`, ['restore', `--source=${ref}`, '--worktree', '--', file], { env: LITERAL_PATHS });
+  }
+
+  // ---------------------------------------------------- uncommitted files
+
+  /**
+   * Stages every change of a file, a deletion included; the working copy stays as it is. A file in
+   * conflict with its markers still in it is staged only once the user says so.
+   */
+  async stageFile(file: string): Promise<void> {
+    const state = await this.git.fileState(file);
+    if (!state?.unstaged) return nothingTo('stage', file);
+    file = state.path;
+    if (!(await this.onePath('Stage', file, true))) return;
+    if (state.conflicted && (await hasConflictMarkers(path.join(this.root, file))) && !(await this.confirm(`${file} still contains conflict markers. Stage it anyway?`, 'Stage'))) return;
+    await this.fileAction(`Stage ${file}`, () => this.git.run(['--literal-pathspecs', 'add', '-A', '--', file]));
+  }
+
+  /**
+   * Moves a file's staged change back to the working tree, which stays as it is. A staged rename
+   * gives its old path back too; a copy leaves its source alone. Before the first commit, the file
+   * just leaves the index.
+   */
+  async unstageFile(file: string): Promise<void> {
+    const state = await this.git.fileState(file);
+    if (!state?.staged) return nothingTo('unstage', file);
+    file = state.path;
+    const paths = [file, ...(state.staged === 'R' && state.stagedFrom ? [state.stagedFrom] : [])];
+    for (const p of paths) if (!(await this.onePath('Unstage', p, false))) return;
+    await this.fileAction(`Unstage ${file}`, () => this.git.run(['--literal-pathspecs', 'reset', '--quiet', '--', ...paths]));
+  }
+
+  /**
+   * Drops a file's unstaged change: the working copy goes back to the staged version, which stays.
+   * An untracked file goes to the trash. Nothing happens if the file changed while the user decided:
+   * its state, its staged version and its content are compared, right before the change.
+   */
+  async discardFile(file: string): Promise<void> {
+    const state = await this.git.fileState(file);
+    if (!state?.unstaged) return nothingTo('discard', file);
+    file = state.path;
+    if (state.conflicted) {
+      vscode.window.showInformationMessage(`${file} is in conflict: resolve it first.`);
+      return;
+    }
+    const before = await this.discardKey(file);
+    const keeps = state.staged ? ' The staged change is kept.' : '';
+    const confirmed = state.untracked
+      ? await this.confirm(`Delete the untracked file ${file}? It is moved to the trash.`, 'Delete File')
+      : await this.confirm(`Discard the unstaged changes in ${file}?${keeps} This cannot be undone.`, 'Discard Changes');
+    if (!confirmed) return;
+    const target = vscode.Uri.file(path.join(this.root, file));
+    await this.fileAction(`Discard ${file}`, async () => {
+      if ((await this.discardKey(file)) !== before) throw new Error(`${file} changed while the confirmation was open. Nothing was discarded; review it again.`);
+      if (state.untracked) return vscode.workspace.fs.delete(target, { useTrash: true });
+      await assertRestorable(this.root, file);
+      await this.git.run(['--literal-pathspecs', 'checkout', '--', file]);
+    });
+  }
+
+  /** What a discard depends on: the file's state, its staged version, and what the working copy holds. */
+  private async discardKey(file: string): Promise<string> {
+    const full = path.join(this.root, file);
+    const stat = await fs.lstat(full).catch(() => undefined);
+    const content = !stat ? 'missing' : stat.isSymbolicLink() ? `link ${await fs.readlink(full)}` : stat.isFile() ? hashOf(await fs.readFile(full)) : `kind ${stat.mode}`;
+    const [state, index] = await Promise.all([this.git.fileState(file), this.git.run(['--literal-pathspecs', 'ls-files', '-s', '--', file])]);
+    return JSON.stringify([state, index, content]);
+  }
+
+  /**
+   * Refuses a file action on a path that now stands for several files: a folder in place of a
+   * file, in the working tree, the index or HEAD, which git would take whole. A submodule is one.
+   */
+  private async onePath(action: string, file: string, worktree: boolean): Promise<boolean> {
+    try {
+      await this.assertOnePath(file, worktree);
+      return true;
+    } catch (e) {
+      void vscode.window.showErrorMessage(`${action} ${file} failed: ${e instanceof Error ? e.message : e}`);
+      return false;
+    }
+  }
+
+  private async assertOnePath(file: string, worktree: boolean): Promise<void> {
+    const git = this.git;
+    const [index, head] = await Promise.all([
+      git.run(['--literal-pathspecs', 'ls-files', '-s', '-z', '--', file]),
+      git.run(['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', file], { allowFail: true }),
+    ]);
+    // Each line ends with its path after a tab: only this very path, in any conflict stage.
+    const paths = (out: string) => out.split('\0').filter(Boolean).map((l) => l.slice(l.indexOf('\t') + 1));
+    const gitlink = /^160000 /.test(index) || /^160000 /.test(head);
+    if ([...paths(index), ...paths(head)].some((p) => p !== file)) throw new Error(`${file} holds several files now; GitMetro stages one file at a time`);
+    if (worktree && !gitlink && (await fs.lstat(path.join(this.root, file)).catch(() => undefined))?.isDirectory()) {
+      throw new Error(`${file} is a folder now; GitMetro stages one file at a time`);
+    }
+  }
+
+  /** Runs a quick change to one uncommitted file, then shows the files as they are now. */
+  private async fileAction(title: string, run: () => Promise<unknown>): Promise<void> {
+    if (this.busy) {
+      vscode.window.setStatusBarMessage(`GitMetro: ${this.busy} is still running`, 3000);
+      return;
+    }
+    this.busy = title;
+    try {
+      await run();
+    } catch (e) {
+      this.log.error(`${title}: ${e instanceof Error ? e.message : e}`);
+      void vscode.window.showErrorMessage(`${title} failed: ${readableGitError(e instanceof Error ? e.message : String(e))}`);
+    } finally {
+      this.busy = undefined;
+      // One recount, and one look at the files after it (not one per step).
+      await this.refreshLocal(false).catch((e) => this.fail(e));
+      await this.host.filesChanged(this, true);
+    }
   }
 
   // -------------------------------------------------------------- actions
@@ -1090,5 +1215,34 @@ export class RepoSession implements vscode.Disposable {
         return;
       }
     }
+  }
+}
+
+/** Whether a file still has a line that starts a conflict's ours or theirs part. */
+async function hasConflictMarkers(file: string): Promise<boolean> {
+  const text = await fs.readFile(file, 'utf8').catch(() => '');
+  return /^(<{7}|>{7})( |$)/m.test(text);
+}
+
+const hashOf = (content: string | Uint8Array): string => createHash('sha1').update(content).digest('hex');
+
+/** Says a file has nothing a file action could act on. */
+function nothingTo(action: string, file: string): void {
+  vscode.window.showInformationMessage(`${file} has no ${action === 'unstage' ? 'staged' : 'unstaged'} changes to ${action}.`);
+}
+
+/**
+ * Refuses a restore that would make git remove a folder in the file's place: git deletes it with
+ * everything in it, untracked files too, and nothing goes to the trash.
+ */
+async function assertRestorable(root: string, file: string): Promise<void> {
+  const parts = file.split('/');
+  for (let i = 1; i < parts.length; i++) {
+    const parent = parts.slice(0, i).join('/');
+    const stat = await fs.lstat(path.join(root, parent)).catch(() => undefined);
+    if (stat && !stat.isDirectory()) throw new Error(`${parent} is no longer a folder; restoring ${file} would remove it`);
+  }
+  if ((await fs.lstat(path.join(root, file)).catch(() => undefined))?.isDirectory()) {
+    throw new Error(`${file} is a folder now (or a submodule); restoring it as a file would remove the folder with its contents`);
   }
 }

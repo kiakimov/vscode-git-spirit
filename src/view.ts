@@ -1,11 +1,13 @@
 import { randomBytes } from 'crypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Change, SCHEME, WORKTREE } from './content';
+import { ReviewComments } from './comments';
+import { Change, isRepoPath, Layer, readRevision, SCHEME, WORKTREE } from './content';
 import { assertRev, Git, INDEX, isSafeRev, readableGitError, setGitTrace } from './git';
 import type { LogFilter, Palette, RepoSummary, ToHost, ToView } from './protocol';
 import { ReviewTab } from './review';
 import { Config, mapLimit, RepoSession, ReviewOpener, SessionHost } from './session';
+import { VarroSink } from './varro';
 
 const REPO_KEY = 'gitmetro.repo';
 /** Repositories starting at once in the background: each runs several git commands. */
@@ -18,6 +20,12 @@ function norm(p: string): string {
 }
 
 type Mode = 'full' | 'sidebar' | 'log';
+
+/** Compares tab icons, which are a URI or a light and a dark one. */
+function iconKey(icon: vscode.WebviewPanel['iconPath']): string {
+  if (!icon) return '';
+  return icon instanceof vscode.Uri ? icon.toString() : `${icon.light.toString()} ${icon.dark.toString()}`;
+}
 
 /**
  * What VS Code's Git sees: its conflicts, and whether anything changed. Read only when needed: each
@@ -111,10 +119,28 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   readonly log = vscode.window.createOutputChannel('GitMetro', { log: true });
   /** One review tab for every view: the changes of the commits last selected in any of them. */
   private readonly reviewTab = new ReviewTab(this.log);
+  /** Review comments on the uncommitted changes in the review tab, for the Varro chat, as Flat Review makes them. */
+  readonly comments: ReviewComments;
+  /** Of several file-state checks under way, only the last one sets the context key. */
+  private fileStateRun = 0;
 
   constructor(readonly ctx: vscode.ExtensionContext) {
     setGitTrace((line) => this.log.trace(line));
+    const sink = new VarroSink();
+    this.comments = new ReviewComments(
+      {
+        repoAt: (root) => (this.repos.includes(norm(root)) ? norm(root) : undefined),
+        git: (root) => this.sessions.get(root)?.git ?? new Git(root, this.gitBin()),
+        localReview: () => this.reviewTab.local,
+      },
+      sink,
+      this.log,
+    );
+    this.reviewTab.onDidChange = () => void this.syncFileState();
     this.disposables.push(
+      sink,
+      this.comments,
+      vscode.window.onDidChangeActiveTextEditor(() => this.syncFileState()),
       this.log,
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.discover()),
       vscode.workspace.onDidChangeConfiguration((e) => this.configChanged(e)),
@@ -122,6 +148,20 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       // to the window checks for changes. Cheap: the log only reloads when refs moved.
       vscode.window.onDidChangeWindowState((w) => w.focused && this.sessions.forEach((s) => this.visible(s) && s.scheduleRefresh(100))),
     );
+  }
+
+  /** A repository's index may have changed: the extension has open staged versions read again. */
+  onIndexChanged?: (root: string) => void;
+
+  async filesChanged(session: RepoSession, byGitMetro: boolean): Promise<void> {
+    this.onIndexChanged?.(session.root);
+    void this.comments.repoChanged(session.root);
+    void this.syncFileState();
+    // Staged or discarded from the review tab: it shows the files as they are now.
+    if (byGitMetro && this.reviewTab.local === session.root) {
+      const since = this.reviewTab.mark();
+      await session.reviewLocal(() => (_title, resources) => this.reviewTab.refresh(resources, since), () => {}, true).catch((e) => this.log.warn(`review: ${e instanceof Error ? e.message : e}`));
+    }
   }
 
   repoProblem(session: RepoSession, message: string): void {
@@ -212,15 +252,23 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       for (const v of this.views.values()) this.postRepos(v);
       for (const [root, panel] of this.editors) {
         const icon = this.tabIcon(root);
-        if (String(panel.iconPath) !== String(icon)) panel.iconPath = icon;
+        if (iconKey(panel.iconPath) !== iconKey(icon)) panel.iconPath = icon;
+        // The branch in the title follows a checkout.
+        const title = this.tabTitle(root);
+        if (panel.title !== title) panel.title = title;
       }
     }, 150);
   }
 
-  /** A log tab's icon: GitMetro's, with a blue dot while the repository has files not committed yet. */
-  private tabIcon(root: string): vscode.Uri {
-    const dirty = this.sessions.get(root)?.summary?.dirty;
-    return vscode.Uri.joinPath(this.ctx.extensionUri, 'media', dirty ? 'icon-dirty.svg' : 'icon.png');
+  /**
+   * A log tab's icon, on no background: GitMetro's mark, or the repository list's blue dot while the
+   * repository has files not committed yet. One for light themes, one for dark.
+   */
+  private tabIcon(root: string): { light: vscode.Uri; dark: vscode.Uri } {
+    const icon = (file: string) => vscode.Uri.joinPath(this.ctx.extensionUri, 'media', file);
+    if (this.sessions.get(root)?.summary?.dirty) return { light: icon('tab-dirty-light.svg'), dark: icon('tab-dirty-dark.svg') };
+    // The mark's blue and red read on light and dark themes alike.
+    return { light: icon('tab.svg'), dark: icon('tab.svg') };
   }
 
   private summaries(): RepoSummary[] {
@@ -414,9 +462,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
   }
 
-  /** A log tab's title: the repository's folder name; the GitMetro icon marks the tab. */
+  /** A log tab's title: the repository's folder name and its branch, 'rsm-billing [main]'; the GitMetro icon marks the tab. */
   private tabTitle(root: string): string {
-    return path.basename(root);
+    const s = this.sessions.get(root)?.summary;
+    const where = s?.branch || (s?.head ? `detached ${s.head.slice(0, 7)}` : '');
+    return where ? `${path.basename(root)} [${where}]` : path.basename(root);
   }
 
   /**
@@ -608,9 +658,9 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       };
       const review: ReviewOpener = () => {
         const ticket = this.reviewTab.reserve();
-        return (title, resources, focus = false) =>
+        return (title, resources, focus = false, local) =>
           // A view closed meanwhile gets no keyboard back.
-          this.reviewTab.open({ ticket, title, resources, focus, logColumn: v.column?.(), refocus: () => this.views.has(v.webview) && v.focus?.() });
+          this.reviewTab.open({ ticket, title, resources, focus, local, logColumn: v.column?.(), refocus: () => this.views.has(v.webview) && v.focus?.() });
       };
       await session.handle(m, this.diffColumn(v), reply, others, review);
     }
@@ -658,26 +708,17 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
    * when it belongs to a repository of this workspace.
    */
   private revisionOf(uri: vscode.Uri | undefined): { root: string; ref: string; file: string; change?: Change } | undefined {
-    if (uri?.scheme !== SCHEME) return undefined;
-    let q: { root?: unknown; ref?: unknown; file?: unknown; change?: { base?: unknown; renamedFrom?: unknown } };
-    try {
-      q = JSON.parse(uri.query) as typeof q;
-    } catch {
-      return undefined;
-    }
-    // A revision, or the index (the staged side of uncommitted changes).
-    if (typeof q.root !== 'string' || typeof q.ref !== 'string' || (q.ref !== INDEX && !isSafeRev(q.ref))) return undefined;
-    const root = norm(q.root);
-    // From the query; a URI made before the file moved there has it as the path.
-    const file = typeof q.file === 'string' ? q.file : uri.path.slice(1);
-    const safePath = (p: unknown): p is string => typeof p === 'string' && !!p && !p.split('/').includes('..') && !p.includes('\0') && !path.isAbsolute(p);
-    if (!this.repos.includes(root) || !safePath(file)) return undefined;
+    const r = uri && readRevision(uri);
+    if (!r) return undefined;
+    const root = norm(r.root);
+    if (!this.repos.includes(root)) return undefined;
+    const { ref, file } = r;
     // The change only when every part of it is sound; the rest of the URI still works without it.
-    const c = q.change;
-    const change = c && typeof c.base === 'string' && isSafeRev(c.base) && (c.renamedFrom === undefined || safePath(c.renamedFrom))
+    const c = r.query.change as { base?: unknown; renamedFrom?: unknown } | undefined;
+    const change = c && typeof c.base === 'string' && isSafeRev(c.base) && (c.renamedFrom === undefined || isRepoPath(c.renamedFrom))
       ? { base: c.base, ...(c.renamedFrom ? { renamedFrom: c.renamedFrom } : {}) }
       : undefined;
-    return { root, ref: q.ref, file, change };
+    return { root, ref, file, change };
   }
 
   /** Applies the change of one file shown in the review tab to the working tree. */
@@ -689,6 +730,85 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       return;
     }
     await (await this.session(r.root)).applyFileChange(r.change.base, r.ref, r.file, r.change.renamedFrom);
+  }
+
+  // ------------------------------------------------ uncommitted changes in review
+
+  /**
+   * The uncommitted file a command from the review tab acts on: a side of a diff the review of
+   * uncommitted changes shows, the one the menu was opened on. From a title button (which gets the
+   * tab, not a file), the file in front of it. Any other file is refused: the menus' context keys
+   * are the window's, so a command may come from another editor. `layer`: the change of that side.
+   */
+  private localFileOf(arg: unknown, quiet = false): { root: string; file: string; layer: Layer } | undefined {
+    const root = this.reviewTab.local;
+    const fromMenu = arg instanceof vscode.Uri && (arg.scheme === SCHEME || arg.scheme === 'file');
+    const uri = fromMenu ? arg : this.reviewTab.active ? vscode.window.activeTextEditor?.document.uri : undefined;
+    const found = root && uri && this.reviewTab.shows(uri) ? this.localSide(root, uri) : undefined;
+    if (!found && !quiet) vscode.window.showInformationMessage('GitMetro acts on the files of the review of uncommitted changes: right-click inside one of its diffs.');
+    return found;
+  }
+
+  private localSide(root: string, uri: vscode.Uri): { root: string; file: string; layer: Layer } | undefined {
+    if (uri.scheme === SCHEME) {
+      const r = readRevision(uri);
+      const layer = r?.query.layer;
+      if (!r || norm(r.root) !== root || (layer !== 'staged' && layer !== 'unstaged')) return undefined;
+      return { root, file: r.file, layer };
+    }
+    // The working copy: the unstaged diff's right side.
+    const file = path.relative(root, uri.fsPath).split(path.sep).join('/');
+    return isRepoPath(file) ? { root, file, layer: 'unstaged' } : undefined;
+  }
+
+  async stageFile(arg: unknown): Promise<void> {
+    const f = this.localFileOf(arg);
+    if (f) await (await this.session(f.root)).stageFile(f.file);
+  }
+
+  async unstageFile(arg: unknown): Promise<void> {
+    const f = this.localFileOf(arg);
+    if (f) await (await this.session(f.root)).unstageFile(f.file);
+  }
+
+  async discardFile(arg: unknown): Promise<void> {
+    const f = this.localFileOf(arg);
+    if (f) await (await this.session(f.root)).discardFile(f.file);
+  }
+
+  /** Opens the working copy, which the staged change shows only as its read-only index version. */
+  async openWorkingFile(arg: unknown): Promise<void> {
+    const f = this.localFileOf(arg);
+    if (!f) return;
+    const uri = vscode.Uri.file(path.join(f.root, f.file));
+    try {
+      await vscode.workspace.fs.stat(uri);
+    } catch {
+      vscode.window.showInformationMessage(`${f.file} is deleted in the working tree: there is no file to open.`);
+      return;
+    }
+    await vscode.commands.executeCommand('vscode.open', uri, { preview: false });
+  }
+
+  async commentOnFile(arg: unknown): Promise<void> {
+    const f = this.localFileOf(arg);
+    if (f) await this.comments.commentOnFile(f.root, f.file, f.layer);
+  }
+
+  /**
+   * gitmetro.fileState: the uncommitted state of the file in front in the review of uncommitted
+   * changes (staged, unstaged, partial, untracked, conflicted), for its title buttons.
+   */
+  private async syncFileState(): Promise<void> {
+    const run = ++this.fileStateRun;
+    const local = this.reviewTab.active ? this.reviewTab.local : undefined;
+    const f = local ? this.localFileOf(undefined, true) : undefined;
+    let state = '';
+    if (f && f.root === local) {
+      const s = await this.sessions.get(f.root)?.git.fileState(f.file).catch(() => undefined);
+      state = !s ? '' : s.conflicted ? 'conflicted' : s.staged && s.unstaged ? 'partial' : s.untracked ? 'untracked' : s.staged ? 'staged' : 'unstaged';
+    }
+    if (run === this.fileStateRun) void vscode.commands.executeCommand('setContext', 'gitmetro.fileState', state);
   }
 
   /** Opens a file version from the review tab in an editor of its own; the working copy as it is. */
