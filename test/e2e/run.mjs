@@ -65,7 +65,9 @@ const H = `(() => {
   async function menu(label) {
     await frame();
     const items = [...document.querySelectorAll('.menu .item')];
-    const it = items.find((i) => i.textContent.trim().startsWith(label));
+    // A check column, in menus of on/off options, comes before the label.
+    const text = (i) => (i.querySelector('.check') ? i.textContent.slice(i.querySelector('.check').textContent.length) : i.textContent).trim();
+    const it = items.find((i) => text(i).startsWith(label));
     if (!it) throw new Error('menu item "' + label + '" not in: ' + items.map((i) => i.textContent.trim()).join(' | '));
     if (it.classList.contains('disabled')) throw new Error('menu item disabled: ' + label);
     it.click();
@@ -76,8 +78,18 @@ const H = `(() => {
   return {
     // Commits loaded, as the list counts them (not the uncommitted-changes row or "Loading more…").
     total: () => +(document.getElementById('spacer').dataset.rows || 0),
-    meta: () => ({ on: document.getElementById('tMeta').getAttribute('aria-pressed') === 'true', row: rowH(), lines: rows().filter((r) => r.querySelector('.meta')).length, top: Math.round(document.getElementById('list').scrollTop / rowH()) }),
-    async toggleMeta() { document.getElementById('tMeta').click(); await frame(); return true; },
+    // "on" is the check on Author and Date in the View menu, which is opened and closed again to read it.
+    async meta() {
+      document.getElementById('tView').click();
+      await frame();
+      const item = [...document.querySelectorAll('.menu .item')].find((i) => i.textContent.includes('Author and Date'));
+      if (!item) throw new Error('no Author and Date in the View menu');
+      const on = item.querySelector('.check')?.textContent === '✓';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await frame();
+      return { on, row: rowH(), lines: rows().filter((r) => r.querySelector('.meta')).length, top: Math.round(document.getElementById('list').scrollTop / rowH()) };
+    },
+    async toggleMeta() { document.getElementById('tView').click(); await menu('Author and Date'); return true; },
     async scrollToRow(i) { document.getElementById('list').scrollTop = i * rowH(); await frame(); return true; },
     // Hovers a control (its icon, if it has one) and returns the hint that GitMetro draws.
     async tip(sel) {
@@ -96,7 +108,8 @@ const H = `(() => {
     // re-render the rows and leave us holding a detached element.)
     async rowMenu(text, label) { fire(await findRow(text), 'contextmenu'); await menu(label); return true; },
     async search(text) { const i = document.getElementById('textFilter'); i.value = text; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await frame(); return true; },
-    async chip(which, label) { document.querySelector('[data-f="' + which + '"]').click(); await frame(); const it = [...document.querySelectorAll('.popup .item')].find((i) => i.textContent.includes(label)); if (!it) throw new Error('picker item ' + label); it.click(); await frame(); return true; },
+    // Picks a filter value the way a user adds a filter: the Filter menu, then the filter's picker.
+    async chip(which, label) { document.getElementById('tFilter').click(); await menu({ branch: 'Branch', user: 'Author', date: 'Date', paths: 'Path' }[which]); const it = [...document.querySelectorAll('.popup .item')].find((i) => i.textContent.includes(label)); if (!it) throw new Error('picker item ' + label); it.click(); await frame(); return true; },
     async clearChip(which) { const x = document.querySelector('[data-clear="' + which + '"]'); if (x) x.click(); await frame(); return true; },
     chipText: (which) => document.querySelector('[data-f="' + which + '"]')?.textContent.trim(),
     jumps: () => [...document.querySelectorAll('.row .jump')].map((j) => j.getAttribute('data-jump')),
@@ -278,10 +291,10 @@ try {
   });
 
   await check('buttons show hover hints', async () => {
-    eq(await gm(log, `tip('#tMeta')`), 'Show author and date', 'toolbar button, pointer on its icon');
+    eq(await gm(log, `tip('#tView')`), 'View options', 'toolbar button, pointer on its icon');
     eq(await gm(log, `tip('#tFetch')`), 'Fetch this repository from its remotes', 'toolbar button, pointer on its icon');
-    eq(await gm(log, `tip('[data-f="user"]')`), 'Filter by author', 'filter chip');
-    eq(await vs.eval(`document.getElementById('tMeta').getAttribute('aria-label')`, log), 'Show author and date', 'icon button keeps its accessible name');
+    eq(await gm(log, `tip('#tFilter')`), 'Filter by branch, author, date or path', 'filter button');
+    eq(await vs.eval(`document.getElementById('tView').getAttribute('aria-label')`, log), 'View options', 'icon button keeps its accessible name');
   });
 
   await check('clicking a branch in the side bar shows only that branch, its tip selected', async () => {

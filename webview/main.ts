@@ -126,14 +126,13 @@ app.innerHTML = `
     <button class="iconbtn" id="tSidebar" title="Toggle branches">${icons.panelLeft}</button>
     <div class="search query">${icons.search}<input id="textFilter" placeholder="Search messages or hash" spellcheck="false">
       <button class="toggle" id="tCase" title="Match case" aria-pressed="false">Aa</button><button class="toggle" id="tRegex" title="Regular expression" aria-pressed="false">.*</button></div>
+    <button class="iconbtn" id="tFilter" title="Filter by branch, author, date or path" aria-haspopup="menu">${icons.filter}</button>
     <span class="chips" id="filters"></span>
     <span class="grow"></span>
     <select class="repo-select" id="repoSelect" title="Repository" aria-label="Repository" hidden></select>
     <button class="iconbtn" id="tFetch" title="Fetch this repository from its remotes">${icons.fetch}</button>
     <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
-    <button class="iconbtn" id="tBody" title="Show commit descriptions">${icons.text}</button>
-    <button class="iconbtn" id="tMeta" title="Show author and date">${icons.person}</button>
-    <button class="iconbtn" id="tHash" title="Show hash column">${icons.hash}</button>
+    <button class="iconbtn" id="tView" title="View options" aria-haspopup="menu">${icons.eye}</button>
   </div>
   <div class="progress" id="progress"></div>
   <div class="opbar" id="opbar" hidden></div>
@@ -159,10 +158,6 @@ function layout(): void {
   sidebar.hidden = !ui.showSidebar;
   $('split1').hidden = !ui.showSidebar;
   $('tSidebar').classList.toggle('on', ui.showSidebar);
-  for (const [id, on] of [['tHash', ui.showHash], ['tMeta', ui.showMeta], ['tBody', ui.showBody]] as const) {
-    $(id).classList.toggle('on', on);
-    $(id).setAttribute('aria-pressed', String(on));
-  }
   $('hHash').hidden = !ui.showHash;
   document.body.style.setProperty('--row', `${rowH()}px`);
   if (!SIDEBAR) document.body.classList.toggle('narrow', list.clientWidth < 640);
@@ -697,16 +692,43 @@ function applyFilter(f: LogFilter, send = true): void {
   }
 }
 
-function renderFilters(): void {
-  const chip = (id: string, name: string, value: string | undefined) =>
-    `<button class="chip${value ? ' active' : ''}" data-f="${id}" title="${esc(value ?? `Filter by ${name.toLowerCase()}`)}"><span>${esc(value ?? name)}</span>${value ? `<span class="x" data-clear="${id}" title="Clear the ${name.toLowerCase()} filter">${icons.close}</span>` : icons.chevronDown}</button>`;
+type FilterId = 'branch' | 'user' | 'date' | 'paths';
+
+/** Each filter of the Filter menu: its name, the filter keys it sets, and its picker. */
+const FILTERS: { id: FilterId; name: string; keys: (keyof LogFilter)[]; pick: (anchor: HTMLElement) => void }[] = [
+  { id: 'branch', name: 'Branch', keys: ['branches'], pick: branchPicker },
+  { id: 'user', name: 'Author', keys: ['authors'], pick: userPicker },
+  { id: 'date', name: 'Date', keys: ['since', 'until'], pick: datePicker },
+  { id: 'paths', name: 'Path', keys: ['paths', 'lines', 'follow'], pick: pathsPicker },
+];
+
+/** What a set filter shows on its chip; undefined while the filter is not set. */
+function filterValue(id: FilterId): string | undefined {
   const many = (xs: string[] | undefined, fmt = (s: string) => s) => (xs?.length ? (xs.length === 1 ? fmt(xs[0]) : `${fmt(xs[0])} +${xs.length - 1}`) : undefined);
-  const date = filter.since || filter.until ? [filter.since && `since ${filter.since}`, filter.until && `until ${filter.until}`].filter(Boolean).join(', ') : undefined;
-  $('filters').innerHTML =
-    chip('branch', 'Branch', many(filter.branches, refLabel)) +
-    chip('user', 'Author', many(filter.authors, (a) => (a === state?.me ? 'Me' : a))) +
-    chip('date', 'Date', date) +
-    chip('paths', 'Path', filter.lines ? `${filter.lines.path.split('/').pop()}:${filter.lines.start}${filter.lines.end > filter.lines.start ? '–' + filter.lines.end : ''}` : many(filter.paths, (p) => (p.split('/').pop() || p) + (filter.follow ? ' (renames)' : '')));
+  if (id === 'branch') return many(filter.branches, refLabel);
+  if (id === 'user') return many(filter.authors, (a) => (a === state?.me ? 'Me' : a));
+  if (id === 'date') return filter.since || filter.until ? [filter.since && `since ${filter.since}`, filter.until && `until ${filter.until}`].filter(Boolean).join(', ') : undefined;
+  return filter.lines ? `${filter.lines.path.split('/').pop()}:${filter.lines.start}${filter.lines.end > filter.lines.start ? '–' + filter.lines.end : ''}` : many(filter.paths, (p) => (p.split('/').pop() || p) + (filter.follow ? ' (renames)' : ''));
+}
+
+/** The current filter without the given ones. A search typed but not applied yet is kept, not lost. */
+function withoutFilters(ids: FilterId[]): LogFilter {
+  clearTimeout(textTimer);
+  const f = { ...filter, text: textFilter.value.trim() };
+  for (const d of FILTERS) if (ids.includes(d.id)) for (const k of d.keys) delete f[k];
+  return f;
+}
+
+function renderFilters(): void {
+  // The Filter button adds a filter; only the ones set take room in the toolbar, as chips.
+  const set = FILTERS.map((d) => ({ ...d, value: filterValue(d.id) })).filter((d) => d.value);
+  $('filters').innerHTML = set
+    .map(
+      ({ id, name, value }) =>
+        `<button class="chip active" data-f="${id}" title="${esc(value!)}"><span>${esc(value!)}</span><span class="x" data-clear="${id}" title="Clear the ${name.toLowerCase()} filter">${icons.close}</span></button>`,
+    )
+    .join('');
+  $('tFilter').classList.toggle('on', set.length > 0);
 }
 
 $('filters').addEventListener('click', (e) => {
@@ -714,18 +736,23 @@ $('filters').addEventListener('click', (e) => {
   const clear = t.closest<HTMLElement>('[data-clear]');
   if (clear) {
     e.stopPropagation();
-    const f = { ...filter };
-    const which = clear.dataset.clear;
-    if (which === 'branch') delete f.branches;
-    if (which === 'user') delete f.authors;
-    if (which === 'date') delete f.since, delete f.until;
-    if (which === 'paths') delete f.paths, delete f.lines, delete f.follow;
-    applyFilter(f);
+    applyFilter(withoutFilters([clear.dataset.clear as FilterId]));
     return;
   }
   const btn = t.closest<HTMLElement>('[data-f]');
   if (!btn) return;
-  ({ branch: branchPicker, user: userPicker, date: datePicker, paths: pathsPicker } as Record<string, (a: HTMLElement) => void>)[btn.dataset.f!]?.(btn);
+  FILTERS.find((d) => d.id === btn.dataset.f)?.pick(btn);
+});
+
+$('tFilter').addEventListener('click', () => {
+  const btn = $('tFilter');
+  const r = btn.getBoundingClientRect();
+  const set = FILTERS.filter((d) => filterValue(d.id));
+  showMenu(r.left, r.bottom + 2, [
+    ...FILTERS.map((d): MenuItem => ({ label: `${d.name}…`, run: () => d.pick(btn), checked: set.includes(d) })),
+    'sep',
+    { label: 'Clear All Filters', run: () => applyFilter(withoutFilters(FILTERS.map((d) => d.id))), disabled: !set.length },
+  ]);
 });
 
 function toggleIn(xs: string[] | undefined, x: string, multi: boolean): string[] {
@@ -820,9 +847,14 @@ const toggleUi = (key: 'showSidebar' | 'showHash' | 'showMeta' | 'showBody') => 
   renderRows();
 };
 $('tSidebar').addEventListener('click', toggleUi('showSidebar'));
-$('tHash').addEventListener('click', toggleUi('showHash'));
-$('tMeta').addEventListener('click', toggleUi('showMeta'));
-$('tBody').addEventListener('click', toggleUi('showBody'));
+$('tView').addEventListener('click', () => {
+  const r = $('tView').getBoundingClientRect();
+  showMenu(r.left, r.bottom + 2, [
+    { label: 'Commit Descriptions', run: toggleUi('showBody'), checked: ui.showBody },
+    { label: 'Author and Date', run: toggleUi('showMeta'), checked: ui.showMeta },
+    { label: 'Hash Column', run: toggleUi('showHash'), checked: ui.showHash },
+  ]);
+});
 $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));

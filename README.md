@@ -37,7 +37,7 @@ machine.
 - Branch and tag labels sit on the commit in the line's colour. A local branch that
   matches its upstream shows as one label with a ☁ mark.
 - Under its subject, a commit shows its description and its author and time on small lines;
-  toolbar buttons hide either. A badge says how many files it changed.
+  the View menu in the toolbar hides either. A badge says how many files it changed.
 - Files not committed yet get a row of their own at the top: how many are staged and unstaged,
   and on which branch. Select it to review them: what is staged, then what is not (untracked
   files too); a file changed in both shows in both.
@@ -120,8 +120,9 @@ worktree say where.
 
 ![Searching commit messages, with the matches highlighted](images/search.png)
 
-Search messages or jump to a hash, with match-case and regex toggles. Filter by
-branch, author (including **Me**), date and path. Right-click a file anywhere and pick
+Search messages or jump to a hash, with match-case and regex toggles. The Filter button
+filters by branch, author (including **Me**), date and path; each filter set shows as a chip
+that changes or clears it. Right-click a file anywhere and pick
 **Show File History in GitMetro**.
 
 ### Everyday actions

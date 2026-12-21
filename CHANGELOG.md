@@ -16,8 +16,14 @@
   change. The "In branches" list went with the inspector; images show as binary files.
 - The Author and When columns are gone: the author and date (now with the time) show in small
   type under each commit subject, and the commit's description on a line of its own. The
-  person and text buttons in the toolbar show or hide them. A badge on each commit says how
-  many files it changed.
+  View menu in the toolbar shows or hides them, and the hash column. A badge on each commit
+  says how many files it changed.
+- The toolbar fits on one line: one Filter button takes the place of the Branch, Author, Date
+  and Path chips, and only the filters set show as chips. Clear All Filters clears them at once
+  and keeps a search still being typed.
+- Menus take the keyboard focus and tell screen readers what they hold and which options are
+  on; closing one puts the focus back where it was. Tab closes a menu, and the first ↑ goes
+  to its last item.
 - Buttons show hover hints again. Electron on macOS rarely shows native title tooltips in
   webviews, so GitMetro draws its own. Fetch says it fetches this repository from its remotes.
 - Files not committed yet show as a row at the top ("1 staged file, 7 unstaged files", and the

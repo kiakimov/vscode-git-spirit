@@ -36,13 +36,19 @@ export function fullDate(sec: number): string {
 
 // ------------------------------------------------------------------ menus
 
-export type MenuItem = { label: string; run: () => void; disabled?: boolean; key?: string } | 'sep';
+/** `checked` set on any item gives the menu a check column, for menus of on/off options. */
+export type MenuItem = { label: string; run: () => void; disabled?: boolean; key?: string; checked?: boolean } | 'sep';
 
 let openPopup: HTMLElement | null = null;
+// Where the keyboard was before a popup took it: it goes back there when the popup closes.
+let returnFocus: Element | null = null;
 
 export function closePopup(): void {
+  const hadFocus = !!openPopup?.contains(document.activeElement);
   openPopup?.remove();
   openPopup = null;
+  if (hadFocus && returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+  returnFocus = null;
 }
 
 function place(node: HTMLElement, x: number, y: number): void {
@@ -56,14 +62,27 @@ function place(node: HTMLElement, x: number, y: number): void {
 
 export function showMenu(x: number, y: number, items: MenuItem[]): void {
   closePopup();
+  returnFocus = document.activeElement;
   const menu = el('div', 'menu');
+  // A real menu for screen readers: it takes the focus, and the arrow keys move it between the items.
+  menu.setAttribute('role', 'menu');
+  menu.tabIndex = -1;
   const live = items.filter((i, n) => !(i === 'sep' && (n === 0 || items[n - 1] === 'sep' || n === items.length - 1)));
+  const checks = live.some((i) => i !== 'sep' && i.checked !== undefined);
   for (const it of live) {
     if (it === 'sep') {
-      menu.appendChild(el('div', 'sep'));
+      const sep = el('div', 'sep');
+      sep.setAttribute('role', 'separator');
+      menu.appendChild(sep);
       continue;
     }
-    const row = el('div', 'item' + (it.disabled ? ' disabled' : ''), `<span>${esc(it.label)}</span>${it.key ? `<span class="key">${esc(it.key)}</span>` : ''}`);
+    const check = checks ? `<span class="check" aria-hidden="true">${it.checked ? '✓' : ''}</span>` : '';
+    const row = el('div', 'item' + (it.disabled ? ' disabled' : ''), `${check}<span>${esc(it.label)}</span>${it.key ? `<span class="key">${esc(it.key)}</span>` : ''}`);
+    // An action (Clear All Filters) in a menu of options stays a plain item.
+    row.setAttribute('role', it.checked !== undefined ? 'menuitemcheckbox' : 'menuitem');
+    row.tabIndex = -1;
+    if (it.checked !== undefined) row.setAttribute('aria-checked', String(it.checked));
+    if (it.disabled) row.setAttribute('aria-disabled', 'true');
     row.addEventListener('mousedown', (e) => e.preventDefault());
     row.addEventListener('click', () => {
       closePopup();
@@ -73,6 +92,7 @@ export function showMenu(x: number, y: number, items: MenuItem[]): void {
   }
   openPopup = menu;
   place(menu, x, y);
+  menu.focus({ preventScroll: true });
   keyNav(menu, '.item:not(.disabled)');
 }
 
@@ -84,10 +104,16 @@ function keyNav(container: HTMLElement, selector: string, input?: HTMLInputEleme
       return;
     }
     const items = [...container.querySelectorAll<HTMLElement>(selector)];
+    if (e.key === 'Tab') {
+      // The focus leaves: so does the popup, or a later Enter would still pick its item.
+      closePopup();
+      return;
+    }
     if (e.key === 'Escape') {
       closePopup();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      hot = (hot + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      // The first ↑ goes to the last item.
+      hot = hot < 0 && e.key === 'ArrowUp' ? items.length - 1 : (hot + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
     } else if (e.key === 'Enter') {
       if (hot < 0 && input && items.length) hot = 0;
       items[hot]?.click();
@@ -98,6 +124,8 @@ function keyNav(container: HTMLElement, selector: string, input?: HTMLInputEleme
     e.stopPropagation();
     items.forEach((it, i) => it.classList.toggle('hot', i === hot));
     items[hot]?.scrollIntoView({ block: 'nearest' });
+    // A picker keeps the focus in its search box; a menu moves it to the item, for screen readers.
+    if (!input) items[hot]?.focus({ preventScroll: true });
   };
   document.addEventListener('keydown', handler, true);
   if (input) input.addEventListener('input', () => (hot = -1));
@@ -113,6 +141,7 @@ export interface PickItem {
 /** A searchable list of checkable items. Ctrl/Cmd+click picks several. */
 export function showPicker(anchor: HTMLElement, items: PickItem[], onPick: (id: string, multi: boolean) => void, placeholder = 'Search'): void {
   closePopup();
+  returnFocus = document.activeElement;
   const popup = el('div', 'popup');
   const search = el('div', 'search', `<input placeholder="${esc(placeholder)}">`);
   const input = search.querySelector('input')!;
