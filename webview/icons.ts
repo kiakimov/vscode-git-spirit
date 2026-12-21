@@ -14,8 +14,6 @@ export const icons = {
   pull: svg('<path d="M8 2.5v9M4.5 8 8 11.5 11.5 8M3 13.5h10"/>'),
   push: svg('<path d="M8 13.5v-9M4.5 8 8 4.5 11.5 8M3 2.5h10"/>'),
   plus: svg('<path d="M8 3v10M3 8h10"/>'),
-  trash: svg('<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 9h5.6l.7-9"/>'),
-  expand: svg('<path d="m4.5 6 3.5-3.5L11.5 6M4.5 10l3.5 3.5 3.5-3.5"/>'),
   collapse: svg('<path d="m4.5 2.5 3.5 3.5 3.5-3.5M4.5 13.5 8 10l3.5 3.5"/>'),
   panelLeft: svg('<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/>'),
   close: svg('<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>'),
@@ -26,5 +24,4 @@ export const icons = {
   text: svg('<path d="M2.5 4h11M2.5 8h11M2.5 12h7"/>'),
   person: svg('<circle cx="8" cy="5.5" r="2.6"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/>'),
   hash: svg('<path d="M6 2.5 4.8 13.5M11.2 2.5 10 13.5M2.8 6h11M2.2 10h11"/>'),
-  branch: svg('<circle cx="5" cy="3.5" r="1.6"/><circle cx="5" cy="12.5" r="1.6"/><circle cx="11" cy="5.5" r="1.6"/><path d="M5 5.1v5.8M11 7.1c0 2.6-6 1.9-6 3.8"/>'),
 };

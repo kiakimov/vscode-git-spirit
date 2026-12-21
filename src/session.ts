@@ -114,6 +114,7 @@ export class RepoSession implements vscode.Disposable {
     this.watchers.forEach((d) => d.dispose());
     this.watchers = [];
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    if (this.localTimer) clearTimeout(this.localTimer);
   }
 
   private async watch(root: string): Promise<void> {
@@ -140,6 +141,28 @@ export class RepoSession implements vscode.Disposable {
   /** Refs and HEAD as of the last loadState, and as of the last time the log was loaded. */
   private lastHeadKey = '';
   private logKey = '';
+
+  private localTimer?: NodeJS.Timeout;
+
+  /**
+   * VS Code's Git saw files change (an edit, a save): only the uncommitted-files counts can have
+   * moved, so recount those, not the whole state. Nothing for a repository no view shows: its
+   * counts are taken again when a view shows it.
+   */
+  scheduleLocalRefresh(delay: number): void {
+    if (this.localTimer) clearTimeout(this.localTimer);
+    this.localTimer = setTimeout(() => {
+      if (!this.anyVisible()) return;
+      this.refreshLocal().catch((e) => this.log.warn(`${this.name}: ${e instanceof Error ? e.message : e}`));
+    }, delay);
+  }
+
+  private async refreshLocal(): Promise<void> {
+    const { staged, unstaged } = await this.git.status(true);
+    if (staged === this.local.staged && unstaged === this.local.unstaged) return;
+    this.local = { staged, unstaged };
+    this.post({ type: 'local', local: this.local });
+  }
 
   scheduleRefresh(delay: number): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
@@ -525,7 +548,7 @@ export class RepoSession implements vscode.Disposable {
     t.sendText(cmd);
   }
 
-  private async commitAction(action: string, hashes: string[], viewColumn: vscode.ViewColumn, reply: (msg: ToView) => void, review: ReviewOpener): Promise<void> {
+  private async commitAction(action: string, hashes: string[], viewColumn: vscode.ViewColumn, review: ReviewOpener): Promise<void> {
     const git = this.git;
     const h = hashes[0];
     const short = h.slice(0, 8);
@@ -942,7 +965,7 @@ export class RepoSession implements vscode.Disposable {
         return;
       }
       case 'commitAction':
-        await this.commitAction(m.action, m.hashes, column, reply, review);
+        await this.commitAction(m.action, m.hashes, column, review);
         return;
       case 'refAction':
         await this.refAction(m.action, m.ref, reply, review);

@@ -16,6 +16,7 @@ const reply = (kind, ...args) => { log.push([kind, ...args]); return Promise.res
 const providers = (globalThis.__providers = {});
 const commands = (globalThis.__commands = {});
 let clip = '';
+const tabGroups = { all: [], activeTabGroup: { activeTab: undefined }, close: () => Promise.resolve(true), onDidChangeTabs: ev(), onDidChangeTabGroups: ev() };
 module.exports = {
   Uri,
   RelativePattern: class { constructor(b, p) { this.base = b; this.pattern = p; } },
@@ -74,13 +75,17 @@ module.exports = {
       return panel;
     },
     createTerminal: (o) => ({ show() {}, sendText: (t) => log.push(['terminal', t]) }),
-    tabGroups: { all: [], activeTabGroup: { activeTab: undefined }, close: () => Promise.resolve(true), onDidChangeTabs: ev(), onDidChangeTabGroups: ev() },
+    tabGroups,
   },
   commands: {
     registerCommand: (id, f) => ((commands[id] = f), { dispose() {} }),
     executeCommand: (id, ...a) => {
       // The review tab's title and files, as given; the log keeps them only as text.
-      if (id === 'vscode.changes') globalThis.__changes = { title: a[0], resources: a[1] };
+      // Like VS Code, the changes editor opens as the active tab, titled as asked.
+      if (id === 'vscode.changes') {
+        globalThis.__changes = { title: a[0], resources: a[1] };
+        tabGroups.activeTabGroup.activeTab = { label: a[0], isActive: true };
+      }
       log.push(['command', id, ...a.map((x) => (x && typeof x === 'object' && !(x instanceof Uri) ? JSON.stringify(x) : String(x)))]);
       return Promise.resolve();
     },

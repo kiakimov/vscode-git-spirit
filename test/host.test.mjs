@@ -402,11 +402,11 @@ test('the review tab opens right of the log tab; from the panel, in the active e
   const commands = () => vlog.filter((l) => l[0] === 'command').map((l) => l[1]);
   vlog.length = 0;
   await provider.onMessage({ type: 'review', hashes: [g('rev-parse', 'HEAD')] }, panel.webview);
-  eq(commands(), ['workbench.action.focusSecondEditorGroup', 'vscode.changes']);
+  eq(commands(), ['workbench.action.focusSecondEditorGroup', 'vscode.changes', 'multiDiffEditor.collapseAll'], 'opens beside the log, files collapsed');
   eq(refocused, 1, 'the keyboard goes back to the log');
   vlog.length = 0;
   await provider.onMessage({ type: 'review', hashes: [g('rev-parse', 'HEAD~1')] }, webview);
-  eq(commands(), ['vscode.changes']);
+  eq(commands(), ['vscode.changes', 'multiDiffEditor.collapseAll']);
   vlog.length = 0;
   await provider.onMessage({ type: 'review', hashes: [g('rev-parse', 'HEAD')], focus: true }, panel.webview);
   eq(refocused, 1, 'Enter keeps the keyboard in the review tab');
@@ -434,6 +434,30 @@ test('the review tab loads many file versions a few at a time', async () => {
     cp.spawn = original;
   }
   ok(peak > 0 && peak <= 6, `at most 6 loads at once, saw ${peak} git processes`);
+});
+
+test('files are collapsed only in the review tab just opened, never in another tab of that title', async () => {
+  const groups = vscode.window.tabGroups;
+  // An older "Uncommitted changes" tab (another repository's) the user switches to while git runs.
+  const older = { label: 'Uncommitted changes', isActive: true, group: { viewColumn: 1, isActive: true } };
+  groups.all = [{ tabs: [older] }];
+  const original = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = (id, ...a) => {
+    const done = original(id, ...a);
+    if (id === 'vscode.changes') groups.activeTabGroup.activeTab = older;
+    return done;
+  };
+  appendFileSync(path.join(repo, 'README.md'), 'local\n');
+  try {
+    vlog.length = 0;
+    await send({ type: 'reviewLocal', focus: true });
+    ok(vlog.some((l) => l[0] === 'command' && l[1] === 'vscode.changes'), 'the review opened');
+    ok(!vlog.some((l) => l[0] === 'command' && l[1] === 'multiDiffEditor.collapseAll'), 'the older tab was not collapsed');
+  } finally {
+    vscode.commands.executeCommand = original;
+    groups.all = [];
+    g('checkout', '--', 'README.md');
+  }
 });
 
 test('of two reviews under way, only the one asked for last opens, whichever git finishes first', async () => {
@@ -479,6 +503,26 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
   }
   await send({ type: 'refresh' });
   eq(last('state').state.local, { staged: 0, unstaged: 0 });
+});
+
+test('an edit seen by VS Code Git recounts the uncommitted files only, and says so only when they moved', async () => {
+  await send({ type: 'refresh' });
+  const session = provider.sessions.get(repo);
+  const settle = () => new Promise((r) => setTimeout(r, 120));
+  try {
+    msgs = [];
+    session.scheduleLocalRefresh(0);
+    await settle();
+    eq(msgs.filter((m) => m.type === 'local' || m.type === 'state').length, 0, 'nothing changed: nothing sent');
+    appendFileSync(path.join(repo, 'README.md'), 'edited\n');
+    session.scheduleLocalRefresh(0);
+    await settle();
+    eq(msgs.map((m) => m.type).filter((t) => t === 'local' || t === 'state' || t === 'log'), ['local'], 'the counts only, not the whole state');
+    eq(last('local').local.unstaged, 1);
+  } finally {
+    g('checkout', '--', 'README.md');
+    await send({ type: 'refresh' });
+  }
 });
 
 test('a review that follows the selection opens at most 300 files; Enter opens any number', async () => {

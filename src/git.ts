@@ -113,9 +113,11 @@ export class Git {
   }
 
   async head(): Promise<{ hash: string; branch: string }> {
-    const hash = (await this.run(['rev-parse', '-q', '--verify', 'HEAD'], { allowFail: true })).trim();
-    const branch = (await this.run(['symbolic-ref', '-q', '--short', 'HEAD'], { allowFail: true })).trim();
-    return { hash, branch };
+    const [hash, branch] = await Promise.all([
+      this.run(['rev-parse', '-q', '--verify', 'HEAD'], { allowFail: true }),
+      this.run(['symbolic-ref', '-q', '--short', 'HEAD'], { allowFail: true }),
+    ]);
+    return { hash: hash.trim(), branch: branch.trim() };
   }
 
   async me(): Promise<string> {
@@ -284,17 +286,17 @@ export class Git {
   /** A file as text for a diff editor: binaries and submodules get a one-line description. */
   async show(rev: string, path: string): Promise<string> {
     if ((rev !== INDEX && (!rev || !isSafeRev(rev))) || path.includes('\0')) return '';
+    // One git run per file: the review tab loads every file of a commit.
+    const bytes = await this.showRaw(rev, path);
+    if (bytes.length) return isBinary(bytes) ? `Binary file, ${bytes.length.toLocaleString()} bytes: it can't be shown as text.\n` : bytes.toString('utf8');
+    // Nothing printed: an empty file, no file, or a submodule, which git shows as what git diff shows.
     const entry = (
       rev === INDEX
         ? await this.run(['ls-files', '--stage', '--', path], { allowFail: true, env: { GIT_LITERAL_PATHSPECS: '1' } })
         : await this.run(['ls-tree', '--end-of-options', rev, '--', path], { allowFail: true })
     ).trim();
-    // A submodule is a "commit" entry: show what git diff shows for it.
     const sub = /^160000 (?:commit )?([0-9a-f]{40})[\t ]/.exec(entry);
-    if (sub) return `Subproject commit ${sub[1]}\n`;
-    const bytes = await this.showRaw(rev, path);
-    if (isBinary(bytes)) return `Binary file, ${bytes.length.toLocaleString()} bytes: it can't be shown as text.\n`;
-    return bytes.toString('utf8');
+    return sub ? `Subproject commit ${sub[1]}\n` : '';
   }
 
   /**
@@ -331,13 +333,6 @@ export class Git {
       else if (current && token.replace(/^\n/, '')) counts.set(current, counts.get(current)! + 1);
     }
     return Object.fromEntries(counts);
-  }
-
-  async authors(): Promise<string[]> {
-    const out = await this.run(['log', '--branches', '--remotes', '--format=%an', '-n5000'], { allowFail: true });
-    const counts = new Map<string, number>();
-    for (const a of out.split('\n')) if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([a]) => a);
   }
 
   private gitDirCache?: string;
@@ -454,10 +449,6 @@ export class Git {
 
   async remotes(): Promise<string[]> {
     return (await this.run(['remote'])).split('\n').filter(Boolean);
-  }
-
-  async isDirty(): Promise<boolean> {
-    return (await this.run(['status', '--porcelain', '-uno'])).trim().length > 0;
   }
 }
 

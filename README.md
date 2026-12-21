@@ -47,8 +47,8 @@ machine.
 ### Every change of a commit in one tab
 
 Select a commit and its changes open beside the log in one tab: every changed file, one
-after another, in VS Code's own diff editor, with go to definition and your settings. The
-tab lists the files, collapses or expands them all, switches between side-by-side and
+after another, in VS Code's own diff editor, with go to definition and your settings. Files
+start collapsed: click one to open its diff, or Expand All. The tab lists the files, collapses or expands them all, switches between side-by-side and
 inline diffs, and opens any file. Select another commit and the same tab follows it; `Enter`
 moves the keyboard into it. Several selected commits show as one range, and a merge commit
 shows what it brought into its branch: its changes against the first parent. Which of these

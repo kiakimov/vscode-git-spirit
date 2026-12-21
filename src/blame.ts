@@ -49,10 +49,6 @@ export class BlameAnnotations implements vscode.Disposable {
     await this.render(editor.document);
   }
 
-  isOn(doc: vscode.TextDocument): boolean {
-    return this.on.has(doc.uri.toString());
-  }
-
   private editorsOf(doc: vscode.TextDocument): vscode.TextEditor[] {
     return vscode.window.visibleTextEditors.filter((e) => e.document === doc);
   }

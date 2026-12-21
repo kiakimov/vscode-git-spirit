@@ -9,6 +9,10 @@ const MultiDiffInput = (vscode as unknown as { TabInputTextMultiDiff?: abstract 
 
 const openTabs = (): vscode.Tab[] => vscode.window.tabGroups.all.flatMap((group) => group.tabs);
 
+/** A multi-file diff editor's tab with this title (VS Code may add a file count to it). */
+const isReview = (tab: vscode.Tab | undefined, title: string): tab is vscode.Tab =>
+  !!tab && tab.label.startsWith(title) && (MultiDiffInput ? tab.input instanceof MultiDiffInput : tab.input === undefined);
+
 /** What one review shows, and where the log that asked for it is. */
 export interface ReviewRequest {
   /** From `reserve()`, taken before git ran: a later reservation makes this request stale. */
@@ -80,7 +84,7 @@ export class ReviewTab implements vscode.Disposable {
   private find(): vscode.Tab | undefined {
     const title = this.title;
     if (!title) return undefined;
-    return openTabs().find((t) => t.label.startsWith(title) && (MultiDiffInput ? t.input instanceof MultiDiffInput : t.input === undefined));
+    return openTabs().find((t) => isReview(t, title));
   }
 
   private async show(r: ReviewRequest): Promise<void> {
@@ -94,9 +98,14 @@ export class ReviewTab implements vscode.Disposable {
     if (r.logColumn !== undefined && (column === undefined || column === r.logColumn)) column = r.logColumn + 1;
     const focusGroup = column !== undefined ? FOCUS_GROUP[column - 1] : undefined;
     if (focusGroup) await vscode.commands.executeCommand(focusGroup);
+    const before = new Set(openTabs());
     await vscode.commands.executeCommand('vscode.changes', r.title, r.resources);
     const opened = vscode.window.tabGroups.activeTabGroup.activeTab;
-    this.title = opened?.label.startsWith(r.title) ? r.title : undefined;
+    this.title = isReview(opened, r.title) ? r.title : undefined;
+    // Files start collapsed: the list first, each diff a click away (or Expand All). VS Code's
+    // Collapse All acts on the active editor: only when that is the tab just opened, not another
+    // one with the same title that the user switched to meanwhile.
+    if (this.title && !before.has(opened!)) await vscode.commands.executeCommand('multiDiffEditor.collapseAll').then(undefined, (e) => this.log.debug(`review: collapse all: ${e instanceof Error ? e.message : e}`));
     this.key = this.title ? key : '';
     if (previous && previous !== opened && openTabs().includes(previous) && !(await vscode.window.tabGroups.close(previous, true))) {
       this.log.warn(`review: the previous review tab "${previous.label}" did not close`);

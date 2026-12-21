@@ -260,7 +260,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       builtinRoots.add(root);
       // VS Code's Git watches the working tree: its status changes tell GitMetro that files
       // were edited, so the uncommitted-changes row stays current.
-      if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleRefresh(300)));
+      if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleLocalRefresh(300)));
     }
     for (const [root, listener] of this.followed) {
       if (builtinRoots.has(root)) continue;

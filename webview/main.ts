@@ -983,6 +983,8 @@ function drawRows(): void {
   const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / H) + 8 - top);
   const withLocal = top > 0 && firstSlot === 0;
   const head = state?.head;
+  // Read once: a narrow list shows one ref label per row instead of two.
+  const maxPills = list.clientWidth < 700 ? 1 : 2;
   let html = withLocal ? localRowHtml() : '';
   for (let i = first; i < last; i++) {
     const r = rows[i];
@@ -1003,7 +1005,7 @@ function drawRows(): void {
     html +=
       `<div class="${cls.join(' ')}" data-i="${i}" role="option" aria-selected="${selected.has(r.hash)}" id="row-${i}">` +
       `${graphSvg(r, r.hash === head, top > 0 && i === 0 && r.hash === head)}` +
-      `<span class="msg"><span class="top">${pills(r.hash, line(r.graph.color), list.clientWidth < 700 ? 1 : 2)}<span class="subject">${highlight(r.subject)}</span>${count}</span>${desc}${meta}</span>` +
+      `<span class="msg"><span class="top">${pills(r.hash, line(r.graph.color), maxPills)}<span class="subject">${highlight(r.subject)}</span>${count}</span>${desc}${meta}</span>` +
       (ui.showHash ? `<span class="hash">${short(r.hash)}</span>` : '') +
       `</div>`;
   }
@@ -1422,6 +1424,10 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
         revealCommit(state.head, false);
         list.focus();
       }
+      return;
+    case 'local':
+      if (state) state.local = m.local;
+      renderRows();
       return;
     case 'fileCounts':
       for (const [hash, n] of Object.entries(m.counts)) fileCounts.set(hash, n);

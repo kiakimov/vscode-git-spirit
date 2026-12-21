@@ -9,8 +9,8 @@
 - The commit inspector is gone. A selected commit opens in a review tab beside the log: VS
   Code's multi-file diff editor with every changed file, a file list, collapse and expand
   all, side-by-side or inline diffs, and Open File. Selecting another commit updates the same
-  tab; `Enter` moves the keyboard into it. A merge commit shows its changes against the first
-  parent. Diff Against Working Tree and branch comparisons open there too.
+  tab; `Enter` moves the keyboard into it. Files start collapsed. A merge commit shows its
+  changes against the first parent. Diff Against Working Tree and branch comparisons open there too.
 - Inside the review tab, the editor's context menu shows the file's history, opens that
   version, restores it to the working tree, or (on the right side) cherry-picks the file's
   change. The "In branches" list went with the inspector; images show as binary files.
@@ -29,6 +29,9 @@
 - In a narrow list, the conflict buttons wrap under the file name instead of hiding it.
 - A log tab is titled with just the repository's folder name, without "GitMetro"; the tab
   icon still marks it.
+- Lighter on git: an edit or a save recounts only the uncommitted files, and only in
+  repositories a view shows, instead of reloading branches, worktrees and status everywhere.
+  The review tab loads each file version with one git run.
 
 ## 0.2.2
 

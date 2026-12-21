@@ -181,6 +181,8 @@ export type ToView =
   | { type: 'state'; state: RepoState }
   | { type: 'log'; rows: LogRow[]; append: boolean; hasMore: boolean; filtered: boolean }
   | { type: 'fileCounts'; counts: Record<string, number> }
+  /** The uncommitted-files counts changed, and nothing else needed reloading. */
+  | { type: 'local'; local: { staged: number; unstaged: number } }
   | { type: 'busy'; busy: boolean }
   | { type: 'error'; message: string }
   | { type: 'reveal'; hash: string }

@@ -108,7 +108,7 @@ npm run preview -- /tmp/demo           # builds, then serves the UI
 ## Pull requests
 
 - Keep each PR to one change, and say why in the description.
-- Run `npm run typecheck` and `npm test`.
+- Run `npm run typecheck` and `npm test`. Typecheck also fails on unused locals and parameters.
 - For UI changes, include before and after screenshots in light and dark themes.
 - Any new git call that takes a revision from the UI goes through `assertRev` and
   `--end-of-options`.
