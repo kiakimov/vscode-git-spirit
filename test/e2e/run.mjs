@@ -19,6 +19,8 @@ writeFileSync(path.join(root, 'gitconfig'), '[user]\n\tname = Ada Park\n\temail 
 process.env.GIT_CONFIG_GLOBAL = path.join(root, 'gitconfig');
 const out = process.env.GITMETRO_E2E_OUT || path.join(root, 'shots');
 const repo = path.join(root, 'demo');
+// The log tab is titled with the repository's folder name.
+const LOG_TAB = path.basename(repo);
 execFileSync(process.execPath, ['scripts/demo-repo.mjs', repo], { stdio: 'ignore' });
 const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +42,8 @@ vs.install(vsix, settings);
 
 // Runs inside the GitMetro webview.
 const H = `(() => {
-  const rows = () => [...document.querySelectorAll('#viewport .row')];
+  // Commit rows only: the uncommitted-changes row has no data-i.
+  const rows = () => [...document.querySelectorAll('#viewport .row[data-i]')];
   const subj = (r) => r.querySelector('.subject')?.textContent ?? '';
   // Not requestAnimationFrame: a webview that's behind another tab never paints.
   const frame = () => new Promise((r) => setTimeout(r, 60));
@@ -68,22 +71,30 @@ const H = `(() => {
     it.click();
     await frame();
   }
+  const rowH = () => parseFloat(getComputedStyle(document.body).getPropertyValue('--row'));
   const ref = (name) => [...document.querySelectorAll('#refTree .node.ref')].find((n) => n.getAttribute('title') === name) || (() => { throw new Error('ref not in sidebar: ' + name); })();
   return {
-    total: () => Math.round(parseFloat(document.getElementById('spacer').style.height || '0') / 26),
+    // Commits loaded, as the list counts them (not the uncommitted-changes row or "Loading more…").
+    total: () => +(document.getElementById('spacer').dataset.rows || 0),
+    meta: () => ({ on: document.getElementById('tMeta').getAttribute('aria-pressed') === 'true', row: rowH(), lines: rows().filter((r) => r.querySelector('.meta')).length, top: Math.round(document.getElementById('list').scrollTop / rowH()) }),
+    async toggleMeta() { document.getElementById('tMeta').click(); await frame(); return true; },
+    async scrollToRow(i) { document.getElementById('list').scrollTop = i * rowH(); await frame(); return true; },
+    // Hovers a control (its icon, if it has one) and returns the hint that GitMetro draws.
+    async tip(sel) {
+      const el = document.querySelector(sel);
+      (el.querySelector('svg') ?? el).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 700));
+      const text = document.querySelector('.tip')?.textContent ?? null;
+      document.dispatchEvent(new WheelEvent('wheel'));
+      return text;
+    },
     subjects: () => rows().map(subj),
-    authors: () => rows().map((r) => r.querySelector('.author span:last-child')?.textContent.trim()),
+    authors: () => rows().map((r) => r.querySelector('.meta .author')?.textContent.trim()),
     selected: () => rows().filter((r) => r.classList.contains('sel')).map(subj),
     async select(text, o) { fire(await findRow(text), 'mousedown', o); await frame(); return true; },
     // Right-click alone, as a user does: the log selects the row itself. (Selecting first would
     // re-render the rows and leave us holding a detached element.)
     async rowMenu(text, label) { fire(await findRow(text), 'contextmenu'); await menu(label); return true; },
-    card: () => document.querySelector('.card-title')?.textContent ?? '',
-    filesTitle: () => document.querySelector('#filesbar')?.textContent.replace(/\\s+/g, ' ').trim() ?? '',
-    files: () => [...document.querySelectorAll('#files .node.file')].map((n) => n.getAttribute('title')),
-    segments: () => [...document.querySelectorAll('.segmented button')].map((b) => b.textContent.trim()),
-    async segment(i) { document.querySelectorAll('.segmented button')[i].click(); await frame(); return true; },
-    async openFile(p) { const n = [...document.querySelectorAll('#files .node.file')].find((n) => n.getAttribute('title') === p); if (!n) throw new Error('file not listed: ' + p); n.click(); await frame(); return true; },
     async search(text) { const i = document.getElementById('textFilter'); i.value = text; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await frame(); return true; },
     async chip(which, label) { document.querySelector('[data-f="' + which + '"]').click(); await frame(); const it = [...document.querySelectorAll('.popup .item')].find((i) => i.textContent.includes(label)); if (!it) throw new Error('picker item ' + label); it.click(); await frame(); return true; },
     async clearChip(which) { const x = document.querySelector('[data-clear="' + which + '"]'); if (x) x.click(); await frame(); return true; },
@@ -100,7 +111,6 @@ const H = `(() => {
     async op(action) { document.querySelector('[data-op="' + action + '"]').click(); await frame(); return true; },
     palette: () => document.body.dataset.palette,
     lineColors: () => [...new Set([...document.querySelectorAll('.row .ln')].map((p) => p.getAttribute('stroke')))],
-    async copyHash() { document.querySelector('[data-copy]').click(); await frame(); return document.querySelector('.toast')?.textContent; },
   };
 })()`;
 const ctxMode = new Map();
@@ -119,7 +129,7 @@ const gm = async (ctx, call) => {
 let logCtx;
 async function resetLog() {
   // The log has to be on screen: a webview behind another tab doesn't repaint.
-  if (!(await vs.eval(`!!document.querySelector('.tabs-container .tab.active')?.textContent.includes('GitMetro')`))) await vs.showTab('GitMetro');
+  if (!(await vs.eval(`${VSCode.tab(LOG_TAB)}?.classList.contains('active')`))) await vs.showTab(LOG_TAB);
   await vs.eval(`(() => { document.querySelectorAll('[data-clear]').forEach((x) => x.click()); const i = document.getElementById('textFilter'); if (i.value) { i.value = ''; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); } })()`, logCtx);
   // Start every step from a log that matches git: what the previous step did must have
   // arrived, or checks would pass against rows that are about to be replaced.
@@ -159,6 +169,10 @@ const ok = (v, what) => {
 };
 const count = (...args) => +git('rev-list', '--count', ...args);
 const subjectOf = (rev) => git('log', '-1', '--format=%s', rev);
+/** The review tab's title for one commit. */
+const reviewTitle = (rev) => `${git('rev-parse', rev).slice(0, 8)} ${subjectOf(rev)}`;
+const reviewOpen = (title) => waitFor(async () => (await vs.editorTabs()).some((t) => t.startsWith(title)), { what: `review tab "${title}"` });
+const diffText = () => vs.eval(`[...document.querySelectorAll('.monaco-diff-editor .view-line')].map((v) => v.textContent).join(' ')`).then((t) => t.replace(/\u00a0/g, ' '));
 
 try {
   await vs.launch(repo);
@@ -185,7 +199,7 @@ try {
     ctxMode.set(side, 'sidebar');
     log = logCtx = await vs.webview('log');
     ctxMode.set(log, ['log', 'full']);
-    ok((await vs.editorTabs()).includes('GitMetro'), 'no GitMetro editor tab');
+    ok((await vs.editorTabs()).includes(LOG_TAB), 'no GitMetro editor tab');
   });
 
   await check('log lists every commit, newest first', async () => {
@@ -200,43 +214,26 @@ try {
     for (const r of ['main', 'feature/offline-sync', 'origin/feature/sharing', 'v1.0.1']) ok(refs.includes(r), `missing ${r} in ${refs.join(', ')}`);
   });
 
-  await check('selecting a commit shows its message and files', async () => {
+  await check('selecting a commit opens its changes in the review tab, beside the log', async () => {
     await gm(log, `select('Drag images into a note')`);
-    await waitFor(async () => (await gm(log, 'card()')) === 'Drag images into a note', { what: 'card title' });
-    const files = await waitFor(async () => (await gm(log, 'files()')).length && gm(log, 'files()'), { what: 'files' });
-    eq(files, git('show', '--format=', '--name-only', ':/Drag images into a note').split('\n'), 'files');
+    await reviewOpen(reviewTitle(':/Drag images into a note'));
+    // The editor renders empty lines before the content arrives: wait for the text itself.
+    await waitFor(async () => (await diffText()).includes('// Drag images into a note'), { what: 'diff contents' });
+    ok((await vs.eval(`document.querySelectorAll('.editor-group-container').length`)) >= 2, 'the review did not open beside the log');
   });
 
-  await check('clicking a file opens a diff with the right contents', async () => {
-    await gm(log, `openFile('src/attachments/drop.ts')`);
-    await waitFor(async () => (await vs.editorTabs()).some((t) => t.includes('drop.ts')), { what: 'diff tab' });
-    // Side-by-side or inline (a narrow group switches to inline): wait for the text itself,
-    // the editor renders empty lines before the content arrives.
-    await waitFor(async () => (await vs.eval(`[...document.querySelectorAll('.monaco-diff-editor .view-line')].map((v) => v.textContent).join(' ')`)).replace(/\u00a0/g, ' ').includes('// Drag images into a note'), { what: 'diff contents' });
-    ok((await vs.eval(`document.querySelectorAll('.editor-group-container').length`)) >= 2, 'diff did not open beside the log');
-  });
-
-  await check('a merge commit compares against each parent', async () => {
+  await check('a merge commit is reviewed against its first parent', async () => {
     await gm(log, `select("Merge branch 'release/1.0' back into main")`);
-    const segs = await waitFor(async () => {
-      const s = await gm(log, 'segments()');
-      return s.length === 2 && s;
-    }, { what: 'parent switch' });
     // The newest such merge on any branch: the first match in the log.
     const m = git('log', '-1', '--date-order', '--branches', '--remotes', '--format=%H', '--grep', "Merge branch 'release/1.0' back into main");
-    const [p1, p2] = git('show', '-s', '--format=%P', m).split(' ');
-    const n1 = git('diff', '--name-only', p1, m).split('\n').filter(Boolean).length;
-    const n2 = git('diff', '--name-only', p2, m).split('\n').filter(Boolean).length;
-    eq(segs, [`vs P1 ${n1}`, `vs P2 ${n2}`], 'segments');
-    await gm(log, 'segment(1)');
-    eq((await gm(log, 'files()')).length, n2, 'files vs P2');
+    await reviewOpen(reviewTitle(m));
   });
 
-  await check('selecting two commits shows their combined diff', async () => {
+  await check('two selected commits are reviewed as one range', async () => {
     await gm(log, `select('Remember the last opened note')`);
     await gm(log, `select('Keyboard shortcut to pin a note', { ctrlKey: true })`);
     await waitFor(async () => (await gm(log, 'selected()')).length === 2, { what: 'two selected' });
-    await waitFor(async () => (await gm(log, 'card()')).includes('2 selected commits'), { what: 'combined card' });
+    await reviewOpen('2 commits:');
   });
 
   await check('search filters by message and highlights matches', async () => {
@@ -264,6 +261,27 @@ try {
     }, { what: 'only Lin Chen' });
     eq(authors.length, +git('rev-list', '--count', '--branches', '--remotes', '--tags', 'HEAD', '--author=Lin Chen'), 'commit count');
     await gm(log, `clearChip('user')`);
+  });
+
+  await check('the author and date line toggles and keeps the top commit in place', async () => {
+    const before = await gm(log, 'meta()');
+    eq(before.on, true, 'author and date shown by default');
+    await gm(log, 'scrollToRow(10)');
+    await gm(log, 'toggleMeta()');
+    let m = await gm(log, 'meta()');
+    // The line takes 14 px of the row, whatever else (the description) the rows show.
+    eq([m.on, m.row, m.lines, m.top], [false, before.row - 14, 0, 10], 'hidden: rows a line shorter, same top commit');
+    await gm(log, 'toggleMeta()');
+    m = await gm(log, 'meta()');
+    eq([m.on, m.row, m.top], [true, before.row, 10], 'shown again: same height, same top commit');
+    ok(m.lines > 0, 'author and date lines are back');
+  });
+
+  await check('buttons show hover hints', async () => {
+    eq(await gm(log, `tip('#tMeta')`), 'Show author and date', 'toolbar button, pointer on its icon');
+    eq(await gm(log, `tip('#tFetch')`), 'Fetch this repository from its remotes', 'toolbar button, pointer on its icon');
+    eq(await gm(log, `tip('[data-f="user"]')`), 'Filter by author', 'filter chip');
+    eq(await vs.eval(`document.getElementById('tMeta').getAttribute('aria-label')`, log), 'Show author and date', 'icon button keeps its accessible name');
   });
 
   await check('clicking a branch in the side bar shows only that branch, its tip selected', async () => {
@@ -309,7 +327,7 @@ try {
     await gm(log, `clearChip('paths')`);
     await waitFor(async () => (await gm(log, 'total()')) > 40, { what: 'filter cleared' });
     await vs.closeTab('queue.ts');
-    ok((await vs.editorTabs()).includes('GitMetro'), 'the log tab was closed instead');
+    ok((await vs.editorTabs()).includes(LOG_TAB), 'the log tab was closed instead');
   });
 
   await check('long edges fold into tails that jump to the other end', async () => {
@@ -374,8 +392,8 @@ try {
     appendFileSync(path.join(repo, 'README.md'), 'local change\n');
     await waitFor(async () => (await gm(log, 'subjects()'))[0] === 'Tests for the offline queue', { what: 'log refreshed' });
     await gm(log, `rowMenu('Tests for the offline queue', 'Diff Against Working Tree')`);
-    await waitFor(async () => (await gm(log, 'card()')).includes('Differences between'), { what: 'worktree comparison' });
-    ok((await gm(log, 'files()')).includes('README.md'), 'README.md not listed');
+    await waitFor(async () => (await vs.editorTabs()).some((t) => t.includes('↔ Local')), { what: 'worktree comparison' });
+    await waitFor(async () => (await diffText()).includes('local change'), { what: 'README.md change' });
     git('checkout', '--', 'README.md');
   });
 
@@ -414,8 +432,10 @@ try {
     ok(b.text.startsWith('Merging'), `banner: ${b.text}`);
     eq(b.files, ['src/app.ts'], 'conflicted files');
     ok(!b.canContinue, 'continue enabled with conflicts left');
+    eq(await gm(log, `tip('[data-op="continue"]')`), 'Resolve every conflict first', 'hint on the disabled Continue');
     await gm(log, `conflict('src/app.ts', 'ours')`);
     await waitFor(async () => (await gm(log, 'banner()'))?.canContinue, { what: 'resolved' });
+    eq(await gm(log, `tip('[data-op="continue"]')`), 'Go on with the resolved files', 'hint on the enabled Continue');
     eq(readFileSync(path.join(repo, 'src/app.ts'), 'utf8'), 'export const mode = "ours";\n', 'kept ours');
     await gm(log, `op('continue')`);
     await waitFor(() => git('show', '-s', '--format=%P', 'HEAD').split(' ').length === 2, { what: 'merge commit' });
@@ -443,10 +463,10 @@ try {
     await waitFor(async () => (await gm(log, 'subjects()'))[0] === 'made in a terminal', { timeout: 8000, what: 'auto refresh' });
   });
 
-  await check('copy hash from the commit card', async () => {
-    await gm(log, `select('made in a terminal')`);
-    await waitFor(async () => (await gm(log, 'card()')) === 'made in a terminal', { what: 'card' });
-    eq(await gm(log, 'copyHash()'), 'Hash copied', 'toast');
+  await check('copy hash from the commit menu', async () => {
+    await gm(log, `rowMenu('made in a terminal', 'Copy Hash')`);
+    const short = git('rev-parse', ':/made in a terminal').slice(0, 8);
+    await waitFor(() => vs.eval(`[...document.querySelectorAll('.statusbar-item')].some((e) => e.textContent.includes(${JSON.stringify('Copied ' + short)}))`), { what: 'copied message' });
   });
 
   await check('palette setting switches the line colours live', async () => {
@@ -465,7 +485,7 @@ try {
     for (let i = 0; i < 4; i++) if (!(await vs.dialogButton("Don't Save", 2500).catch(() => false))) break;
     await vs.eval(`[...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('GitMetro')).querySelector('a, .statusbar-item-label').click()`);
     await vs.webview(['full', 'log']);
-    ok((await vs.editorTabs()).includes('GitMetro'), 'no GitMetro tab');
+    ok((await vs.editorTabs()).includes(LOG_TAB), 'no GitMetro tab');
   });
 
   await check('bottom panel view renders', async () => {

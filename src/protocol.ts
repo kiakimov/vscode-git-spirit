@@ -35,6 +35,8 @@ export interface Commit {
   email: string;
   authorTime: number;
   subject: string;
+  /** The message below the subject, when it says more than the subject; at most 2000 characters. */
+  description?: string;
 }
 
 export interface LogRow extends Commit {
@@ -100,6 +102,8 @@ export interface RepoState {
   me: string;
   operation?: Operation;
   worktrees: Worktree[];
+  /** Files not committed yet: staged, and unstaged or untracked. */
+  local: { staged: number; unstaged: number };
 }
 
 export interface LogFilter {
@@ -135,13 +139,6 @@ export interface FileChange {
   oldPath?: string;
 }
 
-export interface ChangeGroup {
-  /** Left side of the diff. '' for the empty tree. */
-  base: string;
-  label: string;
-  files: FileChange[];
-}
-
 export interface CommitDetails {
   hash: string;
   parents: string[];
@@ -153,16 +150,6 @@ export interface CommitDetails {
   body: string;
 }
 
-export interface ChangesPayload {
-  hashes: string[];
-  /** Right side of every diff in the groups. */
-  target: string;
-  groups: ChangeGroup[];
-  /** Files a merge resolved differently from every parent. */
-  resolved: string[];
-  details?: CommitDetails;
-}
-
 // webview -> extension
 export type ToHost =
   | { type: 'ready' }
@@ -171,10 +158,12 @@ export type ToHost =
   | { type: 'loadMore' }
   | { type: 'setRepo'; root: string; openLog?: boolean }
   | { type: 'setFilter'; filter: LogFilter }
-  | { type: 'select'; hashes: string[] }
-  | { type: 'containing'; hash: string }
-  | { type: 'openDiff'; base: string; target: string; file: FileChange; focus?: boolean }
-  | { type: 'fileAction'; action: string; target: string; file: FileChange; base?: string }
+  /** Show the commits' changes in the review tab. `focus`: move the keyboard there too. */
+  | { type: 'review'; hashes: string[]; focus?: boolean }
+  /** Show the files not committed yet in the review tab. */
+  | { type: 'reviewLocal'; focus?: boolean }
+  /** How many files these commits changed, each against its first parent. */
+  | { type: 'fileCounts'; hashes: string[] }
   | { type: 'commitAction'; action: string; hashes: string[] }
   | { type: 'refAction'; action: string; ref: string }
   | { type: 'toggleFavorite'; ref: string }
@@ -191,8 +180,7 @@ export type ToView =
   | { type: 'settings'; palette: Palette }
   | { type: 'state'; state: RepoState }
   | { type: 'log'; rows: LogRow[]; append: boolean; hasMore: boolean; filtered: boolean }
-  | { type: 'changes'; payload: ChangesPayload }
-  | { type: 'containing'; hash: string; refs: string[] }
+  | { type: 'fileCounts'; counts: Record<string, number> }
   | { type: 'busy'; busy: boolean }
   | { type: 'error'; message: string }
   | { type: 'reveal'; hash: string }

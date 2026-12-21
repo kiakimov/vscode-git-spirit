@@ -5,16 +5,19 @@
 <h1 align="center">GitMetro</h1>
 
 <p align="center"><b>Your repository as a metro map.</b><br>
-Commit graph, branches, merge diffs and conflict resolution in one Git panel for VS Code.</p>
+Commit graph, branches, every change of a commit in one review tab, and conflict resolution in VS Code.</p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=heyliam.gitmetro">VS Code Marketplace</a> ·
-  <a href="https://open-vsx.org/extension/heyliam/gitmetro">Open VSX</a> ·
   <a href="https://github.com/kiakimov/vscode-gitmetro/blob/main/CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/kiakimov/vscode-gitmetro/blob/main/CONTRIBUTING.md">Contributing</a>
 </p>
 
-![GitMetro in VS Code: branches in the side bar, the commit graph as a tab, a merge commit compared with its second parent, and the diff beside it](images/vscode.png)
+> This is a continuation of the original [GitMetro](https://github.com/heyliamme/gitmetro)
+> ([VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=heyliam.gitmetro),
+> [Open VSX](https://open-vsx.org/extension/heyliam/gitmetro)), with the extension ID
+> `kiakimov.gitmetro`. Don't install both: they use the same commands and views.
+
+![GitMetro in VS Code: branches in the side bar, the commit graph as a tab, and a diff beside it](images/vscode.png)
 
 Every branch is a coloured line and every commit a station. Click any station to see
 what changed. A branch keeps its colour everywhere: in the graph, in its label and in
@@ -33,18 +36,30 @@ machine.
   short dashed tail; click it to jump to the other end.
 - Branch and tag labels sit on the commit in the line's colour. A local branch that
   matches its upstream shows as one label with a ☁ mark.
+- Under its subject, a commit shows its description and its author and time on small lines;
+  toolbar buttons hide either. A badge says how many files it changed.
+- Files not committed yet get a row of their own at the top: how many are staged and unstaged,
+  and on which branch. Select it to review them: what is staged, then what is not (untracked
+  files too); a file changed in both shows in both.
 - History loads in pages as you scroll. Tested on a repository with 26,000 commits and
   11,000 merges.
 
-### Merge commits, properly
+### Every change of a commit in one tab
 
-![The commit graph with a merge commit selected and its changes against each parent](images/overview-dark.png)
+Select a commit and its changes open beside the log in one tab: every changed file, one
+after another, in VS Code's own diff editor, with go to definition and your settings. The
+tab lists the files, collapses or expands them all, switches between side-by-side and
+inline diffs, and opens any file. Select another commit and the same tab follows it; `Enter`
+moves the keyboard into it. Several selected commits show as one range, and a merge commit
+shows what it brought into its branch: its changes against the first parent. Which of these
+controls the tab has depends on your VS Code version; the file list needs a recent one. A
+selection with more than 300 files waits for `Enter`, since VS Code loads every file of the tab.
 
-Most tools show a merge commit as "no changes" or as one big combined diff. GitMetro
-lets you switch between **vs P1** and **vs P2**: what the merge brought into your
-branch, and what it changed relative to the branch that was merged in. Files that were
-**edited during the merge** (different from every parent, usually a hand-resolved
-conflict) are marked ✎.
+Right-click inside a diff for **Show File History in GitMetro**, **Open This Version**,
+**Restore This Version to Working Tree…** (what is staged stays) and, on the right side,
+**Cherry-Pick This File’s Change**. A deleted file has no right side, and a root commit no
+change to cherry-pick from. Uncommitted files can be opened and their history shown, but not
+restored or cherry-picked.
 
 ### Conflicts without the guesswork
 
@@ -100,7 +115,7 @@ branch, author (including **Me**), date and path. Right-click a file anywhere an
 ### Everyday actions
 
 Cherry-pick (merges included, optionally noting the source with `-x`, or just one file's
-change from a commit), revert, reset (soft, mixed, hard or keep), interactive
+change from the review tab), revert, reset (soft, mixed, hard or keep), interactive
 rebase, amend the last message, uncommit, branch or tag from any commit, check out a
 commit, diff any commit or branch against your working tree, export a patch, and open a
 commit on GitHub, GitLab or Bitbucket.
@@ -118,7 +133,9 @@ One Light in light themes.
 
 ## Getting started
 
-1. Install **GitMetro** from the Extensions view.
+1. Build the extension with `npm install && npm run package`. Install the resulting
+   `gitmetro-<version>.vsix` with **Extensions: Install from VSIX…**, or run
+   `code --install-extension gitmetro-<version>.vsix`. Uninstall `heyliam.gitmetro` first.
 2. Open a folder that is a Git repository.
 3. Click the **GitMetro** icon in the Activity Bar. Your branches open in the side bar
    and the log opens next to them as an editor tab, with the window to itself. Click a
@@ -135,13 +152,11 @@ in Editor** and **GitMetro: Open Git Log**. To bind a key, assign one to
 | In the log | |
 | --- | --- |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Move; hold `Shift` to select a range |
-| `Ctrl`/`Cmd`+click | Add a commit to the selection (several commits show a combined diff) |
+| `Ctrl`/`Cmd`+click | Add a commit to the selection (several commits are reviewed as one range) |
 | `→` / `←` | Go to parent / child |
-| `Enter` | Move to the changed files |
+| `Enter` | Open the selection in the review tab and move there |
 | `Ctrl`/`Cmd`+`C` | Copy hash |
 | `Ctrl`/`Cmd`+`F` | Search |
-
-In the file list, `↑`/`↓` preview each diff and `Enter` opens it.
 
 ## Settings
 

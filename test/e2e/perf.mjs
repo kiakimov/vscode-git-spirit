@@ -153,7 +153,7 @@ async function run(vs, label, withExtension, steps) {
     await vs.send('HeapProfiler.collectGarbage', {}, ctx.sessionId).catch(() => {});
     const h = await vs.send('Runtime.getHeapUsage', {}, ctx.sessionId).catch(() => undefined);
     const dom = await vs.eval('document.getElementsByTagName("*").length', ctx).catch(() => undefined);
-    const rows = await vs.eval(`document.getElementById('list').scrollHeight / 26 | 0`, ctx).catch(() => undefined);
+    const rows = await vs.eval(`+(document.getElementById('spacer').dataset.rows || 0)`, ctx).catch(() => undefined);
     if (h) Object.assign(results[name], { webviewHeapMB: Math.round(h.usedSize / 1048576), domNodes: dom, rowsLoaded: rows });
   };
   snap('idle');

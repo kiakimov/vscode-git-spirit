@@ -16,6 +16,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('gitmetro.openEditor', (root?: unknown) => provider.openInEditor(typeof root === 'string' ? root : undefined)),
     vscode.commands.registerCommand('gitmetro.refresh', () => provider.reload()),
     vscode.commands.registerCommand('gitmetro.fileHistory', (uri?: vscode.Uri) => provider.showFileHistory(uri)),
+    vscode.commands.registerCommand('gitmetro.openRevision', (uri?: vscode.Uri) => provider.openRevision(uri)),
+    vscode.commands.registerCommand('gitmetro.restoreRevision', (uri?: vscode.Uri) => provider.restoreRevision(uri)),
+    vscode.commands.registerCommand('gitmetro.cherryPickFile', (uri?: vscode.Uri) => provider.cherryPickFile(uri)),
     vscode.commands.registerCommand('gitmetro.lineHistory', () => provider.showLineHistory()),
     vscode.commands.registerCommand('gitmetro.revealCommit', (root: unknown, hash: unknown) => typeof root === 'string' && typeof hash === 'string' && provider.revealCommit(root, hash)),
   );

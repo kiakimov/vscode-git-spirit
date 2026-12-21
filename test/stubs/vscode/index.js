@@ -74,10 +74,16 @@ module.exports = {
       return panel;
     },
     createTerminal: (o) => ({ show() {}, sendText: (t) => log.push(['terminal', t]) }),
+    tabGroups: { all: [], activeTabGroup: { activeTab: undefined }, close: () => Promise.resolve(true), onDidChangeTabs: ev(), onDidChangeTabGroups: ev() },
   },
   commands: {
     registerCommand: (id, f) => ((commands[id] = f), { dispose() {} }),
-    executeCommand: (id, ...a) => (log.push(['command', id, ...a.map((x) => (x && typeof x === 'object' && !(x instanceof Uri) ? JSON.stringify(x) : String(x)))]), Promise.resolve()),
+    executeCommand: (id, ...a) => {
+      // The review tab's title and files, as given; the log keeps them only as text.
+      if (id === 'vscode.changes') globalThis.__changes = { title: a[0], resources: a[1] };
+      log.push(['command', id, ...a.map((x) => (x && typeof x === 'object' && !(x instanceof Uri) ? JSON.stringify(x) : String(x)))]);
+      return Promise.resolve();
+    },
   },
   extensions: { getExtension: () => undefined },
   env: { shell: '/bin/bash', clipboard: { writeText: (t) => ((clip = t), Promise.resolve()), readText: () => Promise.resolve(clip) }, openExternal: (u) => log.push(['openExternal', String(u)]) },

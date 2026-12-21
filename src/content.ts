@@ -1,7 +1,7 @@
 import { realpathSync } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Git, isSafeRev } from './git';
+import { Git, INDEX, isSafeRev } from './git';
 
 export const SCHEME = 'gitmetro';
 /** Stands for the working tree on the right-hand side of a diff. */
@@ -10,11 +10,19 @@ export const WORKTREE = 'WORKTREE';
 interface Query {
   root: string;
   ref: string;
+  /** The right side of a review diff: what it is compared with, so its change can be cherry-picked. */
+  change?: Change;
 }
 
-export function revUri(root: string, ref: string, file: string): vscode.Uri {
+/** A file's change in the review tab: from `base`, and from `renamedFrom` when the file was renamed. */
+export interface Change {
+  base: string;
+  renamedFrom?: string;
+}
+
+export function revUri(root: string, ref: string, file: string, change?: Change): vscode.Uri {
   if (ref === WORKTREE) return vscode.Uri.file(path.join(root, file));
-  const q: Query = { root, ref };
+  const q: Query = change ? { root, ref, change } : { root, ref };
   // Keep the real file name in the path so the editor picks the right language.
   return vscode.Uri.from({ scheme: SCHEME, path: '/' + file, query: JSON.stringify(q) });
 }
@@ -41,7 +49,8 @@ export class RevisionContentProvider implements vscode.TextDocumentContentProvid
     } catch {
       return '';
     }
-    if (typeof q.root !== 'string' || typeof q.ref !== 'string' || !isSafeRev(q.ref)) return '';
+    // A revision, or the index (what is staged).
+    if (typeof q.root !== 'string' || typeof q.ref !== 'string' || (q.ref !== INDEX && !isSafeRev(q.ref))) return '';
     // Compare real paths: a workspace opened through a symlink (or macOS's /var -> /private/var)
     // still owns the repository git reports.
     const root = real(q.root);
@@ -54,7 +63,25 @@ export class RevisionContentProvider implements vscode.TextDocumentContentProvid
       return inside(root, folder) || inside(folder, root);
     });
     if (!inWorkspace) return '';
-    return new Git(q.root, this.gitBin()).show(q.ref, uri.path.slice(1));
+    return limited(() => new Git(q.root, this.gitBin()).show(q.ref, uri.path.slice(1)));
+  }
+}
+
+/** File versions loading at once: the review tab asks for every file of a commit together. */
+const MAX_LOADS = 6;
+let loads = 0;
+const waiting: (() => void)[] = [];
+
+/** Runs a load when one of MAX_LOADS slots is free; a finished load hands its slot to the next. */
+async function limited<T>(load: () => Promise<T>): Promise<T> {
+  if (loads < MAX_LOADS) loads++;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await load();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else loads--;
   }
 }
 

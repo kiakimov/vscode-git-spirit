@@ -1,9 +1,9 @@
 {
   "name": "gitmetro",
-  "displayName": "GitMetro — Git Log, Commit Graph & Merge Diff",
-  "description": "See your repository as a metro map: commit graph, branch tree, merge diffs per parent, conflict resolution, cherry-pick, rebase and more in one Git panel.",
-  "version": "0.2.2",
-  "publisher": "heyliam",
+  "displayName": "GitMetro — Git Log, Commit Graph & Change Review",
+  "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more in one Git panel.",
+  "version": "1.0.0",
+  "publisher": "kiakimov",
   "license": "MIT",
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -132,6 +132,21 @@
         "command": "gitmetro.revealCommit",
         "title": "Show Commit in GitMetro",
         "category": "GitMetro"
+      },
+      {
+        "command": "gitmetro.openRevision",
+        "title": "Open This Version",
+        "category": "GitMetro"
+      },
+      {
+        "command": "gitmetro.restoreRevision",
+        "title": "Restore This Version to Working Tree…",
+        "category": "GitMetro"
+      },
+      {
+        "command": "gitmetro.cherryPickFile",
+        "title": "Cherry-Pick This File’s Change",
+        "category": "GitMetro"
       }
     ],
     "menus": {
@@ -187,6 +202,18 @@
         {
           "command": "gitmetro.revealCommit",
           "when": "false"
+        },
+        {
+          "command": "gitmetro.openRevision",
+          "when": "false"
+        },
+        {
+          "command": "gitmetro.restoreRevision",
+          "when": "false"
+        },
+        {
+          "command": "gitmetro.cherryPickFile",
+          "when": "false"
         }
       ],
       "editor/context": [
@@ -199,6 +226,26 @@
           "command": "gitmetro.toggleBlame",
           "when": "gitmetro.hasRepo && resourceScheme == file",
           "group": "7_gitmetro@2"
+        },
+        {
+          "command": "gitmetro.fileHistory",
+          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
+          "group": "7_gitmetro@1"
+        },
+        {
+          "command": "gitmetro.openRevision",
+          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
+          "group": "7_gitmetro@2"
+        },
+        {
+          "command": "gitmetro.restoreRevision",
+          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
+          "group": "7_gitmetro@3"
+        },
+        {
+          "command": "gitmetro.cherryPickFile",
+          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
+          "group": "7_gitmetro@4"
         }
       ],
       "editor/lineNumber/context": [

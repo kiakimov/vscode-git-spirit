@@ -10,38 +10,18 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html
 
 const MONTH = (d: Date, year: boolean) => d.toLocaleDateString(undefined, year ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' });
 
-/** Compact relative time: now, 12m, 5h, Yesterday, Mon, Oct 9, Oct 9, 2024. */
+/** Compact date with the time: 16:13 today, Yesterday 16:13, Mon 16:13, Oct 9 16:13, Oct 9, 2024 16:13. */
 export function formatDate(sec: number): string {
   const d = new Date(sec * 1000);
   const now = new Date();
-  const diff = (now.getTime() - d.getTime()) / 1000;
-  if (diff < 0) return MONTH(d, d.getFullYear() !== now.getFullYear());
-  if (diff < 60) return 'now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  if (d.getTime() >= startOfDay) return `${Math.floor(diff / 3600)}h`;
-  if (d.getTime() >= startOfDay - 86400000) return 'Yesterday';
-  if (d.getTime() >= startOfDay - 6 * 86400000) return d.toLocaleDateString(undefined, { weekday: 'short' });
-  return MONTH(d, d.getFullYear() !== now.getFullYear());
-}
-
-export function relative(sec: number): string {
-  const diff = Date.now() / 1000 - sec;
-  const units: [number, string][] = [[31536000, 'year'], [2592000, 'month'], [604800, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
-  for (const [n, u] of units) if (diff >= n) {
-    const v = Math.floor(diff / n);
-    return `${v} ${u}${v === 1 ? '' : 's'} ago`;
-  }
-  return 'just now';
-}
-
-/** Initials avatar with a stable colour per name. */
-export function avatar(name: string, size = 18): string {
-  const parts = name.replace(/[._-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
-  const initials = ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[parts.length - 1][0] : parts[0]?.[1] ?? '')).toUpperCase();
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `<span class="avatar" style="--av:${h % 360};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.46)}px">${esc(initials)}</span>`;
+  const t = d.getTime();
+  if (t > now.getTime()) return `${MONTH(d, d.getFullYear() !== now.getFullYear())} ${time}`;
+  if (t >= startOfDay) return time;
+  if (t >= startOfDay - 86400000) return `Yesterday ${time}`;
+  if (t >= startOfDay - 6 * 86400000) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
+  return `${MONTH(d, d.getFullYear() !== now.getFullYear())} ${time}`;
 }
 
 export function fullDate(sec: number): string {
@@ -178,6 +158,60 @@ document.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('blur', closePopup);
 window.addEventListener('resize', closePopup);
+
+// ---------------------------------------------------------------- tooltips
+
+// Electron on macOS rarely shows native title tooltips (electron/electron#49843), so controls get
+// hints drawn here. On first hover a control's title moves to data-tip, so only one hint shows.
+const TIP_TARGET = 'button[title], select[title], a[title], .chip .x[title], [data-tip]';
+const TIP_DELAY = 500;
+let tip: HTMLElement | null = null;
+let tipFor: HTMLElement | null = null;
+let tipTimer: number | undefined;
+
+function hideTip(): void {
+  clearTimeout(tipTimer);
+  tip?.remove();
+  tip = null;
+  tipFor = null;
+}
+
+function showTip(target: HTMLElement): void {
+  const text = target.dataset.tip;
+  if (!text || !target.isConnected) return;
+  tip = el('div', 'tip');
+  tip.textContent = text;
+  document.body.appendChild(tip);
+  const r = target.getBoundingClientRect();
+  const t = tip.getBoundingClientRect();
+  const below = r.bottom + 4 + t.height <= window.innerHeight;
+  tip.style.left = `${Math.max(2, Math.min(r.left + r.width / 2 - t.width / 2, window.innerWidth - t.width - 2))}px`;
+  tip.style.top = `${below ? r.bottom + 4 : Math.max(2, r.top - t.height - 4)}px`;
+}
+
+document.addEventListener('mouseover', (e) => {
+  const target = (e.target as Element).closest<HTMLElement>(TIP_TARGET);
+  if (target === tipFor) return;
+  const shown = !!tip;
+  hideTip();
+  if (!target) return;
+  const title = target.getAttribute('title');
+  if (title !== null) {
+    // An icon-only control keeps its hint as its accessible name; any other control, as its description.
+    // A control whose text can be hidden (by width) needs its own aria-label in the markup.
+    if (!target.hasAttribute('aria-label') && !target.textContent?.trim()) target.setAttribute('aria-label', title);
+    else if (target.getAttribute('aria-label') !== title) target.setAttribute('aria-description', title);
+    target.dataset.tip = title;
+    target.removeAttribute('title');
+  }
+  tipFor = target;
+  // Moving straight from one hint to the next shows it at once, as VS Code does.
+  if (shown) showTip(target);
+  else tipTimer = window.setTimeout(() => showTip(target), TIP_DELAY);
+});
+for (const type of ['mousedown', 'keydown', 'wheel'] as const) document.addEventListener(type, hideTip, true);
+document.documentElement.addEventListener('mouseleave', hideTip);
+window.addEventListener('blur', hideTip);
 
 // --------------------------------------------------------------- splitters
 

@@ -1,6 +1,6 @@
-import type { ChangesPayload, FileChange, LogFilter, LogRow, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
+import type { LogFilter, LogRow, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
 import { icons } from './icons';
-import { avatar, closePopup, esc, formatDate, fullDate, MenuItem, PickItem, relative, showMenu, showPicker, splitter } from './ui';
+import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker, splitter } from './ui';
 
 declare function acquireVsCodeApi(): { postMessage(m: unknown): void; getState(): unknown; setState(s: unknown): void };
 const api = acquireVsCodeApi();
@@ -8,25 +8,25 @@ const post = (m: ToHost) => api.postMessage(m);
 
 interface UiState {
   sidebarW: number;
-  inspectorW: number;
   showSidebar: boolean;
-  showInspector: boolean;
   showHash: boolean;
+  /** Author and date on a small line under each commit subject. */
+  showMeta: boolean;
+  /** The commit's description, when it has one, on a small line under its subject. */
+  showBody: boolean;
   collapsed: string[];
-  fileView: 'tree' | 'list';
   filter: LogFilter;
 }
 
 const saved = api.getState() as Partial<UiState> | undefined;
 const ui: UiState = {
   sidebarW: 250,
-  inspectorW: 380,
   // Opened next to the activity-bar branches: no second branch column unless asked for.
   showSidebar: document.body.dataset.mode !== 'log',
-  showInspector: true,
   showHash: false,
+  showMeta: true,
+  showBody: true,
   collapsed: ['s:tags'],
-  fileView: 'tree',
   filter: {},
   ...(saved ?? {}),
 };
@@ -36,7 +36,8 @@ const save = () => api.setState(ui);
 const SIDEBAR = document.body.dataset.mode === 'sidebar';
 document.body.classList.toggle('mode-sidebar', SIDEBAR);
 
-const ROW_H = 26;
+/** Commit row height: the subject, plus a small line each for the description and for the author and date. */
+const rowH = () => 26 + (ui.showBody ? 14 : 0) + (ui.showMeta ? 14 : 0);
 const LANE_W = 16;
 // Line colours. 'metro': saturated, readable on light and dark alike.
 // 'atom': Atom's One Dark syntax colours, or One Light in a light theme.
@@ -84,10 +85,11 @@ let refsByHash = new Map<string, Ref[]>();
 const selected = new Set<string>();
 let anchor = -1;
 let cursor = -1;
-let changes: ChangesPayload | null = null;
-let changesLoading = false;
-let parentIx = 0;
-const containing = new Map<string, string[]>();
+/** The uncommitted-changes row is selected (it isn't a commit, so it isn't in `selected`). */
+let localSelected = false;
+/** Files each commit changed, asked for as its row comes on screen; a commit never changes. */
+const fileCounts = new Map<string, number>();
+const countsAsked = new Set<string>();
 let pendingReveal: string | null = null;
 let firstLog: boolean | null = null; // true only while handling the first log of this view
 // Put focus back where it was when the view regains it (VS Code focuses the webview, not a control).
@@ -104,8 +106,6 @@ window.addEventListener('focus', () => {
 let revealTries = 0;
 let filter: LogFilter = ui.filter ?? {};
 let sideSel = '';
-let fileSel = '';
-const folderCollapsed = new Set<string>();
 
 // --------------------------------------------------------------- skeleton
 
@@ -128,23 +128,18 @@ app.innerHTML = `
       <button class="toggle" id="tCase" title="Match case" aria-pressed="false">Aa</button><button class="toggle" id="tRegex" title="Regular expression" aria-pressed="false">.*</button></div>
     <span class="chips" id="filters"></span>
     <span class="grow"></span>
-    <select class="repo-select" id="repoSelect" title="Repository" hidden></select>
-    <button class="iconbtn" id="tFetch" title="Fetch all remotes">${icons.fetch}</button>
+    <select class="repo-select" id="repoSelect" title="Repository" aria-label="Repository" hidden></select>
+    <button class="iconbtn" id="tFetch" title="Fetch this repository from its remotes">${icons.fetch}</button>
     <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
+    <button class="iconbtn" id="tBody" title="Show commit descriptions">${icons.text}</button>
+    <button class="iconbtn" id="tMeta" title="Show author and date">${icons.person}</button>
     <button class="iconbtn" id="tHash" title="Show hash column">${icons.hash}</button>
-    <button class="iconbtn" id="tInspector" title="Toggle commit inspector">${icons.panelRight}</button>
   </div>
   <div class="progress" id="progress"></div>
   <div class="opbar" id="opbar" hidden></div>
-  <div class="colhead"><span class="c-msg">Commit</span><span class="c-author">Author</span><span class="c-date">When</span><span class="c-hash" id="hHash">Hash</span></div>
+  <div class="colhead"><span class="c-msg">Commit</span><span class="c-hash" id="hHash">Hash</span></div>
   <div class="list" id="list" tabindex="0" role="listbox" aria-label="Commits" aria-multiselectable="true"><div class="spacer" id="spacer"><div class="viewport" id="viewport"></div></div></div>
-</main>
-<div class="splitter" id="split2"></div>
-<aside class="pane inspector" id="inspector">
-  <div class="card" id="card"></div>
-  <div class="filesbar" id="filesbar"></div>
-  <div class="tree files" id="files" tabindex="0" role="tree" aria-label="Changed files"></div>
-</aside>`;
+</main>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const sidebar = $('sidebar');
@@ -153,35 +148,23 @@ const refSearch = $<HTMLInputElement>('refSearch');
 const list = $('list');
 const spacer = $('spacer');
 const viewport = $('viewport');
-const inspector = $('inspector');
-const card = $('card');
-const filesbar = $('filesbar');
-const files = $('files');
 const textFilter = $<HTMLInputElement>('textFilter');
 const repoSelect = $<HTMLSelectElement>('repoSelect');
 
 function layout(): void {
-  // Saved widths are preferences; in a narrow view (a diff opened beside the log) the commit
-  // list keeps at least a quarter of the width.
+  // The saved width is a preference; in a narrow view the branches take at most 30% of it.
   const W = window.innerWidth;
-  // Narrow (a diff open beside the log, a slim panel): the inspector goes under the list.
-  // ...but not in a short panel: there the inspector stays beside the list, or nothing fits.
-  const stacked = W < 760 && window.innerHeight > 420;
-  document.body.classList.toggle('stacked', stacked);
   const side = Math.min(ui.sidebarW, Math.max(140, W * 0.3));
-  const insp = Math.min(ui.inspectorW, Math.max(220, W * 0.45 - (ui.showSidebar ? side * 0.3 : 0)));
   sidebar.style.width = `${side}px`;
   sidebar.hidden = !ui.showSidebar;
   $('split1').hidden = !ui.showSidebar;
-  inspector.style.width = stacked ? '' : `${insp}px`;
-  inspector.hidden = !ui.showInspector;
-  $('split2').hidden = !ui.showInspector;
   $('tSidebar').classList.toggle('on', ui.showSidebar);
-  $('tInspector').classList.toggle('on', ui.showInspector);
-  $('tHash').classList.toggle('on', ui.showHash);
-  $('tInspector').setAttribute('aria-pressed', String(ui.showInspector));
-  $('tHash').setAttribute('aria-pressed', String(ui.showHash));
+  for (const [id, on] of [['tHash', ui.showHash], ['tMeta', ui.showMeta], ['tBody', ui.showBody]] as const) {
+    $(id).classList.toggle('on', on);
+    $(id).setAttribute('aria-pressed', String(on));
+  }
   $('hHash').hidden = !ui.showHash;
+  document.body.style.setProperty('--row', `${rowH()}px`);
   if (!SIDEBAR) document.body.classList.toggle('narrow', list.clientWidth < 640);
 }
 
@@ -190,12 +173,6 @@ splitter($('split1'), 'x', () => sidebar.getBoundingClientRect().width, (v) => {
   layout();
   save();
 });
-splitter($('split2'), 'x', () => inspector.getBoundingClientRect().width, (v) => {
-  ui.inspectorW = Math.max(240, Math.min(v, window.innerWidth - 320));
-  layout();
-  renderRows();
-  save();
-}, true);
 
 // ---------------------------------------------------------------- helpers
 
@@ -352,9 +329,9 @@ function renderCurrent(): void {
     <div class="cur-sub">${cur?.upstream ? `tracks <b>${esc(cur.upstream)}</b>` : state.branch ? 'no upstream' : 'not on a branch'}</div>
     ${SIDEBAR ? `<button class="btn primary wide" data-act="openLog" title="Open the commit graph in an editor tab">${icons.mark}<span>Open Git Log</span></button>` : ''}
     <div class="cur-actions">
-      <button class="btn" data-act="update" ${cur?.upstream ? '' : 'disabled'} title="Pull (Fast-Forward)">${icons.pull}<span>Pull</span></button>
-      <button class="btn" data-act="push" ${cur ? '' : 'disabled'} title="Push">${icons.push}<span>Push</span></button>
-      <button class="btn" data-act="fetch" title="Fetch all remotes">${icons.fetch}<span>Fetch</span></button>
+      <button class="btn" data-act="update" ${cur?.upstream ? '' : 'disabled'} title="Pull (Fast-Forward)" aria-label="Pull">${icons.pull}<span>Pull</span></button>
+      <button class="btn" data-act="push" ${cur ? '' : 'disabled'} title="Push" aria-label="Push">${icons.push}<span>Push</span></button>
+      <button class="btn" data-act="fetch" title="Fetch this repository from its remotes" aria-label="Fetch">${icons.fetch}<span>Fetch</span></button>
     </div>`;
 }
 
@@ -705,7 +682,7 @@ function applyFilter(f: LogFilter, send = true): void {
 
 function renderFilters(): void {
   const chip = (id: string, name: string, value: string | undefined) =>
-    `<button class="chip${value ? ' active' : ''}" data-f="${id}" title="${esc(value ?? name)}"><span>${esc(value ?? name)}</span>${value ? `<span class="x" data-clear="${id}" title="Clear">${icons.close}</span>` : icons.chevronDown}</button>`;
+    `<button class="chip${value ? ' active' : ''}" data-f="${id}" title="${esc(value ?? `Filter by ${name.toLowerCase()}`)}"><span>${esc(value ?? name)}</span>${value ? `<span class="x" data-clear="${id}" title="Clear the ${name.toLowerCase()} filter">${icons.close}</span>` : icons.chevronDown}</button>`;
   const many = (xs: string[] | undefined, fmt = (s: string) => s) => (xs?.length ? (xs.length === 1 ? fmt(xs[0]) : `${fmt(xs[0])} +${xs.length - 1}`) : undefined);
   const date = filter.since || filter.until ? [filter.since && `since ${filter.since}`, filter.until && `until ${filter.until}`].filter(Boolean).join(', ') : undefined;
   $('filters').innerHTML =
@@ -813,15 +790,21 @@ textFilter.addEventListener('keydown', (e) => {
 $('tRegex').addEventListener('click', () => applyFilter({ ...filter, regex: !filter.regex }, !!filter.text));
 $('tCase').addEventListener('click', () => applyFilter({ ...filter, matchCase: !filter.matchCase }, !!filter.text));
 
-const toggleUi = (key: 'showSidebar' | 'showInspector' | 'showHash') => () => {
+const toggleUi = (key: 'showSidebar' | 'showHash' | 'showMeta' | 'showBody') => () => {
+  // The row height can change: keep the same commit at the top of the list.
+  const top = list.scrollTop / rowH();
   ui[key] = !ui[key];
   save();
   layout();
+  // Size the list first, or the browser clamps the restored position to the old height.
+  spacer.style.height = spacerHeight();
+  list.scrollTop = top * rowH();
   renderRows();
 };
 $('tSidebar').addEventListener('click', toggleUi('showSidebar'));
-$('tInspector').addEventListener('click', toggleUi('showInspector'));
 $('tHash').addEventListener('click', toggleUi('showHash'));
+$('tMeta').addEventListener('click', toggleUi('showMeta'));
+$('tBody').addEventListener('click', toggleUi('showBody'));
 $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));
@@ -839,16 +822,17 @@ function seg(a: number, b: number, y0: number, y1: number): string {
   return `M${xa} ${y0}C${xa} ${y0 + k} ${xb} ${y1 - k} ${xb} ${y1}`;
 }
 
-function graphSvg(r: LogRow, isHead: boolean): string {
+/** `fromLocal`: the uncommitted-changes row sits right above, joined to this commit by a dashed line. */
+function graphSvg(r: LogRow, isHead: boolean, fromLocal = false): string {
   const g = r.graph;
   const stubs = (g.down?.length ?? 0) + (g.up?.length ?? 0);
   const w = (g.width + (stubs ? 1 : 0)) * LANE_W + 8;
-  const H = ROW_H;
+  const H = rowH();
   const byColor = new Map<number, string[]>();
   const add = (c: number, d: string) => byColor.set(c, [...(byColor.get(c) ?? []), d]);
   for (const s of g.top) add(s.color, seg(s.a, s.b, 0, H / 2));
   for (const s of g.bottom) add(s.color, seg(s.a, s.b, H / 2, H));
-  let out = '';
+  let out = fromLocal ? `<path d="M${X(g.lane)} 0V${H / 2}" stroke="${line(g.color)}" class="tail"/>` : '';
   for (const [c, ds] of byColor) out += `<path d="${ds.join('')}" stroke="${line(c)}" class="ln"/>`;
   const cx = X(g.lane);
   const cy = H / 2;
@@ -931,6 +915,38 @@ function pills(hash: string, c: string, max = 2): string {
   return `<span class="pills">${shown.join('')}</span>`;
 }
 
+/**
+ * Whether the uncommitted-changes row heads the list: there are such files, and the log shows the
+ * whole history (a filter may leave HEAD out).
+ */
+const localRows = () => (!SIDEBAR && !filtered && !!state && state.local.staged + state.local.unstaged > 0 ? 1 : 0);
+
+/** The scrollable height of every loaded row, plus the "Loading more…" line. */
+const spacerHeight = () => `${(rows.length + localRows()) * rowH() + (hasMore ? 30 : 0)}px`;
+
+/** The uncommitted-changes row: what is staged and unstaged, joined by a dashed line to HEAD below it. */
+function localRowHtml(): string {
+  const { staged, unstaged } = state!.local;
+  const H = rowH();
+  const files = (n: number, what: string) => `${n} ${what} file${n === 1 ? '' : 's'}`;
+  const text = [staged ? files(staged, 'staged') : '', unstaged ? files(unstaged, 'unstaged') : ''].filter(Boolean).join(', ');
+  // On HEAD's line when HEAD is the first row, else on the first lane.
+  const head = rows[0]?.hash === state!.head ? rows[0] : undefined;
+  const x = X(head?.graph.lane ?? 0);
+  const c = head ? line(head.graph.color) : 'var(--muted)';
+  const svg =
+    `<svg class="g" width="${(head?.graph.width ?? 1) * LANE_W + 8}" height="${H}">` +
+    (head ? `<path d="M${x} ${H / 2}V${H}" stroke="${c}" class="tail"/>` : '') +
+    `<circle cx="${x}" cy="${H / 2}" r="4.3" fill="var(--bg)" stroke="${c}" stroke-width="2" stroke-dasharray="2 2"/></svg>`;
+  return (
+    `<div class="row local${localSelected ? ' sel' : ''}" data-local role="option" aria-selected="${localSelected}" id="row-local">${svg}` +
+    `<span class="msg"><span class="top"><span class="subject">${esc(text)}</span></span>` +
+    // The row sits at the top even when another branch is newer than HEAD: say whose changes they are.
+    (ui.showMeta ? `<span class="meta"><span class="author">Uncommitted changes on ${esc(state!.branch || 'detached HEAD')}</span></span>` : '') +
+    `</span>${ui.showHash ? '<span class="hash"></span>' : ''}</div>`
+  );
+}
+
 let rafPending = false;
 function renderRows(): void {
   if (rafPending) return;
@@ -943,42 +959,77 @@ function renderRows(): void {
 
 function drawRows(): void {
   if (SIDEBAR) return; // rows are kept only to colour the branch dots
-  if (!rows.length) {
+  const H = rowH();
+  const top = localRows();
+  spacer.dataset.local = top ? '1' : '';
+  spacer.dataset.rows = String(rows.length);
+  // The uncommitted-changes row went away (committed, filtered out): so do its selection and its pending review.
+  if (!top && localSelected) {
+    localSelected = false;
+    clearTimeout(reviewTimer);
+  }
+  // Before the first commit, the uncommitted-changes row is the whole list.
+  if (!rows.length && !top) {
     spacer.style.height = '0px';
     viewport.style.transform = '';
     viewport.innerHTML = `<div class="empty">${esc(emptyMessage || (filtered && Object.keys(filter).length ? 'No commits match these filters.' : 'Loading history…'))}</div>`;
+    list.removeAttribute('aria-activedescendant');
     return;
   }
-  spacer.style.height = `${rows.length * ROW_H + (hasMore ? 30 : 0)}px`;
-  const first = Math.max(0, Math.floor(list.scrollTop / ROW_H) - 8);
-  const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / ROW_H) + 8);
+  spacer.style.height = spacerHeight();
+  // Slots are row positions; with the uncommitted-changes row, commit i sits in slot i + 1.
+  const firstSlot = Math.max(0, Math.floor(list.scrollTop / H) - 8);
+  const first = Math.max(0, firstSlot - top);
+  const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / H) + 8 - top);
+  const withLocal = top > 0 && firstSlot === 0;
   const head = state?.head;
-  const me = state?.me;
-  let html = '';
+  let html = withLocal ? localRowHtml() : '';
   for (let i = first; i < last; i++) {
     const r = rows[i];
     const cls = ['row'];
     if (selected.has(r.hash)) cls.push('sel');
     if (r.parents.length > 1) cls.push('merge');
     if (r.hash === head) cls.push('head');
+    const meta = ui.showMeta
+      ? `<span class="meta"><span class="author" title="${esc(r.author)} <${esc(r.email)}>">${esc(r.author)}</span>` +
+        `<span class="date" title="${esc(fullDate(r.authorTime))}">${esc(formatDate(r.authorTime))}</span></span>`
+      : '';
+    // Rows keep one height; a row without a description centres its other lines. The hint shows all of it.
+    const desc = ui.showBody && r.description ? `<span class="desc" data-tip="${esc(r.description)}">${esc(r.description.replace(/\s+/g, ' '))}</span>` : '';
+    const n = fileCounts.get(r.hash);
+    // A screen reader gets the words, not a bare number after the subject.
+    const changed = n === undefined ? '' : `${n} file${n === 1 ? '' : 's'} changed`;
+    const count = changed && `<span class="nfiles" data-tip="${changed}"><span aria-hidden="true">${n}</span><span class="sr">${changed}</span></span>`;
     html +=
       `<div class="${cls.join(' ')}" data-i="${i}" role="option" aria-selected="${selected.has(r.hash)}" id="row-${i}">` +
-      `${graphSvg(r, r.hash === head)}` +
-      `<span class="msg">${pills(r.hash, line(r.graph.color), document.body.classList.contains('stacked') || list.clientWidth < 700 ? 1 : 2)}<span class="subject">${highlight(r.subject)}</span></span>` +
-      `<span class="author${r.author === me ? ' me' : ''}" title="${esc(r.author)} <${esc(r.email)}>">${avatar(r.author, 16)}<span>${esc(r.author)}</span></span>` +
-      `<span class="date" title="${esc(fullDate(r.authorTime))}">${esc(formatDate(r.authorTime))}</span>` +
+      `${graphSvg(r, r.hash === head, top > 0 && i === 0 && r.hash === head)}` +
+      `<span class="msg"><span class="top">${pills(r.hash, line(r.graph.color), list.clientWidth < 700 ? 1 : 2)}<span class="subject">${highlight(r.subject)}</span>${count}</span>${desc}${meta}</span>` +
       (ui.showHash ? `<span class="hash">${short(r.hash)}</span>` : '') +
       `</div>`;
   }
   if (hasMore && last === rows.length) html += `<div class="more">Loading more…</div>`;
-  viewport.style.transform = `translateY(${first * ROW_H}px)`;
+  viewport.style.transform = `translateY(${withLocal ? 0 : (first + top) * H}px)`;
   viewport.innerHTML = html;
-  if (cursor >= first && cursor < last) list.setAttribute('aria-activedescendant', `row-${cursor}`);
+  if (localSelected && withLocal) list.setAttribute('aria-activedescendant', 'row-local');
+  else if (cursor >= first && cursor < last) list.setAttribute('aria-activedescendant', `row-${cursor}`);
   else list.removeAttribute('aria-activedescendant');
   if (hasMore && !loadingMore && last >= rows.length - 40) {
     loadingMore = true;
     post({ type: 'loadMore' });
   }
+  askFileCounts(first, last);
+}
+
+let countsTimer: number | undefined;
+/** Asks once for the file counts of rows first..last, when scrolling pauses. */
+function askFileCounts(first: number, last: number): void {
+  clearTimeout(countsTimer);
+  countsTimer = window.setTimeout(() => {
+    const hashes = rows.slice(first, last).map((r) => r.hash).filter((h) => !countsAsked.has(h) && !fileCounts.has(h));
+    if (!hashes.length) return;
+    hashes.forEach((h) => countsAsked.add(h));
+    post({ type: 'fileCounts', hashes });
+  }, 120);
 }
 
 list.addEventListener('scroll', renderRows);
@@ -991,23 +1042,32 @@ new ResizeObserver(() => {
   renderRows();
 }).observe(list);
 
-let selectTimer: number | undefined;
-function selectionChanged(): void {
+let reviewTimer: number | undefined;
+/**
+ * The selection changed. `review`: show it in the review tab, once the keyboard rests for a
+ * moment, so arrowing through the list doesn't open every commit on the way.
+ */
+function selectionChanged(review = true): void {
+  if (selected.size) localSelected = false;
   renderRows();
-  clearTimeout(selectTimer);
+  clearTimeout(reviewTimer);
   const hashes = selectedHashes();
-  if (!hashes.length) {
-    changes = null;
-    changesLoading = false;
-    renderInspector();
-    return;
-  }
-  changesLoading = true;
-  renderInspector();
-  selectTimer = window.setTimeout(() => post({ type: 'select', hashes }), 80);
+  if (review && hashes.length) reviewTimer = window.setTimeout(() => post({ type: 'review', hashes }), 250);
 }
 
-function selectRow(i: number, extend: boolean, toggle: boolean): void {
+/** Selects the uncommitted-changes row and, once the keyboard rests, shows its files in the review tab (`review`). */
+function selectLocal(review = true): void {
+  selected.clear();
+  localSelected = true;
+  anchor = cursor = -1;
+  ensureVisible(-1);
+  renderRows();
+  clearTimeout(reviewTimer);
+  if (review) reviewTimer = window.setTimeout(() => post({ type: 'reviewLocal' }), 250);
+}
+
+/** Selects commit i (a range with `extend`, one more with `toggle`). `review`: show it in the review tab. */
+function selectRow(i: number, extend: boolean, toggle: boolean, review = true): void {
   if (i < 0 || i >= rows.length) return;
   if (toggle) {
     const h = rows[i].hash;
@@ -1025,19 +1085,22 @@ function selectRow(i: number, extend: boolean, toggle: boolean): void {
   }
   cursor = i;
   ensureVisible(i);
-  selectionChanged();
+  selectionChanged(review);
 }
 
+/** Scrolls commit i into view; -1 is the uncommitted-changes row above the first commit. */
 function ensureVisible(i: number, center = false): void {
-  const top = i * ROW_H;
-  const outside = top < list.scrollTop || top + ROW_H > list.scrollTop + list.clientHeight;
+  const H = rowH();
+  const top = (i + localRows()) * H;
+  const outside = top < list.scrollTop || top + H > list.scrollTop + list.clientHeight;
   if (center) {
-    if (outside) list.scrollTop = top - list.clientHeight / 2 + ROW_H / 2;
+    if (outside) list.scrollTop = top - list.clientHeight / 2 + H / 2;
   } else if (top < list.scrollTop) list.scrollTop = top;
-  else if (top + ROW_H > list.scrollTop + list.clientHeight) list.scrollTop = top + ROW_H - list.clientHeight;
+  else if (top + H > list.scrollTop + list.clientHeight) list.scrollTop = top + H - list.clientHeight;
 }
 
-function revealCommit(hash: string): void {
+/** Selects a commit and scrolls to it. `review`: also show it in the review tab. */
+function revealCommit(hash: string, review = true): void {
   const i = indexOf.get(hash);
   if (i !== undefined) {
     pendingReveal = null;
@@ -1045,7 +1108,7 @@ function revealCommit(hash: string): void {
     selected.add(hash);
     anchor = cursor = i;
     ensureVisible(i, true);
-    selectionChanged();
+    selectionChanged(review);
     return;
   }
   if (hasMore && revealTries < 20) {
@@ -1081,15 +1144,25 @@ list.addEventListener('mousedown', (e) => {
   }
   const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
   if (!row || e.button !== 0) return;
-  selectRow(+row.dataset.i!, e.shiftKey, e.ctrlKey || e.metaKey);
+  if (row.dataset.local !== undefined) selectLocal();
+  else selectRow(+row.dataset.i!, e.shiftKey, e.ctrlKey || e.metaKey);
 });
 
 list.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   const at = menuAnchor(e, list, '.row', '.row.sel');
   if (!at) return;
+  list.focus();
+  if (at.el.dataset.local !== undefined) {
+    if (!localSelected) selectLocal(false);
+    else clearTimeout(reviewTimer);
+    showMenu(at.x, at.y, [{ label: 'Review Changes', run: () => reviewNow(), key: 'Enter' }]);
+    return;
+  }
   const i = +at.el.dataset.i!;
-  if (!selected.has(rows[i].hash)) selectRow(i, false, false);
+  // No review on the way: opening it would take the focus and close the menu.
+  if (!selected.has(rows[i].hash)) selectRow(i, false, false, false);
+  else clearTimeout(reviewTimer);
   list.focus();
   showMenu(at.x, at.y, commitMenu());
 });
@@ -1104,12 +1177,14 @@ function commitMenu(): MenuItem[] {
   const row = rows[indexOf.get(hashes[0])!];
   const isHead = one && hashes[0] === state?.head;
   const act = (action: string) => () => {
-    // These fill the inspector themselves: drop the pending "show this commit" request.
-    if (action === 'compareWithLocal') clearTimeout(selectTimer);
+    // This one fills the review tab itself: drop the pending review of the selection.
+    if (action === 'compareWithLocal') clearTimeout(reviewTimer);
     post({ type: 'commitAction', action, hashes });
   };
   const n = hashes.length > 1 ? ` (${hashes.length})` : '';
   return [
+    { label: 'Review Changes', run: () => reviewNow(), key: 'Enter' },
+    'sep',
     { label: `Copy Hash${n}`, run: act('copyHash'), key: 'Ctrl+C' },
     { label: 'Copy Message', run: act('copySubject') },
     { label: 'Open on Remote', run: act('browse'), disabled: !one },
@@ -1135,6 +1210,17 @@ function commitMenu(): MenuItem[] {
   ];
 }
 
+/** Opens the selection in the review tab right away and moves the keyboard there. */
+function reviewNow(): void {
+  clearTimeout(reviewTimer);
+  if (localSelected) {
+    post({ type: 'reviewLocal', focus: true });
+    return;
+  }
+  const hashes = selectedHashes();
+  if (hashes.length) post({ type: 'review', hashes, focus: true });
+}
+
 function goParent(): void {
   const r = rows[cursor];
   if (r?.parents[0]) revealCommit(r.parents[0]);
@@ -1151,23 +1237,28 @@ function goChild(): void {
 }
 
 list.addEventListener('keydown', (e) => {
-  const page = Math.max(1, Math.floor(list.clientHeight / ROW_H) - 1);
+  const page = Math.max(1, Math.floor(list.clientHeight / rowH()) - 1);
   const c = cursor;
   switch (e.key) {
     case 'ArrowDown':
       selectRow(Math.min(rows.length - 1, c + 1), e.shiftKey, false);
       break;
     case 'ArrowUp':
-      selectRow(Math.max(0, c - 1), e.shiftKey, false);
+      // Up from the first commit: the uncommitted-changes row above it, when there is one.
+      if (c === 0 && !e.shiftKey && localRows()) selectLocal();
+      else if (!localSelected) selectRow(Math.max(0, c - 1), e.shiftKey, false);
       break;
     case 'PageDown':
       selectRow(Math.min(rows.length - 1, c + page), e.shiftKey, false);
       break;
+    // Up to the top lands on the uncommitted-changes row when there is one; a range (Shift) takes commits only.
     case 'PageUp':
-      selectRow(Math.max(0, c - page), e.shiftKey, false);
+      if (localRows() && !e.shiftKey && c - page < 0) selectLocal();
+      else if (!localSelected) selectRow(Math.max(0, c - page), e.shiftKey, false);
       break;
     case 'Home':
-      selectRow(0, e.shiftKey, false);
+      if (localRows() && !e.shiftKey) selectLocal();
+      else selectRow(0, e.shiftKey, false);
       break;
     case 'End':
       selectRow(rows.length - 1, e.shiftKey, false);
@@ -1179,15 +1270,7 @@ list.addEventListener('keydown', (e) => {
       goChild();
       break;
     case 'Enter':
-      // Land on the first file, so Enter and Shift+F10 work without an arrow key first.
-      if (!fileFlat.some((n) => n.id === fileSel)) {
-        const first = fileFlat.find((n) => n.kind === 'file');
-        if (first) {
-          fileSel = first.id;
-          renderFiles();
-        }
-      }
-      files.focus();
+      reviewNow();
       break;
     case 'a':
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -1216,6 +1299,9 @@ const CODE_TEXT: Record<string, string> = {
   DD: 'deleted on both',
 };
 
+/** Conflicts the three-way merge editor can open: changed or added on both sides. */
+const mergeable = (code: string) => code === 'UU' || code === 'AA';
+
 function renderOperation(): void {
   const bar = $('opbar');
   const op = state?.operation;
@@ -1231,7 +1317,7 @@ function renderOperation(): void {
         <span class="st" title="${esc(CODE_TEXT[c.code] ?? c.code)}">!</span>
         <span class="cf-name" title="${esc(c.path)}">${esc(c.path)}</span>
         <span class="muted small cf-why">${esc(CODE_TEXT[c.code] ?? c.code)}</span>
-        <button class="mini primary" data-cf="open" ${c.code === 'UU' || c.code === 'AA' ? '' : 'disabled'}>Resolve…</button>
+        <button class="mini primary" data-cf="open" ${mergeable(c.code) ? 'title="Open the file in the merge editor"' : 'disabled title="Only files changed on both sides open in the merge editor"'}>Resolve…</button>
         <button class="mini" data-cf="ours" title="${esc(op.ours)}">Keep ours</button>
         <button class="mini" data-cf="theirs" title="${esc(op.theirs)}">Keep theirs</button>
         <button class="mini" data-cf="resolved" title="Stage the file as it is now">Mark resolved</button>
@@ -1244,9 +1330,9 @@ function renderOperation(): void {
       <div class="op-text"><b>${verb}${progress}</b> — ${n ? `${n} conflict${n === 1 ? '' : 's'} to resolve` : 'all conflicts resolved'}
         <div class="muted small">ours = <b>${esc(op.ours)}</b> · theirs = <b>${esc(op.theirs)}</b></div></div>
       <span class="grow"></span>
-      ${inProgress ? `<button class="mini primary" data-op="continue" ${n ? 'disabled title="Resolve every conflict first"' : ''}>Continue</button>` : ''}
+      ${inProgress ? `<button class="mini primary" data-op="continue" ${n ? 'disabled title="Resolve every conflict first"' : 'title="Go on with the resolved files"'}>Continue</button>` : ''}
       ${inProgress && op.kind !== 'merge' ? '<button class="mini" data-op="skip" title="Drop this commit and go on">Skip</button>' : ''}
-      ${inProgress ? '<button class="mini danger" data-op="abort">Abort</button>' : ''}
+      ${inProgress ? '<button class="mini danger" data-op="abort" title="Stop and go back to the state before it started">Abort</button>' : ''}
     </div>
     ${op.kind === 'conflicts' && op.theirs === 'stashed changes' ? '<div class="muted small op-note">If these came from a stash pop, the changes also stay in the stash: once they are resolved, check <code>git stash list</code> before dropping it.</div>' : ''}
     ${files ? `<div class="cf-list">${files}</div>` : ''}`;
@@ -1265,273 +1351,6 @@ $('opbar').addEventListener('dblclick', (e) => {
   if (row && !(e.target as HTMLElement).closest('button')) post({ type: 'conflict', action: 'open', path: row.dataset.path! });
 });
 
-// ------------------------------------------------------------- inspector
-
-interface FNode {
-  id: string;
-  name: string;
-  depth: number;
-  kind: 'dir' | 'file';
-  file?: FileChange;
-  count?: number;
-  open?: boolean;
-}
-
-let fileFlat: FNode[] = [];
-
-function currentGroup() {
-  return changes?.groups[Math.min(parentIx, (changes?.groups.length ?? 1) - 1)];
-}
-
-function buildFiles(): FNode[] {
-  const g = currentGroup();
-  if (!g) return [];
-  const byPath = (a: FileChange, b: FileChange) => a.path.localeCompare(b.path);
-  if (ui.fileView === 'list') return [...g.files].sort(byPath).map((f) => ({ id: f.path, name: f.path, depth: 0, kind: 'file' as const, file: f }));
-  interface Dir {
-    dirs: Map<string, Dir>;
-    files: FileChange[];
-  }
-  const root: Dir = { dirs: new Map(), files: [] };
-  for (const f of g.files) {
-    let d = root;
-    for (const p of f.path.split('/').slice(0, -1)) {
-      if (!d.dirs.has(p)) d.dirs.set(p, { dirs: new Map(), files: [] });
-      d = d.dirs.get(p)!;
-    }
-    d.files.push(f);
-  }
-  const count = (d: Dir): number => d.files.length + [...d.dirs.values()].reduce((s, x) => s + count(x), 0);
-  const out: FNode[] = [];
-  const walk = (d: Dir, prefix: string, depth: number) => {
-    for (const [name, sub] of [...d.dirs.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-      let label = name;
-      let node = sub;
-      let path = prefix + name;
-      while (node.files.length === 0 && node.dirs.size === 1) {
-        const [n2, s2] = [...node.dirs.entries()][0];
-        label += '/' + n2;
-        path += '/' + n2;
-        node = s2;
-      }
-      const open = !folderCollapsed.has(path);
-      out.push({ id: 'd:' + path, name: label, depth, kind: 'dir', count: count(node), open });
-      if (open) walk(node, path + '/', depth + 1);
-    }
-    for (const f of [...d.files].sort(byPath)) out.push({ id: f.path, name: f.path.split('/').pop()!, depth, kind: 'file', file: f });
-  };
-  walk(root, '', 0);
-  return out;
-}
-
-function renderInspector(): void {
-  renderCard();
-  renderFiles();
-}
-
-function sameSelection(): boolean {
-  if (!changes) return false;
-  const hs = selectedHashes();
-  return hs.length === changes.hashes.length && hs.every((h, i) => h === changes!.hashes[i]);
-}
-
-function renderCard(): void {
-  if (!changes && !changesLoading) {
-    card.innerHTML = `<div class="card-empty"><div class="big">${icons.mark}</div>Select a commit to inspect it.<br><span class="muted">Shift/Ctrl+click to compare several.</span></div>`;
-    return;
-  }
-  if (changesLoading && !sameSelection() && !(changes && !changes.hashes.length)) {
-    card.innerHTML = `<div class="card-empty">Loading…</div>`;
-    return;
-  }
-  const c = changes!;
-  const d = c.details;
-  if (!d) {
-    card.innerHTML = `<div class="card-title">${esc(c.groups[0]?.label || `${c.hashes.length} commit${c.hashes.length === 1 ? '' : 's'}`)}</div>`;
-    return;
-  }
-  const [subject, ...rest] = d.body.split('\n');
-  const body = rest.join('\n').trim();
-  const col = colorOf(d.hash) ?? 'var(--accent)';
-  const inRefs = containing.get(d.hash);
-  if (!inRefs) {
-    containing.set(d.hash, []);
-    post({ type: 'containing', hash: d.hash });
-  }
-  const reach = inRefs?.length
-    ? `<div class="reach"><span class="muted">In branches:</span> ${inRefs
-        .slice(0, 8)
-        .map((n) => `<span class="pill ${n.includes('/') && !state?.refs.some((r) => r.kind === 'local' && r.name === n) ? 'remote' : 'local'}" style="--c:${col}">${esc(n)}</span>`)
-        .join('')}${inRefs.length > 8 ? `<a data-more>+${inRefs.length - 8} more</a>` : ''}</div>`
-    : '';
-  const committed = d.committer !== d.author ? `<div class="muted small">committed by ${esc(d.committer)} · ${esc(relative(d.commitTime))}</div>` : '';
-  card.innerHTML = `
-    <div class="card-title">${esc(subject)}</div>
-    <div class="who">${avatar(d.author, 22)}<div><div><b>${esc(d.author)}</b> <span class="muted">${esc(d.email)}</span></div><div class="muted small" title="${esc(fullDate(d.authorTime))}">${esc(relative(d.authorTime))} · ${esc(fullDate(d.authorTime))}</div>${committed}</div></div>
-    ${body ? `<div class="body">${esc(body)}</div>` : ''}
-    <div class="chips-row">
-      <button class="hchip" data-copy="${d.hash}" title="Copy full hash">${icons.copy}<code>${short(d.hash)}</code></button>
-      ${d.parents.map((p, i) => `<button class="hchip parent" data-reveal="${p}" title="Go to parent ${i + 1}">${d.parents.length > 1 ? `P${i + 1} ` : '↳ '}<code>${short(p)}</code></button>`).join('')}
-    </div>
-    ${reach}`;
-}
-
-card.addEventListener('click', (e) => {
-  const t = e.target as HTMLElement;
-  const copy = t.closest<HTMLElement>('[data-copy]');
-  if (copy) {
-    post({ type: 'commitAction', action: 'copyHash', hashes: [copy.dataset.copy!] });
-    toast('Hash copied');
-  }
-  const rev = t.closest<HTMLElement>('[data-reveal]');
-  if (rev) revealCommit(rev.dataset.reveal!);
-  if (t.closest('[data-more]') && changes?.details) {
-    const names = containing.get(changes.details.hash) ?? [];
-    t.closest('.reach')!.innerHTML = `<span class="muted">In branches:</span> ${names.map((n) => `<span class="pill local" style="--c:var(--accent)">${esc(n)}</span>`).join('')}`;
-  }
-});
-
-function renderFiles(): void {
-  if (!changes || (changesLoading && !sameSelection() && changes.hashes.length)) {
-    filesbar.innerHTML = '';
-    files.innerHTML = '';
-    return;
-  }
-  const c = changes;
-  const merge = c.groups.length > 1;
-  const g = currentGroup();
-  if (!g) {
-    filesbar.innerHTML = '';
-    files.innerHTML = '';
-    return;
-  }
-  const seg = merge
-    ? `<div class="segmented" role="tablist">${c.groups
-        .map((x, i) => {
-          const label = x.label.replace(/^Changes to parent \d+: [0-9a-f]+ ?/, '');
-          return `<button role="tab" aria-selected="${i === parentIx}" class="${i === parentIx ? 'on' : ''}" data-parent="${i}" title="Changes this merge brought relative to parent ${i + 1}${label ? ': ' + esc(label) : ''}">vs P${i + 1} <span class="n">${x.files.length}</span></button>`;
-        })
-        .join('')}</div>`
-    : `<span class="files-title">${g.files.length} file${g.files.length === 1 ? '' : 's'} changed</span>`;
-  filesbar.innerHTML = `${seg}<span class="grow"></span>
-    <button class="iconbtn${ui.fileView === 'tree' ? ' on' : ''}" data-view="tree" title="Folders">${icons.tree}</button>
-    <button class="iconbtn${ui.fileView === 'list' ? ' on' : ''}" data-view="list" title="Flat list">${icons.list}</button>
-    <button class="iconbtn" data-diff title="Open diff (Enter)">${icons.diff}</button>`;
-  fileFlat = buildFiles();
-  const resolved = new Set(c.resolved);
-  if (!fileFlat.length) {
-    files.innerHTML = `<div class="hint-empty">${merge ? 'Identical to this parent — the merge took everything from here.' : 'No file changes.'}</div>`;
-    return;
-  }
-  files.innerHTML =
-    (merge && c.resolved.length ? `<div class="note">${c.resolved.length} file${c.resolved.length === 1 ? ' was' : 's were'} edited during the merge (marked ✎).</div>` : '') +
-    fileFlat
-      .map((n) => {
-        const pad = `padding-left:${n.depth * 14 + 6}px`;
-        const sel = n.id === fileSel ? ' sel' : '';
-        if (n.kind === 'dir')
-          return `<div class="node${sel}" data-id="${esc(n.id)}" style="${pad}"><span class="tw">${n.open ? icons.chevronDown : icons.chevronRight}</span><span class="muted-ic">${icons.folder}</span><span class="name">${esc(n.name)}</span><span class="count">${n.count}</span></div>`;
-        const f = n.file!;
-        const dir = ui.fileView === 'list' && n.name.includes('/') ? n.name.slice(0, n.name.lastIndexOf('/') + 1) : '';
-        const base = dir ? n.name.slice(dir.length) : n.name;
-        return `<div class="node file st-${f.status}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(f.path)}"><span class="st">${f.status}</span><span class="name">${dir ? `<span class="muted">${esc(dir)}</span>` : ''}${esc(base)}</span>${f.oldPath ? `<span class="muted small ell">from ${esc(f.oldPath)}</span>` : ''}${resolved.has(f.path) && merge ? `<span class="edited" title="Edited during the merge: differs from every parent">✎</span>` : ''}</div>`;
-      })
-      .join('');
-}
-
-filesbar.addEventListener('click', (e) => {
-  const t = e.target as HTMLElement;
-  const p = t.closest<HTMLElement>('[data-parent]');
-  if (p) {
-    parentIx = +p.dataset.parent!;
-    fileSel = '';
-    renderFiles();
-  }
-  const v = t.closest<HTMLElement>('[data-view]');
-  if (v) {
-    ui.fileView = v.dataset.view as 'tree' | 'list';
-    save();
-    renderFiles();
-  }
-  if (t.closest('[data-diff]')) openFile(fileFlat.find((n) => n.id === fileSel) ?? fileFlat.find((n) => n.kind === 'file'), true);
-});
-
-function openFile(n: FNode | undefined, focus: boolean): void {
-  const g = currentGroup();
-  if (!n?.file || !g || !changes) return;
-  post({ type: 'openDiff', base: g.base, target: changes.target, file: n.file, focus });
-}
-
-files.addEventListener('click', (e) => {
-  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
-  const n = row && fileFlat.find((x) => x.id === row.dataset.id);
-  if (!n) return;
-  fileSel = n.id;
-  if (n.kind === 'dir') {
-    const path = n.id.slice(2);
-    if (n.open) folderCollapsed.add(path);
-    else folderCollapsed.delete(path);
-  } else openFile(n, false);
-  renderFiles();
-});
-files.addEventListener('dblclick', (e) => {
-  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
-  openFile(row ? fileFlat.find((x) => x.id === row.dataset.id) : undefined, true);
-});
-files.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
-  const at = menuAnchor(e, files, '[data-id]', '.node.sel');
-  const row = at?.el;
-  const n = row && fileFlat.find((x) => x.id === row.dataset.id);
-  if (!n?.file || !changes) return;
-  fileSel = n.id;
-  renderFiles();
-  const file = n.file;
-  const target = changes.target;
-  const wt = target === 'WORKTREE';
-  const base = currentGroup()?.base ?? '';
-  const fa = (action: string) => () => post({ type: 'fileAction', action, target, file, base });
-  showMenu(at!.x, at!.y, [
-    { label: 'Open Diff', run: () => openFile(n, true), key: 'Enter' },
-    { label: 'Diff Against Working Tree', run: fa('compareLocal'), disabled: wt || file.status === 'D' },
-    'sep',
-    { label: 'Open This Version', run: fa('openRevision'), disabled: wt || file.status === 'D' },
-    { label: 'Open Working Copy', run: fa('openLocal'), disabled: file.status === 'D' },
-    { label: 'Restore This Version to Working Tree…', run: fa('getFromRevision'), disabled: wt },
-    { label: 'Cherry-Pick This File’s Change', run: fa('applyChange'), disabled: wt || !base },
-    'sep',
-    { label: 'File History', run: fa('history') },
-    { label: 'Copy Path', run: fa('copyPath') },
-  ]);
-});
-files.addEventListener('keydown', (e) => {
-  const i = fileFlat.findIndex((n) => n.id === fileSel);
-  const n = fileFlat[i];
-  switch (e.key) {
-    case 'ArrowDown':
-      if (i < fileFlat.length - 1) fileSel = fileFlat[i + 1].id;
-      break;
-    case 'ArrowUp':
-      if (i > 0) fileSel = fileFlat[i - 1].id;
-      break;
-    case 'ArrowRight':
-      if (n?.kind === 'dir') folderCollapsed.delete(n.id.slice(2));
-      break;
-    case 'ArrowLeft':
-      if (n?.kind === 'dir') folderCollapsed.add(n.id.slice(2));
-      break;
-    case 'Enter':
-      openFile(n, true);
-      return;
-    default:
-      return;
-  }
-  e.preventDefault();
-  renderFiles();
-  files.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') openFile(fileFlat.find((x) => x.id === fileSel), false);
-});
-
 // -------------------------------------------------------------- messages
 
 window.addEventListener('message', (ev: MessageEvent<ToView>) => {
@@ -1542,17 +1361,18 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       if (m.current !== currentRepo) {
         currentRepo = m.current;
         // A highlighted repository row follows the repository now shown, so the list never
-        // highlights one repository while the card shows another.
+        // highlights one repository while the current-branch card shows another.
         if (sideSel.startsWith('r:')) sideSel = 'r:' + currentRepo;
         (ui as UiState & { root?: string }).root = currentRepo; // lets a restored tab find its repository
         save();
         rows = [];
         indexOf = new Map();
         selected.clear();
-        changes = null;
-        containing.clear();
+        localSelected = false;
+        clearTimeout(reviewTimer); // a review asked for in the other repository stays there
+        fileCounts.clear();
+        countsAsked.clear();
         emptyMessage = '';
-        renderInspector();
       }
       repoSelect.hidden = repos.length < 2;
       repoSelect.innerHTML = repos.map((r) => `<option value="${esc(r.root)}"${r.root === currentRepo ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
@@ -1564,7 +1384,6 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       applyPalette();
       renderRows();
       renderSidebar();
-      renderCard();
       return;
     case 'state':
       state = m.state;
@@ -1588,39 +1407,25 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
         rows = m.rows;
         indexOf = new Map(rows.map((r, i) => [r.hash, i]));
         revealTries = 0;
-        const before = selected.size;
+        // Counts that never came (git failed) are asked again after a reload; those known stay.
+        countsAsked.clear();
+        // The filter hid some selected commits: they leave the selection, the review tab stays as it is.
         for (const h of [...selected]) if (!indexOf.has(h)) selected.delete(h);
         cursor = anchor = rows.findIndex((r) => selected.has(r.hash));
-        // The filter hid the selected commits: don't keep showing them.
-        if (before && selected.size !== before && changes?.hashes.length) {
-          changes = null;
-          if (selected.size) selectionChanged();
-          else renderInspector();
-        }
         if (!m.rows.length) list.scrollTop = 0;
       }
       renderRows();
       renderSidebar();
       if (pendingReveal) revealCommit(pendingReveal);
-      // Open on HEAD, ready for the keyboard.
+      // Open on HEAD, ready for the keyboard; the review tab waits until a commit is chosen.
       else if (firstLog && !SIDEBAR && !selected.size && state?.head && indexOf.has(state.head)) {
-        revealCommit(state.head);
+        revealCommit(state.head, false);
         list.focus();
       }
       return;
-    case 'changes':
-      if (changes?.hashes.join() !== m.payload.hashes.join() || !m.payload.hashes.length) {
-        parentIx = 0;
-        folderCollapsed.clear();
-      }
-      changes = m.payload;
-      changesLoading = false;
-      fileSel = '';
-      renderInspector();
-      return;
-    case 'containing':
-      containing.set(m.hash, m.refs);
-      if (changes?.details?.hash === m.hash) renderCard();
+    case 'fileCounts':
+      for (const [hash, n] of Object.entries(m.counts)) fileCounts.set(hash, n);
+      renderRows();
       return;
     case 'busy':
       $('progress').classList.toggle('on', m.busy);
@@ -1657,7 +1462,6 @@ document.addEventListener('keydown', (e) => {
 
 layout();
 applyFilter({ ...filter }, false);
-renderInspector();
 renderRows();
 // The sidebar shares the log's filter through the host; it never sets one on its own.
 if (!SIDEBAR && Object.keys(filter).length) post({ type: 'setFilter', filter });

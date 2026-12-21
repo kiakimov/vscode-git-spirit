@@ -1,15 +1,25 @@
 import { promises as fs } from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-const IMAGE = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i;
 import { revUri, shortRef, WORKTREE } from './content';
-import { Git, GitError, readableGitError } from './git';
+import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
 import { GraphLayout } from './graph';
-import type { ChangesPayload, Commit, FileChange, LogFilter, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from './protocol';
+import type { Commit, FileChange, LogFilter, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from './protocol';
 
 export const FAVORITES_KEY = 'gitmetro.favorites';
+/** For git commands given a single file: its path is a name, never a pattern or a magic pathspec. */
+const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: '1' };
+/** The most files a review opens just because a commit was selected; more takes Enter. */
+const MAX_FOLLOWED_FILES = 300;
+
+/** One file in the review tab: the URI that names it, then the left and the right side (none for an added or deleted file). */
+export type ReviewResource = [vscode.Uri, vscode.Uri | undefined, vscode.Uri | undefined];
+/**
+ * Starts a review; call it before running git. The function it returns shows the files in the
+ * review tab, unless a later review was started meanwhile. `focus`: move the keyboard there.
+ */
+export type ReviewOpener = () => (title: string, resources: ReviewResource[], focus?: boolean) => Promise<void>;
 
 
 export interface Config {
@@ -45,18 +55,17 @@ export class RepoSession implements vscode.Disposable {
   private loaded = 0;
   private hasMore = false;
   private generation = 0;
-  private subjects = new Map<string, string>();
   private refs: Ref[] = [];
   private watchers: vscode.Disposable[] = [];
   private refreshTimer?: NodeJS.Timeout;
-  /** The latest selection request of each view (keyed by its reply function), so views don't cancel each other. */
-  private selection = new WeakMap<(msg: ToView) => void, string[]>();
   /** Fresh loads (not "load more") in flight: more pages would be based on the old one. */
   private resetting = 0;
   /** Title of the git command running for this repository, if any. */
   private busy?: string;
   private worktreeList: Worktree[] = [];
   private headHash = '';
+  /** The uncommitted-files counts as of the last status run that listed untracked files. */
+  private local = { staged: 0, unstaged: 0 };
 
   constructor(readonly root: string, private readonly host: SessionHost) {
     this.git = new Git(root, host.config().gitPath);
@@ -103,7 +112,6 @@ export class RepoSession implements vscode.Disposable {
 
   dispose(): void {
     this.watchers.forEach((d) => d.dispose());
-    void this.snapshots?.then((dir) => fs.rm(dir, { recursive: true, force: true })).catch(() => {});
     this.watchers = [];
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
   }
@@ -160,8 +168,13 @@ export class RepoSession implements vscode.Disposable {
 
   async loadState(): Promise<void> {
     const git = this.git;
-    const [head, refs, me, worktrees] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees()]);
-    const operation = await git.operation(head.branch);
+    // One status run for the conflicts and the uncommitted-files row. Listing every untracked file
+    // only while someone looks at the log; a failing status must not hide the rest.
+    const visible = this.anyVisible();
+    const [head, refs, me, worktrees, status] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees(), git.status(visible).catch(() => undefined)]);
+    if (status && visible) this.local = { staged: status.staged, unstaged: status.unstaged };
+    const local = this.local;
+    const operation = await git.operation(head.branch, status?.conflicts);
     // Conflicts from our own per-file cherry-pick: name the commit, not a stash.
     if (operation?.kind === 'conflicts' && this.applying) operation.theirs = `the change from ${this.applying}`;
     if (!operation?.conflicts.length) this.applying = undefined;
@@ -177,7 +190,7 @@ export class RepoSession implements vscode.Disposable {
     this.lastHeadKey = head.hash + head.branch + refs.map((r) => r.full + r.hash).join() + worktrees.map((w) => w.path + w.branch + w.head).join();
     this.worktreeList = worktrees;
     this.headHash = head.hash;
-    const state: RepoState = { root: git.root, head: head.hash, branch: head.branch, refs, favorites: this.favorites(), me, operation, worktrees };
+    const state: RepoState = { root: git.root, head: head.hash, branch: head.branch, refs, favorites: this.favorites(), me, operation, worktrees, local };
     this.post({ type: 'state', state });
     const cur = refs.find((r) => r.current);
     const summary: RepoSummary = {
@@ -210,7 +223,6 @@ export class RepoSession implements vscode.Disposable {
   async reloadLog(): Promise<void> {
     this.logKey = this.lastHeadKey;
     this.loaded = 0;
-    this.subjects.clear();
     this.layout = new GraphLayout();
     this.resetting++;
     try {
@@ -265,7 +277,6 @@ export class RepoSession implements vscode.Disposable {
       if (!append) this.layout = new GraphLayout(new Set());
       for (const c of commits) this.layout.known!.add(c.hash);
     }
-    for (const c of commits) this.subjects.set(c.hash, c.subject);
     const rows = this.layout.add(commits);
     if (gen !== this.generation) return;
     this.post({
@@ -278,84 +289,120 @@ export class RepoSession implements vscode.Disposable {
     this.post({ type: 'busy', busy: false });
   }
 
-  // -------------------------------------------------------------- changes
+  // --------------------------------------------------------------- review
 
-  private readonly broadcast = (msg: ToView) => this.post(msg);
-
-  async showChanges(hashes: string[], reply: (msg: ToView) => void = this.broadcast): Promise<void> {
-    const git = this.git;
-    this.selection.set(reply, hashes);
+  /**
+   * Shows commits in the review tab: one commit against its first parent, several as everything
+   * from the oldest one's parent to the newest one, including the commits between them.
+   */
+  async review(hashes: string[], open: ReviewOpener, reply: (msg: ToView) => void, focus = false): Promise<void> {
     if (hashes.length === 0) return;
-    let payload: ChangesPayload;
-    if (hashes.length === 1) {
-      const details = await git.details(hashes[0]);
-      const { groups, resolved } = await git.commitChanges(details.hash, details.parents, this.subjectsWithRefs());
-      payload = { hashes, target: details.hash, groups, resolved, details };
-    } else {
-      // hashes arrive in log order: newest first.
-      const newest = hashes[0];
-      const oldest = await git.details(hashes[hashes.length - 1]);
-      const base = oldest.parents[0] ?? '';
-      payload = {
-        hashes,
-        target: newest,
-        groups: [{ base, label: `${hashes.length} selected commits: everything from ${base ? shortRef(base) : 'the start'} to ${shortRef(newest)}, including commits between them`, files: await git.diffFiles(base, newest) }],
-        resolved: [],
-      };
-    }
-    if (this.selection.get(reply) !== hashes) return;
-    reply({ type: 'changes', payload });
+    const show = open();
+    const git = this.git;
+    // hashes arrive in log order: newest first.
+    const newest = await git.commit(hashes[0]);
+    const oldest = hashes.length === 1 ? newest : await git.commit(hashes[hashes.length - 1]);
+    if (!newest || !oldest) return;
+    const base = oldest.parents[0] ?? '';
+    const files = await git.diffFiles(base, newest.hash);
+    const title = hashes.length === 1 ? `${shortRef(newest.hash)} ${newest.subject}` : `${hashes.length} commits: ${base ? shortRef(base) : 'start'}..${shortRef(newest.hash)}`;
+    if (this.tooManyToShow(files.length, focus, reply)) return;
+    await show(title, this.reviewFiles(base, newest.hash, files), focus);
   }
 
-  private subjectsWithRefs(): Map<string, string> {
-    const m = new Map(this.subjects);
-    for (const r of this.refs) {
-      if (r.kind === 'tag') continue;
-      const s = m.get(r.hash);
-      if (s !== undefined && !s.startsWith('[')) m.set(r.hash, `[${r.name}] ${s}`);
-    }
-    return m;
+  /**
+   * A review that just follows the selection doesn't open thousands of files: VS Code loads every
+   * file of the tab at once. Enter (`focus`) opens it whatever its size.
+   */
+  private tooManyToShow(count: number, focus: boolean, reply: (msg: ToView) => void): boolean {
+    if (focus || count <= MAX_FOLLOWED_FILES) return false;
+    reply({ type: 'error', message: `${count.toLocaleString()} files changed: press Enter to review them all.` });
+    return true;
   }
 
-  private async openDiff(base: string, target: string, file: FileChange, focus = true, viewColumn = vscode.ViewColumn.Active): Promise<void> {
+  /**
+   * Shows the files not committed yet in the review tab, as git keeps them: what is staged (HEAD to
+   * the index), then what is not (the index to the working tree, untracked files too). A file
+   * changed in both shows twice, so nothing going into the next commit hides behind an edit.
+   */
+  async reviewLocal(open: ReviewOpener, reply: (msg: ToView) => void, focus = false): Promise<void> {
+    const show = open();
+    const git = this.git;
+    // '' before the first commit: then everything staged counts as added.
+    const base = (await git.head()).hash;
+    const [staged, unstaged, untracked] = await Promise.all([git.diffStaged(base), git.diffUnstaged(), git.untracked()]);
+    const files = [
+      ...this.reviewFiles(base, INDEX, staged, true),
+      ...this.reviewFiles(INDEX, WORKTREE, [...unstaged, ...untracked.map((p) => ({ status: 'A' as const, path: p }))]),
+    ];
+    if (this.tooManyToShow(files.length, focus, reply)) return;
+    await show('Uncommitted changes', files, focus);
+  }
+
+  /**
+   * The review tab's files. The first URI names each file in the tab: by its working-copy path, or
+   * by its version when `byVersion` (the staged block, so a file in both blocks stays two files).
+   * VS Code's Open File opens the right side, or the left one for a deleted file.
+   */
+  private reviewFiles(base: string, target: string, files: FileChange[], byVersion = false): ReviewResource[] {
     const root = this.git.root;
-    if (IMAGE.test(file.path) && target !== WORKTREE) {
-      // Images: write both versions out so VS Code's image viewer can show them side by side.
-      const left = file.status === 'A' ? undefined : await this.snapshot(base, file.oldPath ?? file.path);
-      const right = file.status === 'D' ? undefined : await this.snapshot(target, file.path);
-      if (left && right) {
-        await vscode.commands.executeCommand('vscode.diff', left, right, `${path.basename(file.path)} (${shortRef(base)} ↔ ${shortRef(target)})`, { preview: true, preserveFocus: !focus, viewColumn });
-        return;
-      }
-      const one = left ?? right;
-      if (one) await vscode.commands.executeCommand('vscode.open', one, { preview: true, preserveFocus: !focus, viewColumn });
+    // Only a commit's change can be cherry-picked; the index or the working tree has none.
+    const commit = !!base && base !== INDEX && target !== INDEX && target !== WORKTREE;
+    return files.map((f) => {
+      const left = f.status === 'A' || !base ? undefined : revUri(root, base, f.oldPath ?? f.path);
+      // The old path only for a rename: a copy's source is a different file, with its own change.
+      const change = commit ? { base, ...(f.status === 'R' && f.oldPath ? { renamedFrom: f.oldPath } : {}) } : undefined;
+      const right = f.status === 'D' ? undefined : revUri(root, target, f.path, change);
+      const name = f.status === 'D' || byVersion ? (right ?? left ?? revUri(root, base, f.path)) : vscode.Uri.file(path.join(root, f.path));
+      return [name, left, right];
+    });
+  }
+
+  /**
+   * Cherry-picks one file: its change from `base` to `target`, applied to the working tree with a
+   * three-way merge so it still lands when the file has moved on since. The file and its rename
+   * come from a URI anyone can make, so git has to confirm them first: that very file (not a
+   * folder, not a pattern) changed between the two revisions, renamed from that path if so said.
+   */
+  async applyFileChange(base: string, target: string, file: string, renamedFrom?: string): Promise<void> {
+    const paths = [...(renamedFrom ? [renamedFrom] : []), file];
+    const changes = parseNameStatus(
+      await this.git.run(['diff', '--name-status', '-z', '-M', '--end-of-options', assertRev(base), assertRev(target), '--', ...paths], { env: LITERAL_PATHS }),
+    );
+    const change = changes.find((c) => c.path === file && (renamedFrom ? c.status === 'R' && c.oldPath === renamedFrom : c.status !== 'D'));
+    if (!change) {
+      vscode.window.showInformationMessage(`${shortRef(target)} doesn't change ${path.basename(file)}: nothing to apply.`);
       return;
     }
-    const left = file.status === 'A' ? revUri(root, '', file.path) : revUri(root, base, file.oldPath ?? file.path);
-    const right = file.status === 'D' ? revUri(root, '', file.path) : revUri(root, target, file.path);
-    const title = `${path.basename(file.path)} (${shortRef(base)} ↔ ${shortRef(target)})`;
-    await vscode.commands.executeCommand('vscode.diff', left, right, title, { preview: true, preserveFocus: !focus, viewColumn });
+    // Fixed prefixes and no external diff tool, whatever the user's diff settings are.
+    const patch = await this.git.run(
+      [
+        'diff', '--binary', '-M', '--no-ext-diff', '--no-color', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative',
+        '--end-of-options', base, target, '--', ...paths,
+      ],
+      { env: LITERAL_PATHS },
+    );
+    this.applying = shortRef(target);
+    // --3way needs the file to match the index; with unstaged edits, apply on top of them instead.
+    const dirty = await this.git.run(['diff', '--quiet', '--', file], { env: LITERAL_PATHS }).then(() => false, () => true);
+    await this.exec(`Apply ${path.basename(file)} from ${shortRef(target)}`, ['apply', ...(dirty ? [] : ['--3way']), '--whitespace=nowarn', '-'], { input: patch });
   }
-
-  /** A file at a revision, written to a temporary file (for viewers that need a real file). */
-  private async snapshot(rev: string, file: string): Promise<vscode.Uri | undefined> {
-    if (!rev) return undefined;
-    const bytes = await this.git.showRaw(rev, file);
-    if (!bytes.length) return undefined;
-    const hash = await this.git.run(['rev-parse', '--verify', '--end-of-options', `${rev}^{commit}`]).then((s) => s.trim(), () => '');
-    if (!/^[0-9a-f]{40,64}$/.test(hash)) return undefined;
-    // A private folder (mode 0700) per session: the shared temp dir is writable by other users.
-    this.snapshots ??= fs.mkdtemp(path.join(os.tmpdir(), 'gitmetro-'));
-    const out = path.join(await this.snapshots, hash.slice(0, 12), file.split('/').filter((p) => p && p !== '..' && p !== '.').join(path.sep));
-    if (!out.startsWith(await this.snapshots)) return undefined;
-    await fs.mkdir(path.dirname(out), { recursive: true, mode: 0o700 });
-    await fs.rm(out, { force: true });
-    await fs.writeFile(out, bytes, { flag: 'wx', mode: 0o600 });
-    return vscode.Uri.file(out);
-  }
-  private snapshots?: Promise<string>;
   /** The commit a per-file cherry-pick came from, while its conflicts are open. */
   private applying?: string;
+
+  /**
+   * Replaces the working copy of a file with its version at a revision; what is staged stays.
+   * Only a file that revision has: not a folder or a pattern, which would replace many files.
+   */
+  async restoreFile(ref: string, file: string): Promise<void> {
+    const kind = (await this.git.run(['cat-file', '-t', '--end-of-options', `${assertRev(ref)}:${file}`], { allowFail: true })).trim();
+    if (kind !== 'blob') {
+      vscode.window.showInformationMessage(`${shortRef(ref)} has no file ${file} to restore.`);
+      return;
+    }
+    if (await this.confirm(`Replace local ${file} with the version from ${shortRef(ref)}? What is staged stays as it is.`, 'Replace'))
+      await this.exec(`Restore ${file}`, ['restore', `--source=${ref}`, '--worktree', '--', file], { env: LITERAL_PATHS });
+  }
 
   // -------------------------------------------------------------- actions
 
@@ -478,7 +525,7 @@ export class RepoSession implements vscode.Disposable {
     t.sendText(cmd);
   }
 
-  private async commitAction(action: string, hashes: string[], viewColumn: vscode.ViewColumn, reply: (msg: ToView) => void): Promise<void> {
+  private async commitAction(action: string, hashes: string[], viewColumn: vscode.ViewColumn, reply: (msg: ToView) => void, review: ReviewOpener): Promise<void> {
     const git = this.git;
     const h = hashes[0];
     const short = h.slice(0, 8);
@@ -548,12 +595,9 @@ export class RepoSession implements vscode.Disposable {
         return;
       }
       case 'compareWithLocal': {
-        this.selection.set(reply, []); // this view's "show this commit" still in flight must not overwrite this
+        const show = review(); // a review of the selection still in flight must not replace this
         const files = await git.diffFiles(h, '');
-        reply({
-          type: 'changes',
-          payload: { hashes, target: WORKTREE, groups: [{ base: h, label: `Differences between ${short} and local`, files }], resolved: [] },
-        });
+        await show(`${short} ↔ Local`, this.reviewFiles(h, WORKTREE, files));
         return;
       }
       case 'newWorktree':
@@ -674,7 +718,7 @@ export class RepoSession implements vscode.Disposable {
     return this.refs.find((r) => r.full === full);
   }
 
-  private async refAction(action: string, full: string, reply: (msg: ToView) => void): Promise<void> {
+  private async refAction(action: string, full: string, reply: (msg: ToView) => void, review: ReviewOpener): Promise<void> {
     const git = this.git;
     // The ref may have been created outside the view since the last refresh.
     if (!this.findRef(full) && full !== 'HEAD') this.refs = await git.refs();
@@ -787,77 +831,19 @@ export class RepoSession implements vscode.Disposable {
         return;
       }
       case 'compare': {
-        this.selection.set(reply, []);
+        const show = review();
         const base = (await git.run(['merge-base', 'HEAD', ref.full])).trim();
         const files = await git.diffFiles(base, ref.full);
-        reply({
-          type: 'changes',
-          payload: { hashes: [], target: ref.hash, groups: [{ base, label: `Changes on ${name} since it left ${branch || 'HEAD'}`, files }], resolved: [] },
-        });
         reply({ type: 'setFilter', filter: { ...this.filter, branches: [`HEAD..${ref.full}`] } });
+        await show(`${name} since it left ${branch || 'HEAD'}`, this.reviewFiles(base, ref.hash, files));
         return;
       }
       case 'diffWorktree': {
-        this.selection.set(reply, []);
+        const show = review();
         const files = await git.diffFiles(ref.full, '');
-        reply({
-          type: 'changes',
-          payload: { hashes: [], target: WORKTREE, groups: [{ base: ref.hash, label: `Differences between ${name} and local`, files }], resolved: [] },
-        });
+        await show(`${name} ↔ Local`, this.reviewFiles(ref.hash, WORKTREE, files));
         return;
       }
-    }
-  }
-
-  private async fileAction(action: string, target: string, file: FileChange, viewColumn: vscode.ViewColumn, reply: (msg: ToView) => void, base = ''): Promise<void> {
-    const root = this.git.root;
-    switch (action) {
-      case 'openRevision':
-        await vscode.window.showTextDocument(revUri(root, target, file.path), { preview: true, viewColumn });
-        return;
-      case 'openLocal':
-        await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, file.path)), { viewColumn });
-        return;
-      case 'compareLocal':
-        await vscode.commands.executeCommand(
-          'vscode.diff',
-          revUri(root, target, file.path),
-          vscode.Uri.file(path.join(root, file.path)),
-          `${path.basename(file.path)} (${shortRef(target)} ↔ Local)`,
-          { viewColumn },
-        );
-        return;
-      case 'history':
-        reply({ type: 'setFilter', filter: { paths: [file.path], follow: true } });
-        return;
-      case 'copyPath':
-        await vscode.env.clipboard.writeText(file.path);
-        return;
-      case 'applyChange': {
-        // Cherry-pick one file: this commit's change to it, applied to the working tree with a
-        // three-way merge so it still lands when the file has moved on since.
-        if (target === WORKTREE || !base) return;
-        // The old path only for a rename: a copy's source is a different file, with its own change.
-        // Fixed prefixes and no external diff tool, whatever the user's diff settings are.
-        const patch = await this.git.run([
-          'diff', '--binary', '-M', '--no-ext-diff', '--no-color', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative',
-          '--end-of-options', base, target, '--', ...(file.status === 'R' && file.oldPath ? [file.oldPath] : []), file.path,
-        ]);
-        if (!patch.trim()) {
-          vscode.window.showInformationMessage(`${shortRef(target)} doesn't change ${path.basename(file.path)}: nothing to apply.`);
-          return;
-        }
-        this.applying = shortRef(target);
-        // --3way needs the file to match the index; with unstaged edits, apply on top of them instead.
-        const dirty = await this.git.run(['diff', '--quiet', '--', file.path]).then(() => false, () => true);
-        await this.exec(`Apply ${path.basename(file.path)} from ${shortRef(target)}`, ['apply', ...(dirty ? [] : ['--3way']), '--whitespace=nowarn', '-'], { input: patch });
-        return;
-      }
-      case 'getFromRevision':
-        if (target === WORKTREE) return;
-        if (await this.confirm(`Replace local ${file.path} with the version from ${shortRef(target)}?`, 'Get'))
-          await this.exec(`Get ${file.path}`, file.status === 'D' ? ['rm', '-q', '--', file.path] : ['checkout', target, '--', file.path]);
-        return;
     }
   }
 
@@ -923,10 +909,10 @@ export class RepoSession implements vscode.Disposable {
 
   /**
    * Messages about this repository, from a view showing it. `column`: where editors it opens
-   * should go. `reply`: to that view only (its selection, its inspector). `others`: every other
-   * view showing this repository.
+   * should go. `reply`: to that view only (its selection). `others`: every other view showing
+   * this repository. `review`: shows files in the review tab, next to that view.
    */
-  async handle(m: ToHost, column: vscode.ViewColumn, reply: (msg: ToView) => void, others: (msg: ToView) => void): Promise<void> {
+  async handle(m: ToHost, column: vscode.ViewColumn, reply: (msg: ToView) => void, others: (msg: ToView) => void, review: ReviewOpener): Promise<void> {
     switch (m.type) {
       case 'refresh':
         await this.reload();
@@ -943,26 +929,23 @@ export class RepoSession implements vscode.Disposable {
         others({ type: 'filterSync', filter: m.filter });
         await this.reloadLog();
         return;
-      case 'select':
-        await this.showChanges(m.hashes, reply).catch((e) => {
-          reply({ type: 'changes', payload: { hashes: m.hashes, target: m.hashes[0] ?? '', groups: [], resolved: [] } });
-          this.fail(e);
-        });
+      case 'review':
+        await this.review(m.hashes, review, reply, m.focus).catch((e) => this.fail(e));
         return;
-      case 'containing':
-        reply({ type: 'containing', hash: m.hash, refs: await this.git.containing(m.hash) });
+      case 'reviewLocal':
+        await this.reviewLocal(review, reply, m.focus).catch((e) => this.fail(e));
         return;
-      case 'openDiff':
-        await this.openDiff(m.base, m.target, m.file, m.focus, column);
+      case 'fileCounts': {
+        // Counts are extra: when git can't tell, the rows just go without them.
+        const counts = await this.git.fileCounts(m.hashes).catch((e) => void this.log.warn(`file counts: ${e instanceof Error ? e.message : e}`));
+        if (counts) reply({ type: 'fileCounts', counts });
         return;
-      case 'fileAction':
-        await this.fileAction(m.action, m.target, m.file, column, reply, m.base ?? '');
-        return;
+      }
       case 'commitAction':
-        await this.commitAction(m.action, m.hashes, column, reply);
+        await this.commitAction(m.action, m.hashes, column, reply, review);
         return;
       case 'refAction':
-        await this.refAction(m.action, m.ref, reply);
+        await this.refAction(m.action, m.ref, reply, review);
         return;
       case 'toggleFavorite': {
         const favs = this.favorites();

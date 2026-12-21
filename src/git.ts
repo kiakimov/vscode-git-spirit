@@ -2,7 +2,7 @@ import { spawn } from 'child_process';
 import { existsSync, promises as fs, readFileSync } from 'fs';
 import * as os from 'os';
 import * as nodePath from 'path';
-import type { ChangeGroup, Commit, CommitDetails, Conflict, FileChange, FileStatus, LogFilter, Operation, Ref, Worktree } from './protocol';
+import type { Commit, CommitDetails, Conflict, FileChange, FileStatus, LogFilter, Operation, Ref, Worktree } from './protocol';
 
 export class GitError extends Error {
   constructor(message: string, readonly stderr: string, readonly code: number | null) {
@@ -24,9 +24,19 @@ export function assertRev(rev: string): string {
   return rev;
 }
 
-const RS = '\x1e';
 const US = '\x1f';
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+/**
+ * One log record: hash, parents, author, email, author time, subject, then the rest of the message.
+ * Records end with NUL (git log -z), which a commit message can't hold; the message comes last, so
+ * separators inside it can only spill into the description.
+ */
+const LOG_FORMAT = ['%H', '%P', '%an', '%ae', '%at', '%s', '%b'].join(US);
+const HASH = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+/** Stands for the index (what is staged) where a revision goes; not a valid revision, so it can't name a branch. */
+export const INDEX = ':index';
+/** The longest description a log row carries; the rest of a long message is cut. */
+const MAX_DESCRIPTION = 2000;
 
 /** Optional sink for a line per git command; the extension points it at its output channel. */
 export let traceGit: ((line: string) => void) | undefined;
@@ -149,8 +159,8 @@ export class Git {
   logArgs(filter: LogFilter, order: 'date' | 'topo', skip: number, limit: number, hasHead = true): string[] {
     // An unborn branch (fresh repo, new orphan branch) has no HEAD to log.
     const head = hasHead ? ['HEAD'] : [];
-    const fmt = ['%H', '%P', '%an', '%ae', '%at', '%s'].join(US);
-    const args = ['log', `--format=${RS}${fmt}`, order === 'topo' ? '--topo-order' : '--date-order', `--skip=${skip}`, `-n${limit}`];
+    const fmt = LOG_FORMAT;
+    const args = ['log', '-z', `--format=${fmt}`, order === 'topo' ? '--topo-order' : '--date-order', `--skip=${skip}`, `-n${limit}`];
     if (filter.text) {
       args.push(`--grep=${filter.text}`);
       if (!filter.regex) args.push('--fixed-strings');
@@ -195,8 +205,8 @@ export class Git {
   }
 
   async commit(rev: string): Promise<Commit | undefined> {
-    const fmt = ['%H', '%P', '%an', '%ae', '%at', '%s'].join(US);
-    const out = await this.run(['log', '-1', `--format=${RS}${fmt}`, '--end-of-options', assertRev(rev), '--'], { allowFail: true });
+    const fmt = LOG_FORMAT;
+    const out = await this.run(['log', '-1', '-z', `--format=${fmt}`, '--end-of-options', assertRev(rev), '--'], { allowFail: true });
     return parseLog(out)[0];
   }
 
@@ -222,34 +232,21 @@ export class Git {
     };
   }
 
+  /** What is staged: the index against `base` (the empty tree when ''). */
+  async diffStaged(base: string): Promise<FileChange[]> {
+    return parseNameStatus(await this.run(['diff', '--cached', '--name-status', '-z', '-M', '-C', '--end-of-options', assertRev(base || EMPTY_TREE), '--']));
+  }
+
+  /** What is not staged: the working tree against the index (untracked files not included). */
+  async diffUnstaged(): Promise<FileChange[]> {
+    return parseNameStatus(await this.run(['diff', '--name-status', '-z', '-M', '-C', '--']));
+  }
+
   async diffFiles(base: string, target: string): Promise<FileChange[]> {
     const args = ['diff', '--name-status', '-z', '-M', '-C', '--end-of-options', assertRev(base || EMPTY_TREE)];
     if (target) args.push(assertRev(target));
     args.push('--');
     return parseNameStatus(await this.run(args));
-  }
-
-  /** One group per parent; for a merge, each group is the changes relative to that parent. */
-  async commitChanges(hash: string, parents: string[], subjects: Map<string, string>): Promise<{ groups: ChangeGroup[]; resolved: string[] }> {
-    if (parents.length === 0) {
-      return { groups: [{ base: '', label: 'Initial commit', files: await this.diffFiles('', hash) }], resolved: [] };
-    }
-    const groups = await Promise.all(
-      parents.map(async (p, i) => ({
-        base: p,
-        label:
-          parents.length === 1
-            ? ''
-            : `Changes to parent ${i + 1}: ${p.slice(0, 8)}${subjects.get(p) ? ' ' + subjects.get(p) : ''}`,
-        files: await this.diffFiles(p, hash),
-      })),
-    );
-    let resolved: string[] = [];
-    if (parents.length > 1) {
-      const out = await this.run(['diff-tree', '-r', '--cc', '--name-only', '--no-commit-id', '-z', '--end-of-options', assertRev(hash)], { allowFail: true });
-      resolved = out.split('\0').filter(Boolean);
-    }
-    return { groups, resolved };
   }
 
   /** A file's bytes at a revision; '' when it doesn't exist there. */
@@ -278,28 +275,62 @@ export class Git {
   }
 
   async showRaw(rev: string, path: string): Promise<Buffer> {
-    if (!rev || !isSafeRev(rev) || path.includes('\0')) return Buffer.alloc(0);
+    if (path.includes('\0')) return Buffer.alloc(0);
+    if (rev === INDEX) return this.runRaw(['show', `:${path}`], { allowFail: true });
+    if (!rev || !isSafeRev(rev)) return Buffer.alloc(0);
     return this.runRaw(['show', '--end-of-options', `${rev}:${path}`], { allowFail: true });
   }
 
   /** A file as text for a diff editor: binaries and submodules get a one-line description. */
   async show(rev: string, path: string): Promise<string> {
-    if (!rev || !isSafeRev(rev) || path.includes('\0')) return '';
-    const entry = (await this.run(['ls-tree', '--end-of-options', rev, '--', path], { allowFail: true })).trim();
-    // A submodule is a "commit" entry in the tree: show what git diff shows for it.
-    const sub = /^160000 commit ([0-9a-f]{40})\t/.exec(entry);
+    if ((rev !== INDEX && (!rev || !isSafeRev(rev))) || path.includes('\0')) return '';
+    const entry = (
+      rev === INDEX
+        ? await this.run(['ls-files', '--stage', '--', path], { allowFail: true, env: { GIT_LITERAL_PATHSPECS: '1' } })
+        : await this.run(['ls-tree', '--end-of-options', rev, '--', path], { allowFail: true })
+    ).trim();
+    // A submodule is a "commit" entry: show what git diff shows for it.
+    const sub = /^160000 (?:commit )?([0-9a-f]{40})[\t ]/.exec(entry);
     if (sub) return `Subproject commit ${sub[1]}\n`;
     const bytes = await this.showRaw(rev, path);
-    if (isBinary(bytes)) return `Binary file, ${bytes.length.toLocaleString()} bytes. GitMetro shows images as images; other binaries can't be shown as text.\n`;
+    if (isBinary(bytes)) return `Binary file, ${bytes.length.toLocaleString()} bytes: it can't be shown as text.\n`;
     return bytes.toString('utf8');
   }
 
-  async containing(hash: string): Promise<string[]> {
-    const out = await this.run(['branch', '-a', '--format=%(refname)', '--contains', assertRev(hash)], { allowFail: true });
-    return out
-      .split('\n')
-      .filter((l) => l.startsWith('refs/') && !l.endsWith('/HEAD'))
-      .map((l) => l.replace(/^refs\/(heads|remotes)\//, ''));
+  /**
+   * One `git status`: the conflicted files, and how many files are staged (in the index) or not
+   * (in the working tree; untracked ones too when `untracked`). A conflicted file counts as not staged.
+   */
+  async status(untracked: boolean): Promise<{ conflicts: Conflict[]; staged: number; unstaged: number }> {
+    // No optional locks: a status run must not rewrite the index, which GitMetro and VS Code watch.
+    const out = await this.run(['--no-optional-locks', 'status', '--porcelain=v1', '-z', `--untracked-files=${untracked ? 'all' : 'no'}`]);
+    return parseStatus(out);
+  }
+
+  /** Untracked files, as paths from the repository root; ignored ones left out. */
+  async untracked(): Promise<string[]> {
+    const out = await this.run(['ls-files', '--others', '--exclude-standard', '-z']);
+    return out.split('\0').filter(Boolean);
+  }
+
+  /**
+   * How many files each commit changed: against its first parent, as the review tab shows it, or
+   * all its files for a root commit. Two git runs for a screenful of rows.
+   */
+  async fileCounts(hashes: string[]): Promise<Record<string, number>> {
+    if (!hashes.length) return {};
+    // The real first parents: a path filter rewrites the parents the log shows.
+    const listed = await this.run(['rev-list', '--no-walk=unsorted', '--parents', '--stdin'], { input: hashes.map(assertRev).join('\n') + '\n' });
+    const input = listed.split('\n').filter(Boolean).map((l) => l.split(' ').slice(0, 2).join(' ')).join('\n') + '\n';
+    // Each commit starts with \x01 and its hash (--always: also when it changed nothing), then its files.
+    const out = await this.run(['diff-tree', '--stdin', '-r', '--root', '-M', '-C', '--name-only', '-z', '--always', '--format=%x01%H'], { input });
+    const counts = new Map<string, number>();
+    let current: string | undefined;
+    for (const token of out.split('\0')) {
+      if (token.startsWith('\x01')) counts.set((current = token.slice(1)), 0);
+      else if (current && token.replace(/^\n/, '')) counts.set(current, counts.get(current)! + 1);
+    }
+    return Object.fromEntries(counts);
   }
 
   async authors(): Promise<string[]> {
@@ -317,21 +348,12 @@ export class Git {
   }
 
   async conflicts(): Promise<Conflict[]> {
-    const out = await this.run(['status', '--porcelain=v1', '-z', '--untracked-files=no'], { allowFail: true });
-    const list: Conflict[] = [];
-    const parts = out.split('\0');
-    for (let i = 0; i < parts.length; i++) {
-      const e = parts[i];
-      if (e.length < 4) continue;
-      const code = e.slice(0, 2);
-      if (code[0] === 'R' || code[0] === 'C') i++; // rename source follows
-      if (/^(UU|AA|DU|UD|AU|UA|DD)$/.test(code)) list.push({ path: e.slice(3), code });
-    }
-    return list;
+    return (await this.status(false).catch(() => ({ conflicts: [] }))).conflicts;
   }
 
   /** The merge, rebase, cherry-pick or revert in progress, if any. */
-  async operation(branch: string): Promise<Operation | undefined> {
+  /** `known`: the conflicts from a status run already made, so git status runs once. */
+  async operation(branch: string, known?: Conflict[]): Promise<Operation | undefined> {
     const dir = await this.gitDir();
     const read = (f: string) => {
       try {
@@ -366,7 +388,7 @@ export class Git {
     } else if (read('REVERT_HEAD')) {
       op = { kind: 'revert', ours: here, theirs: `revert of ${await describe(read('REVERT_HEAD'))}`, conflicts: [] };
     }
-    const conflicts = await this.conflicts();
+    const conflicts = known ?? (await this.conflicts());
     if (op) op.conflicts = conflicts;
     // Conflicts with nothing in progress: left behind by a stash pop or apply.
     // A squash merge leaves no MERGE_HEAD, only SQUASH_MSG.
@@ -516,21 +538,61 @@ export function isBinary(b: Buffer): boolean {
   return b.subarray(0, 8000).includes(0);
 }
 
+/** A commit's description: its message below the subject, unless that is empty or repeats the subject. */
+export function describe(subject: string, body: string): string | undefined {
+  const text = body.trim();
+  if (!text || text === subject.trim()) return undefined;
+  return text.length > MAX_DESCRIPTION ? text.slice(0, MAX_DESCRIPTION) + '…' : text;
+}
+
 export function parseLog(out: string): Commit[] {
   const commits: Commit[] = [];
-  for (const rec of out.split(RS)) {
+  for (const rec of out.split('\0')) {
     if (!rec.trim()) continue;
-    const [hash, parents, author, email, at, ...subject] = rec.split(US);
-    commits.push({
+    // Under -z a record may start with the newline that ended the previous one's message.
+    const [hash, parents = '', author = '', email = '', at, subject = '', ...body] = rec.replace(/^\n/, '').split(US);
+    // Anything malformed is skipped rather than drawn as a commit with made-up parents.
+    const parentList = parents.trim().split(' ').filter(Boolean);
+    if (!HASH.test(hash) || !parentList.every((p) => HASH.test(p))) continue;
+    const commit: Commit = {
       hash,
-      parents: parents ? parents.trim().split(' ').filter(Boolean) : [],
+      parents: parentList,
       author,
       email,
       authorTime: +at,
-      subject: subject.join(US).replace(/\n+$/, ''),
-    });
+      subject: subject.replace(/\n+$/, ''),
+    };
+    const description = describe(commit.subject, body.join(US));
+    if (description) commit.description = description;
+    commits.push(commit);
   }
   return commits;
+}
+
+/** Reads `git status --porcelain=v1 -z`: conflicted files, and how many files are staged or not. */
+export function parseStatus(out: string): { conflicts: Conflict[]; staged: number; unstaged: number } {
+  const conflicts: Conflict[] = [];
+  let staged = 0;
+  let unstaged = 0;
+  const entries = out.split('\0');
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e.length < 4) continue;
+    const code = e.slice(0, 2);
+    const [x, y] = code;
+    // A rename or copy, in the index or the working tree: its source path comes next.
+    if ('RC'.includes(x) || 'RC'.includes(y)) i++;
+    if (code === '!!') continue;
+    if (code === '??') unstaged++;
+    else if (/^(UU|AA|DU|UD|AU|UA|DD)$/.test(code)) {
+      conflicts.push({ path: e.slice(3), code });
+      unstaged++;
+    } else {
+      if (x !== ' ') staged++;
+      if (y !== ' ') unstaged++;
+    }
+  }
+  return { conflicts, staged, unstaged };
 }
 
 export function parseNameStatus(out: string): FileChange[] {

@@ -6,6 +6,9 @@ import { mkdirSync, realpathSync, writeFileSync } from 'fs';
 import path from 'path';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// An editor tab's label, as a page function. From aria-label: .label-name drops the file
+// extension ("queue" for queue.ts).
+const TAB_LABEL = `(t) => (t.getAttribute('aria-label') || '').split(',')[0].trim()`;
 
 export async function waitFor(fn, { timeout = 10000, interval = 150, what = 'condition' } = {}) {
   const end = Date.now() + timeout;
@@ -201,15 +204,20 @@ export class VSCode {
     await sleep(200);
   }
 
+  /** The tab whose label is exactly `label` (not "app.ts" for "app"), as a page expression. */
+  static tab(label) {
+    return `[...document.querySelectorAll('.tabs-container .tab')].find((t) => (${TAB_LABEL})(t) === ${JSON.stringify(label)})`;
+  }
+
   /** Closes an editor tab by its label, with a middle click (the close button only shows on hover). */
   async closeTab(label) {
-    await this.clickElement(`[...document.querySelectorAll('.tabs-container .tab')].find((t) => t.textContent.includes(${JSON.stringify(label)}))`, 'middle');
-    await waitFor(async () => !(await this.editorTabs()).some((t) => t.includes(label)), { what: `${label} tab to close` });
+    await this.clickElement(VSCode.tab(label), 'middle');
+    await waitFor(async () => !(await this.editorTabs()).includes(label), { what: `${label} tab to close` });
   }
 
   /** Brings an editor tab to the front by its label, and lets its contents settle (a webview resizes as it reappears). */
   async showTab(label) {
-    await this.clickElement(`[...document.querySelectorAll('.tabs-container .tab')].find((t) => t.textContent.includes(${JSON.stringify(label)}))`);
+    await this.clickElement(VSCode.tab(label));
     await sleep(800);
   }
 
@@ -252,8 +260,7 @@ export class VSCode {
   }
 
   async editorTabs() {
-    // One label per tab, from aria-label: .label-name drops the file extension ("queue" for queue.ts).
-    return this.eval(`[...document.querySelectorAll('.tabs-container .tab')].map((t) => (t.getAttribute('aria-label') || '').split(',')[0].trim()).filter(Boolean)`);
+    return this.eval(`[...document.querySelectorAll('.tabs-container .tab')].map(${TAB_LABEL}).filter(Boolean)`);
   }
 
   async screenshot(file) {

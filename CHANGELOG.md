@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.0
+
+- Continued as kiakimov/vscode-gitmetro under the publisher `kiakimov`: the extension ID is now
+  `kiakimov.gitmetro`. Uninstall `heyliam.gitmetro` before installing this one.
+  VS Code keeps workspace state per extension ID, so pin your branches again and pick the
+  repository again if you use several. `gitmetro.*` settings stay as they are.
+- The commit inspector is gone. A selected commit opens in a review tab beside the log: VS
+  Code's multi-file diff editor with every changed file, a file list, collapse and expand
+  all, side-by-side or inline diffs, and Open File. Selecting another commit updates the same
+  tab; `Enter` moves the keyboard into it. A merge commit shows its changes against the first
+  parent. Diff Against Working Tree and branch comparisons open there too.
+- Inside the review tab, the editor's context menu shows the file's history, opens that
+  version, restores it to the working tree, or (on the right side) cherry-picks the file's
+  change. The "In branches" list went with the inspector; images show as binary files.
+- The Author and When columns are gone: the author and date (now with the time) show in small
+  type under each commit subject, and the commit's description on a line of its own. The
+  person and text buttons in the toolbar show or hide them. A badge on each commit says how
+  many files it changed.
+- Buttons show hover hints again. Electron on macOS rarely shows native title tooltips in
+  webviews, so GitMetro draws its own. Fetch says it fetches this repository from its remotes.
+- Files not committed yet show as a row at the top ("1 staged file, 7 unstaged files", and the
+  branch); selecting it reviews what is staged, then what is not, untracked files included.
+- A review that just follows the selection opens at most 300 files; `Enter` opens any number.
+- Restore This Version replaces the working copy only: what is staged stays.
+- The current branch and repository in the side bar line up with the rest: the current-branch
+  card's padding and border no longer leak onto them.
+- In a narrow list, the conflict buttons wrap under the file name instead of hiding it.
+- A log tab is titled with just the repository's folder name, without "GitMetro"; the tab
+  icon still marks it.
+
 ## 0.2.2
 
 - Branches are grouped in one Branches section, with **Local** and **Remote**

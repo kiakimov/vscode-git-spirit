@@ -1,10 +1,11 @@
 import { randomBytes } from 'crypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { WORKTREE } from './content';
-import { assertRev, Git, readableGitError, setGitTrace } from './git';
+import { Change, SCHEME, WORKTREE } from './content';
+import { assertRev, Git, INDEX, isSafeRev, readableGitError, setGitTrace } from './git';
 import type { LogFilter, Palette, RepoSummary, ToHost, ToView } from './protocol';
-import { Config, RepoSession, SessionHost } from './session';
+import { ReviewTab } from './review';
+import { Config, RepoSession, ReviewOpener, SessionHost } from './session';
 
 const REPO_KEY = 'gitmetro.repo';
 
@@ -15,6 +16,11 @@ function norm(p: string): string {
 }
 
 type Mode = 'full' | 'sidebar' | 'log';
+
+/** Restore and cherry-pick act on a file version from a commit, not on the working copy or what is staged. */
+function notACommitVersion(action: 'restore' | 'cherry-pick'): void {
+  vscode.window.showInformationMessage(`GitMetro can only ${action} a file version from a commit: this side is the working copy or what is staged.`);
+}
 
 /** A GitMetro webview: the activity-bar view, the bottom-panel view, or a log tab. */
 interface View {
@@ -32,6 +38,10 @@ interface View {
   bindGen: number;
   /** Told there is no repository yet: bound as soon as discovery finds one. */
   waiting?: boolean;
+  /** Gives this view the keyboard back after the review tab opened. */
+  focus?: () => void;
+  /** A log tab's editor group, so the review tab opens to its right. */
+  column?: () => vscode.ViewColumn | undefined;
 }
 
 /**
@@ -43,7 +53,7 @@ interface View {
 /** The part of VS Code's Git extension API GitMetro uses. */
 interface BuiltinGit {
   readonly state: 'uninitialized' | 'initialized';
-  readonly repositories: readonly { readonly rootUri: vscode.Uri }[];
+  readonly repositories: readonly { readonly rootUri: vscode.Uri; readonly state: { readonly onDidChange: vscode.Event<void> } }[];
   readonly onDidOpenRepository: vscode.Event<unknown>;
   readonly onDidCloseRepository: vscode.Event<unknown>;
   readonly onDidChangeState: vscode.Event<unknown>;
@@ -61,6 +71,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private scanning = false;
   private discoverTimer?: NodeJS.Timeout;
   private gitApi?: BuiltinGit;
+  /**
+   * Listeners to VS Code Git's status changes, by repository root. By root, not by object: VS Code
+   * hands out a new wrapper object for the same repository every time it is asked.
+   */
+  private readonly followed = new Map<string, vscode.Disposable>();
   private summaryTimer?: NodeJS.Timeout;
   private readonly disposables: vscode.Disposable[] = [];
   /** Called after each discovery with the number of repositories (the status bar listens). */
@@ -72,6 +87,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private gitMissingShown = false;
   /** View → Output → GitMetro: what refreshed and why, and every git command that failed. */
   readonly log = vscode.window.createOutputChannel('GitMetro', { log: true });
+  /** One review tab for every view: the changes of the commits last selected in any of them. */
+  private readonly reviewTab = new ReviewTab(this.log);
 
   constructor(readonly ctx: vscode.ExtensionContext) {
     setGitTrace((line) => this.log.trace(line));
@@ -95,8 +112,10 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     session.dispose();
     this.sessions.delete(session.root);
     for (const v of this.views.values()) if (v.session === session) v.session = undefined;
+    // A log tab stays on its own repository: bind() shows it as gone rather than running git in
+    // another one under the old tab's title.
     void this.discover().then(() => {
-      for (const v of this.views.values()) if (!v.session) void this.bind(v, v.fixedRoot && this.repos.includes(v.fixedRoot) ? v.fixedRoot : this.active);
+      for (const v of this.views.values()) if (!v.session) void this.bind(v, v.fixedRoot ?? this.active);
     });
   }
 
@@ -126,6 +145,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (this.discoverTimer) clearTimeout(this.discoverTimer);
     this.sessions.forEach((s) => s.dispose());
     this.disposables.forEach((d) => d.dispose());
+    this.followed.forEach((d) => d.dispose());
+    this.reviewTab.dispose();
   }
 
   config(): Config {
@@ -232,7 +253,20 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const found = new Set<string>();
     // VS Code's Git knows about nested repositories (a folder holding several projects).
     const builtin = await this.builtinGit();
-    for (const r of builtin?.repositories ?? []) found.add(norm(r.rootUri.fsPath));
+    const builtinRoots = new Set<string>();
+    for (const r of builtin?.repositories ?? []) {
+      const root = norm(r.rootUri.fsPath);
+      found.add(root);
+      builtinRoots.add(root);
+      // VS Code's Git watches the working tree: its status changes tell GitMetro that files
+      // were edited, so the uncommitted-changes row stays current.
+      if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleRefresh(300)));
+    }
+    for (const [root, listener] of this.followed) {
+      if (builtinRoots.has(root)) continue;
+      listener.dispose();
+      this.followed.delete(root);
+    }
     for (const f of vscode.workspace.workspaceFolders ?? []) {
       const top = await Git.toplevel(f.uri.fsPath, this.gitBin());
       if (top) found.add(norm(top));
@@ -322,7 +356,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   resolveWebviewView(view: vscode.WebviewView): void {
     const sidebar = view.viewType === 'gitmetro.branches';
-    this.attach(view.webview, () => view.visible, view.onDidChangeVisibility, view.onDidDispose, sidebar ? 'sidebar' : 'full');
+    const v = this.attach(view.webview, () => view.visible, view.onDidChangeVisibility, view.onDidDispose, sidebar ? 'sidebar' : 'full');
+    v.focus = () => view.show(false);
     if (sidebar) {
       // The activity bar is too narrow for the log: showing the side bar brings up the log tab.
       const openLog = () => {
@@ -332,6 +367,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       const sub = view.onDidChangeVisibility(openLog);
       view.onDidDispose(() => sub.dispose());
     }
+  }
+
+  /** A log tab's title: the repository's folder name; the GitMetro icon marks the tab. */
+  private tabTitle(root: string): string {
+    return path.basename(root);
   }
 
   /**
@@ -353,8 +393,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       return this.views.get(open.webview);
     }
     const dist = vscode.Uri.joinPath(this.ctx.extensionUri, 'dist');
-    const title = this.repos.length > 1 ? `GitMetro: ${path.basename(target)}` : 'GitMetro';
-    const panel = vscode.window.createWebviewPanel('gitmetro.editor', title, { viewColumn: vscode.ViewColumn.Active, preserveFocus }, {
+    const panel = vscode.window.createWebviewPanel('gitmetro.editor', this.tabTitle(target), { viewColumn: vscode.ViewColumn.Active, preserveFocus }, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [dist],
@@ -363,7 +402,15 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.editors.set(target, panel);
     panel.onDidDispose(() => this.forgetEditor(panel));
     this.followWhenActive(panel);
-    return this.attach(panel.webview, () => panel.visible, panel.onDidChangeViewState, panel.onDidDispose, besideSidebar ? 'log' : 'full', target);
+    return this.attachPanel(panel, besideSidebar ? 'log' : 'full', target);
+  }
+
+  /** Attaches a log tab; the review tab opens next to it and gives the keyboard back to it. */
+  private attachPanel(panel: vscode.WebviewPanel, mode: Mode, root: string): View {
+    const v = this.attach(panel.webview, () => panel.visible, panel.onDidChangeViewState, panel.onDidDispose, mode, root);
+    v.focus = () => panel.reveal(panel.viewColumn, false);
+    v.column = () => panel.viewColumn;
+    return v;
   }
 
   /** A repository root GitMetro may run git in: the top of a repository inside a workspace folder. */
@@ -448,15 +495,13 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private async onMessage(m: ToHost, from?: vscode.Webview): Promise<void> {
     // The webview renders repository content; treat what it sends back as untrusted.
     const revs: string[] = [];
-    if (m.type === 'select' || m.type === 'commitAction') revs.push(...m.hashes);
-    if (m.type === 'containing') revs.push(m.hash);
-    if (m.type === 'openDiff') revs.push(m.base, m.target);
-    if (m.type === 'fileAction') revs.push(m.target, ...(m.base ? [m.base] : []));
+    if (m.type === 'review' || m.type === 'commitAction') revs.push(...m.hashes);
+    if (m.type === 'fileCounts') revs.push(...m.hashes);
     if (m.type === 'refAction' || m.type === 'toggleFavorite') revs.push(m.ref);
     if (m.type === 'setFilter') revs.push(...(m.filter.branches ?? []));
     if (m.type === 'openLog') revs.push(...(m.reveal ? [m.reveal] : []), ...(m.filter?.branches ?? []));
     for (const r of revs) if (r && r !== WORKTREE) assertRev(r);
-    const ps = m.type === 'openDiff' || m.type === 'fileAction' ? [m.file.path, m.file.oldPath] : m.type === 'conflict' ? [m.path] : m.type === 'setFilter' ? [m.filter.lines?.path] : [];
+    const ps = m.type === 'conflict' ? [m.path] : m.type === 'setFilter' ? [m.filter.lines?.path] : [];
     // Paths only ever reach git after `--` or inside rev:path, so a leading '-' is harmless.
     for (const p of ps) if (p !== undefined && (typeof p !== 'string' || path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || p.includes('\0'))) return;
     const lines = m.type === 'setFilter' ? m.filter.lines : undefined;
@@ -486,7 +531,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
             this.editors.delete(v.fixedRoot);
             this.editors.set(root, panel);
             v.fixedRoot = root;
-            panel.title = this.repos.length > 1 ? `GitMetro: ${path.basename(root)}` : 'GitMetro';
+            panel.title = this.tabTitle(root);
           } else if (panel) {
             this.editors.get(root)!.reveal();
             await this.follow(root);
@@ -515,7 +560,13 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       const others = (msg: ToView) => {
         for (const o of this.views.values()) if (o !== v && o.session === session) o.webview.postMessage(msg);
       };
-      await session.handle(m, this.diffColumn(v), reply, others);
+      const review: ReviewOpener = () => {
+        const ticket = this.reviewTab.reserve();
+        return (title, resources, focus = false) =>
+          // A view closed meanwhile gets no keyboard back.
+          this.reviewTab.open({ ticket, title, resources, focus, logColumn: v.column?.(), refocus: () => this.views.has(v.webview) && v.focus?.() });
+      };
+      await session.handle(m, this.diffColumn(v), reply, others, review);
     }
   }
 
@@ -556,10 +607,62 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return root;
   }
 
-  /** History of a file (following renames) or a folder. */
+  /**
+   * The repository, revision and file of a file version GitMetro shows (a side of the review tab),
+   * when it belongs to a repository of this workspace.
+   */
+  private revisionOf(uri: vscode.Uri | undefined): { root: string; ref: string; file: string; change?: Change } | undefined {
+    if (uri?.scheme !== SCHEME) return undefined;
+    let q: { root?: unknown; ref?: unknown; change?: { base?: unknown; renamedFrom?: unknown } };
+    try {
+      q = JSON.parse(uri.query) as typeof q;
+    } catch {
+      return undefined;
+    }
+    // A revision, or the index (the staged side of uncommitted changes).
+    if (typeof q.root !== 'string' || typeof q.ref !== 'string' || (q.ref !== INDEX && !isSafeRev(q.ref))) return undefined;
+    const root = norm(q.root);
+    const file = uri.path.slice(1);
+    const safePath = (p: unknown): p is string => typeof p === 'string' && !!p && !p.split('/').includes('..') && !p.includes('\0') && !path.isAbsolute(p);
+    if (!this.repos.includes(root) || !safePath(file)) return undefined;
+    // The change only when every part of it is sound; the rest of the URI still works without it.
+    const c = q.change;
+    const change = c && typeof c.base === 'string' && isSafeRev(c.base) && (c.renamedFrom === undefined || safePath(c.renamedFrom))
+      ? { base: c.base, ...(c.renamedFrom ? { renamedFrom: c.renamedFrom } : {}) }
+      : undefined;
+    return { root, ref: q.ref, file, change };
+  }
+
+  /** Applies the change of one file shown in the review tab to the working tree. */
+  async cherryPickFile(uri: vscode.Uri | undefined): Promise<void> {
+    const r = this.revisionOf(uri ?? vscode.window.activeTextEditor?.document.uri);
+    if (!r || r.ref === INDEX) return notACommitVersion('cherry-pick');
+    if (!r.change) {
+      vscode.window.showInformationMessage('Cherry-pick a file from the right side of its diff: the version the change led to.');
+      return;
+    }
+    await (await this.session(r.root)).applyFileChange(r.change.base, r.ref, r.file, r.change.renamedFrom);
+  }
+
+  /** Opens a file version from the review tab in an editor of its own; the working copy as it is. */
+  async openRevision(uri: vscode.Uri | undefined): Promise<void> {
+    const target = uri ?? vscode.window.activeTextEditor?.document.uri;
+    if (target && (target.scheme === 'file' || this.revisionOf(target))) await vscode.window.showTextDocument(target, { preview: true });
+  }
+
+  /** Replaces the working copy of a file with the version shown in the review tab. */
+  async restoreRevision(uri: vscode.Uri | undefined): Promise<void> {
+    const r = this.revisionOf(uri ?? vscode.window.activeTextEditor?.document.uri);
+    if (r && r.ref !== INDEX) await (await this.session(r.root)).restoreFile(r.ref, r.file);
+    else notACommitVersion('restore');
+  }
+
+  /** History of a file (following renames) or a folder; also of a file version from the review tab. */
   async showFileHistory(uri: vscode.Uri | undefined): Promise<void> {
     const target = uri ?? vscode.window.activeTextEditor?.document.uri;
     if (!target) return;
+    const revision = this.revisionOf(target);
+    if (revision) return this.openLogFor(revision.root, { paths: [revision.file], follow: true });
     const root = await this.repoOf(target);
     if (!root) return;
     const rel = path.relative(root, target.fsPath) || '.';
@@ -625,9 +728,10 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       return;
     }
     panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icon.png');
+    panel.title = this.tabTitle(target);
     this.editors.set(target, panel);
     panel.onDidDispose(() => this.forgetEditor(panel));
     this.followWhenActive(panel);
-    this.attach(panel.webview, () => panel.visible, panel.onDidChangeViewState, panel.onDidDispose, 'log', target);
+    this.attachPanel(panel, 'log', target);
   }
 }

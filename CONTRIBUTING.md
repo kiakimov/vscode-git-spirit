@@ -30,10 +30,11 @@ npm test
 The tests build a demo repository (`scripts/demo-repo.mjs`) and run against it:
 
 - `test/graph.test.mjs` checks that every line in the graph is continuous and leads to
-  the right parent, across pages too.
+  the right parent, across pages too, and the parsing of log records, status and file counts.
 - `test/host.test.mjs` drives the extension host code against a throwaway clone with a
-  mocked VS Code API: branching, switching, smart switch, cherry-pick, revert, reset,
-  merge and rebase conflicts, and refusal of crafted revisions.
+  mocked VS Code API: branching, switching, smart switch, cherry-pick (whole commits and one
+  file), revert, reset, merge and rebase conflicts, what the review tab is given (commits,
+  ranges, comparisons, uncommitted files), and refusal of crafted revisions, paths and URIs.
 
 To run them against a repository of your own (read-only for the graph tests, a
 throwaway clone for the host tests):
@@ -46,8 +47,8 @@ GITMETRO_TEST_REPO=/path/to/repo npm test
 
 `test/e2e/run.mjs` installs the packaged extension into a throwaway VS Code profile, opens
 a generated demo repository, and clicks through GitMetro as a user would: the activity bar,
-selecting commits and merges, diffs, filters, branch actions, cherry-pick, revert, reset,
-conflicts and the merge editor, push and auto-refresh. VS Code runs headless, so it
+selecting commits and merges (the review tab), filters, hover hints, branch actions, cherry-pick,
+revert, reset, conflicts and the merge editor, push and auto-refresh. VS Code runs headless, so it
 doesn't take over your screen. Linux only (it uses Chromium's headless mode), Node 22+, with
 `code` on your `PATH` (or set `VSCODE_CLI` and `VSCODE_BIN`):
 
@@ -92,10 +93,11 @@ npm run preview -- /tmp/demo           # builds, then serves the UI
 | `src/extension.ts` | Activation: views, commands, status bar |
 | `src/view.ts` | Finds the repositories and routes each view's messages to one |
 | `src/session.ts` | One repository: its log, watchers and every action |
+| `src/review.ts` | The review tab: VS Code's multi-file diff editor beside the log |
 | `src/git.ts` | Every git command, and parsing |
 | `src/graph.ts` | Lane layout for the graph |
 | `src/blame.ts` | Blame annotations in the editor |
-| `src/content.ts` | Serves files at a revision for diffs |
+| `src/content.ts` | Serves files at a revision (or staged) for diffs, a few at a time |
 | `src/protocol.ts` | Message types shared with the webview |
 | `webview/` | The UI: plain TypeScript and CSS, no framework |
 | `media/` | Icons: the mark, the store icon and its SVG source, the status bar font |

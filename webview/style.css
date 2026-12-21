@@ -44,7 +44,7 @@ button { font: inherit; color: inherit; }
 .grow { flex: 1; }
 
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.sidebar, .inspector { flex: none; background: var(--bg-raised); }
+.sidebar { flex: none; background: var(--bg-raised); }
 .log { flex: 1; }
 .splitter { flex: none; width: 1px; background: var(--border); cursor: col-resize; position: relative; }
 .splitter::after { content: ''; position: absolute; inset: 0 -3px; }
@@ -81,7 +81,8 @@ button { font: inherit; color: inherit; }
 @keyframes slide { from { left: -35%; } to { left: 100%; } }
 
 /* ------------------------------------------------------------- sidebar */
-.current { flex: none; margin: 8px 8px 2px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+/* The current-branch card. Not .current: that also marks the current branch and repository in the tree. */
+#current { flex: none; margin: 8px 8px 2px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
 .cur-main { display: flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0; }
 .cur-name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .cur-sub { color: var(--muted); font-size: 11.5px; margin: 3px 0 8px 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -120,11 +121,7 @@ body.narrow .btn span { display: none; }
 /* ----------------------------------------------------------------- log */
 .colhead { flex: none; display: flex; align-items: center; height: 24px; padding-left: 12px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); text-transform: uppercase; letter-spacing: 0.05em; }
 .colhead .c-msg { flex: 1; }
-.colhead .c-author { width: var(--author-w, 170px); }
-.colhead .c-date { width: 92px; }
 .colhead .c-hash { width: 72px; }
-body.narrow { --author-w: 34px; }
-body.narrow .row .author span:last-child, body.narrow .colhead .c-author { visibility: hidden; }
 
 .list { flex: 1; overflow: auto; position: relative; outline: none; }
 .spacer { position: relative; }
@@ -139,21 +136,30 @@ body.narrow .row .author span:last-child, body.narrow .colhead .c-author { visib
 .row .hit { fill: none; stroke: transparent; stroke-width: 10; }
 .row .jump { cursor: pointer; }
 .row .jump:hover .tail { opacity: 1; stroke-dasharray: none; }
-.row .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px; }
+.row .msg { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 10px 0 4px; }
+.row .top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .row .subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .row.merge .subject { color: var(--muted); font-style: italic; }
 .row.head .subject { font-weight: 600; }
 .row .subject mark { background: color-mix(in srgb, var(--warn) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
-.row .author { flex: none; width: var(--author-w, 170px); display: flex; align-items: center; gap: 6px; padding-right: 10px; overflow: hidden; }
-.row .author span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.row .author.me span:last-child { font-weight: 600; }
-.row .date { flex: none; width: 92px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
-.list:focus .row.sel .date, .list:focus .row.sel .subject { color: inherit; }
+/* Description, then author and date: small lines under the subject. */
+.row .meta { display: flex; gap: 8px; min-width: 0; margin-top: 1px; font-size: 11.5px; line-height: 13px; color: var(--muted); }
+.row .desc { min-width: 0; height: 13px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; line-height: 13px; color: var(--muted); }
+.list:focus .row.sel .desc { color: inherit; }
+/* Files the commit changed: a tag at the right of the subject, above the date. */
+.list:focus .row.sel .nfiles { color: inherit; }
+/* Read by screen readers only. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.row .nfiles { flex: none; margin-left: 8px; padding: 0 6px; border-radius: 4px; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--fg); background: color-mix(in srgb, var(--fg) 14%, transparent); }
+/* Files not committed yet: a row above HEAD, joined to it by a dashed line. */
+.row.local .meta .author { font-style: italic; }
+/* In a tight row the author shrinks first, then the date; neither runs into the hash column. */
+.row .meta .author { flex-shrink: 100; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row .meta .date { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.list:focus .row.sel .meta, .list:focus .row.sel .subject { color: inherit; }
 .row .hash { flex: none; width: 72px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
 .more { height: 30px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
 .empty { padding: 40px 24px; color: var(--muted); text-align: center; }
-
-.avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; letter-spacing: -0.02em; background: hsl(var(--av) 45% 46%); }
 
 .pills { display: inline-flex; gap: 4px; flex: none; max-width: 50%; overflow: hidden; }
 .pill { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; max-width: 220px; color: var(--fg); background: color-mix(in srgb, var(--c) 18%, transparent); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); }
@@ -166,39 +172,6 @@ body.narrow .row .author span:last-child, body.narrow .colhead .c-author { visib
 .pill.more { --c: var(--muted); }
 .pill .sync { display: inline-flex; opacity: 0.85; }
 .pill .sync .ic { width: 12px; }
-
-/* ----------------------------------------------------------- inspector */
-.card { flex: none; padding: 14px 14px 12px; border-bottom: 1px solid var(--border); max-height: 55%; overflow: auto; user-select: text; }
-.card-empty { color: var(--muted); text-align: center; padding: 28px 12px; line-height: 1.6; }
-.card-empty .big { display: flex; justify-content: center; margin-bottom: 6px; opacity: 0.5; }
-.card-empty .big .ic { width: 28px; height: 28px; }
-.card-title { font-weight: 650; font-size: 14px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
-.who { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; line-height: 1.45; }
-.who b { font-weight: 600; }
-.body { margin-top: 10px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; color: var(--fg); opacity: 0.9; font-size: 12.5px; }
-.chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.hchip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--border); border-radius: 11px; background: none; cursor: pointer; color: var(--muted); font-size: 11.5px; }
-.hchip code { font-family: var(--mono); color: var(--fg); }
-.hchip .ic { width: 12px; }
-.hchip:hover { border-color: var(--accent); color: var(--fg); }
-.reach { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 10px; font-size: 12px; }
-.reach a { color: var(--link); cursor: pointer; font-size: 11.5px; }
-
-.filesbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 8px 4px 12px; }
-.files-title { color: var(--muted); font-size: 12px; }
-.segmented { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--sel-dim); gap: 2px; }
-.segmented button { border: 0; background: none; cursor: pointer; padding: 3px 10px; border-radius: 6px; color: var(--muted); font-size: 12px; }
-.segmented button.on { background: var(--bg); color: var(--fg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); font-weight: 600; }
-.segmented .n { font-variant-numeric: tabular-nums; opacity: 0.75; margin-left: 2px; }
-.files .node.file .st { flex: none; width: 16px; height: 16px; border-radius: 4px; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; color: var(--stc); background: color-mix(in srgb, var(--stc) 18%, transparent); margin-left: 14px; }
-.st-A { --stc: var(--added); }
-.st-M, .st-T { --stc: var(--modified); }
-.st-D { --stc: var(--deleted); }
-.st-R, .st-C { --stc: var(--renamed); }
-.st-U { --stc: var(--warn); }
-.st-D .name { text-decoration: line-through; opacity: 0.75; }
-.edited { color: var(--warn); margin-left: auto; flex: none; }
-.note { margin: 2px 10px 6px; padding: 6px 8px; border-radius: var(--radius); font-size: 11.5px; color: var(--fg); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 
 /* --------------------------------------------------------------- popups */
 .menu, .popup { position: fixed; z-index: 100; background: var(--menu-bg); color: var(--menu-fg); border: 1px solid var(--vscode-menu-border, var(--border)); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); padding: 4px; min-width: 210px; max-width: 420px; }
@@ -216,6 +189,8 @@ body.narrow .row .author span:last-child, body.narrow .colhead .c-author { visib
 .repo-select { flex: none; max-width: 180px; background: var(--input-bg); color: var(--fg); border: 1px solid var(--input-border); border-radius: var(--radius); height: 26px; font: inherit; padding: 0 4px; }
 .toast { position: fixed; bottom: 14px; left: 50%; transform: translate(-50%, 20px); opacity: 0; transition: 0.18s; background: var(--menu-bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); pointer-events: none; z-index: 200; font-size: 12.5px; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* Hover hints, drawn by the webview (see ui.ts). */
+.tip { position: fixed; z-index: 300; max-width: min(360px, calc(100vw - 4px)); padding: 4px 8px; border-radius: 4px; font-size: 12px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; color: var(--vscode-editorHoverWidget-foreground, var(--fg)); background: var(--vscode-editorHoverWidget-background, var(--menu-bg)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--border)); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
 
 /* ----------------------------------------------------------- operation */
 .opbar { flex: none; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--warn) 9%, var(--bg)); max-height: 45%; display: flex; flex-direction: column; }
@@ -224,10 +199,11 @@ body.narrow .row .author span:last-child, body.narrow .colhead .c-author { visib
 .op-text { line-height: 1.45; min-width: 0; }
 .op-text .muted b { color: var(--fg); font-weight: 500; }
 .cf-list { overflow: auto; padding: 0 8px 8px; }
-.cf { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px; border-radius: var(--radius); }
+/* In a narrow list the buttons wrap under the file name instead of squeezing it out. */
+.cf { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 30px; padding: 3px 6px; border-radius: var(--radius); }
 .cf:hover { background: var(--hover); }
 .cf .st { flex: none; width: 16px; height: 16px; border-radius: 4px; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; color: var(--warn); background: color-mix(in srgb, var(--warn) 20%, transparent); }
-.cf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; font-weight: 500; }
+.cf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: min(120px, 60%); flex: 0 1 auto; font-weight: 500; }
 .cf-why { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini { flex: none; height: 24px; padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg); cursor: pointer; font-size: 12px; color: var(--fg); }
 .mini:hover { border-color: var(--muted); }
@@ -238,31 +214,14 @@ body.narrow .row .author span:last-child, body.narrow .colhead .c-author { visib
 body.narrow .cf-why { display: none; }
 
 /* ----------------------------------------------------- activity-bar mode */
-body.mode-sidebar #split1, body.mode-sidebar #split2, body.mode-sidebar .log, body.mode-sidebar .inspector { display: none !important; }
+body.mode-sidebar #split1, body.mode-sidebar .log { display: none !important; }
 body.mode-sidebar .sidebar { flex: 1; width: auto !important; background: transparent; }
-body.mode-sidebar .current { margin: 8px 10px 4px; }
+body.mode-sidebar #current { margin: 8px 10px 4px; }
 .btn.wide { width: 100%; margin-bottom: 6px; height: 28px; }
 .btn.primary { background: var(--vscode-button-background, var(--accent)); color: var(--vscode-button-foreground, #fff); border-color: transparent; font-weight: 600; }
 .btn.primary:hover { background: var(--vscode-button-hoverBackground, var(--accent)); border-color: transparent; }
-.current { container-type: inline-size; }
+#current { container-type: inline-size; }
 @container (max-width: 230px) { .cur-actions .btn span { display: none; } }
-
-/* ------------------------------------------------- narrow: stack the inspector */
-body.stacked #app { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: 1fr 4px minmax(160px, 42%); }
-body.stacked .sidebar { grid-row: 1 / 4; grid-column: 1; }
-body.stacked #split1 { grid-row: 1 / 4; grid-column: 2; }
-body.stacked .log { grid-row: 1; grid-column: 3; min-height: 0; }
-body.stacked #split2 { grid-row: 2; grid-column: 3; width: auto; height: 1px; cursor: default; }
-body.stacked .inspector { grid-row: 3; grid-column: 3; width: auto !important; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; }
-body.stacked .inspector .card { grid-column: 1; grid-row: 1 / 3; max-height: none; border-bottom: 0; border-right: 1px solid var(--border); }
-body.stacked .inspector .filesbar { grid-column: 2; grid-row: 1; }
-body.stacked .inspector .files { grid-column: 2; grid-row: 2; }
-body.stacked.mode-sidebar #app { display: flex; }
-.segmented button { white-space: nowrap; }
-body.stacked .toolbar { flex-wrap: wrap; row-gap: 6px; }
-body.stacked .toolbar .query { flex: 1 1 calc(100% - 40px); order: -1; }
-body.stacked .toolbar #tSidebar { order: -2; }
-body.stacked .toolbar .chips { flex: 1 1 auto; }
 
 /* -------------------------------------------------------- repositories */
 .cur-repo { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -275,13 +234,10 @@ body.stacked .toolbar .chips { flex: 1 1 auto; }
 .badge.wt { color: var(--muted); background: var(--sel-dim); max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 
 /* ------------------------------------------------------- details */
-/* VS Code's webview styles give <code> a background; on hash chips it hid the text in HC Light. */
-.hchip code { background: none; padding: 0; color: inherit; }
 /* Filters wrap onto a second row rather than disappearing. */
 .toolbar { flex-wrap: wrap; row-gap: 6px; }
 .chips { flex-wrap: wrap; overflow: visible; }
 .query { min-width: 160px; }
-body.stacked #app { grid-template-rows: 1fr 4px minmax(120px, 40%); }
 /* Focus is visible on the selected row / node, in every theme. */
 .list:focus .row.sel, .tree:focus .node.sel { outline: 1px solid var(--vscode-list-focusOutline, var(--accent)); outline-offset: -1px; }
 .row.sel, .node.sel { outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }

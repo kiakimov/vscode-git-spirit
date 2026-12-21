@@ -35,7 +35,13 @@ const provider = globalThis.__providers['gitmetro.log'];
 const content = globalThis.__providers['gitmetro'];
 let msgs = [];
 const webview = { options: {}, html: '', cspSource: 'vscode-resource:', asWebviewUri: (u) => u, postMessage: (m) => msgs.push(m), onDidReceiveMessage: () => ({ dispose() {} }) };
-provider.resolveWebviewView({ webview, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
+provider.resolveWebviewView({ webview, visible: true, show() {}, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
+/** The title and files GitMetro last showed in the review tab. */
+const reviewed = () => globalThis.__changes;
+const query = (u) => JSON.parse(u.query);
+/** The right side of a file in the review tab: a version, and the change that led to it. */
+const changeUri = (ref, file, base, renamedFrom) =>
+  vscode.Uri.from({ scheme: 'gitmetro', path: '/' + file, query: JSON.stringify({ root: repo, ref, change: { base, ...(renamedFrom ? { renamedFrom } : {}) } }) });
 
 const send = async (m) => {
   msgs = [];
@@ -73,28 +79,29 @@ test('ready loads repo, refs and the log', async () => {
   assert.equal(log.rows.length, +g('rev-list', '--count', '--branches', '--remotes', '--tags', 'HEAD'));
 });
 
-test('selecting a merge shows changes against each parent, and diffs open', async () => {
-  const merge = g('rev-list', '--merges', '-n1', 'HEAD');
-  await send({ type: 'select', hashes: [merge] });
-  const p = last('changes').payload;
-  assert.equal(p.groups.length, 2);
-  assert.deepEqual(p.groups.map((x) => x.base), g('show', '-s', '--format=%P', merge).split(' '));
-  const grp = p.groups.find((x) => x.files.some((f) => f.status === 'M'));
-  const file = grp.files.find((f) => f.status === 'M');
-  vlog.length = 0;
-  await send({ type: 'openDiff', base: grp.base, target: p.target, file });
-  const cmd = vlog.find((l) => l[0] === 'command' && l[1] === 'vscode.diff');
-  assert.ok(cmd, 'vscode.diff called');
-  const left = vscode.Uri.from({ scheme: 'gitmetro', path: '/' + file.path, query: JSON.stringify({ root: repo, ref: grp.base }) });
-  assert.equal(await content.provideTextDocumentContent(left), g('show', `${grp.base}:${file.path}`) + '\n');
+test('reviewing a merge shows its changes against the first parent', async () => {
+  const merge = g('rev-list', '--merges', 'HEAD').split('\n').find((m) => g('diff', '--name-only', `${m}^1`, m));
+  const [p1] = g('show', '-s', '--format=%P', merge).split(' ');
+  globalThis.__changes = undefined;
+  await send({ type: 'review', hashes: [merge] });
+  const { title, resources } = reviewed();
+  ok(title.startsWith(merge.slice(0, 8)), `titled with the commit: ${title}`);
+  eq(resources.length, g('diff', '--name-only', '-M', '-C', p1, merge).split('\n').length);
+  const [name, left, right] = resources.find(([, l, r]) => l && r);
+  eq([query(left).ref, query(right).ref], [p1, merge]);
+  eq(query(right).change.base, p1, 'the right side knows its change, for a per-file cherry-pick');
+  eq(name.path, path.join(repo, right.path.slice(1)), 'each file is named by its working-copy path');
+  assert.equal(await content.provideTextDocumentContent(left), g('show', `${p1}:${left.path.slice(1)}`) + '\n');
 });
 
-test('several selected commits give one combined diff', async () => {
+test('several selected commits are reviewed as one range', async () => {
   const hs = g('rev-list', '--first-parent', '-n3', 'HEAD').split('\n');
-  await send({ type: 'select', hashes: hs });
-  const p = last('changes').payload;
-  assert.equal(p.groups.length, 1);
-  assert.equal(p.groups[0].base, g('rev-parse', `${hs[2]}^`));
+  const base = g('rev-parse', `${hs[2]}^`);
+  await send({ type: 'review', hashes: hs });
+  const { title, resources } = reviewed();
+  ok(title.startsWith('3 commits:'), title);
+  eq(resources.length, g('diff', '--name-only', '-M', '-C', base, hs[0]).split('\n').length);
+  ok(resources.every(([, l, r]) => (!l || query(l).ref === base) && (!r || query(r).ref === hs[0])), 'from the oldest one\'s parent to the newest');
 });
 
 test('text, user and path filters', async () => {
@@ -161,9 +168,9 @@ test('compare with local lists working tree changes', async () => {
   const file = g('ls-files').split('\n')[0];
   appendFileSync(path.join(repo, file), '\nchanged\n');
   await send({ type: 'commitAction', action: 'compareWithLocal', hashes: [g('rev-parse', 'HEAD')] });
-  const p = last('changes').payload;
-  assert.equal(p.target, 'WORKTREE');
-  assert.ok(p.groups[0].files.some((f) => f.path === file));
+  const { title, resources } = reviewed();
+  ok(title.endsWith('↔ Local'), title);
+  ok(resources.some(([, , r]) => r.scheme === 'file' && r.path === path.join(repo, file)), 'the working copy is the right side');
   g('checkout', '--', file);
 });
 
@@ -194,9 +201,9 @@ test('compare branch with current shows its changes and filters the log', async 
   g('checkout', '-q', home);
   await send({ type: 'refresh' });
   await send({ type: 'refAction', action: 'compare', ref: 'refs/heads/e2e/compare' });
-  const ch = last('changes').payload;
-  ok(ch.groups[0].label.includes('e2e/compare'), 'labelled with the branch');
-  eq(ch.groups[0].files.map((f) => f.path), ['compare.txt']);
+  const { title, resources } = reviewed();
+  ok(title.includes('e2e/compare'), 'titled with the branch');
+  eq(resources.map(([, , r]) => r.path), ['/compare.txt']);
   assert.deepEqual(last('setFilter').filter.branches, ['HEAD..refs/heads/e2e/compare']);
   g('branch', '-q', '-D', 'e2e/compare');
 });
@@ -284,7 +291,13 @@ test('crafted revision URIs and webview messages are refused', async () => {
   assert.equal(await content.provideTextDocumentContent(evil), '');
   const outside = vscode.Uri.from({ scheme: 'gitmetro', path: '/etc/passwd', query: JSON.stringify({ root: '/', ref: 'HEAD' }) });
   assert.equal(await content.provideTextDocumentContent(outside), '');
-  await assert.rejects(provider.onMessage({ type: 'select', hashes: ['--output=/tmp/x'] }));
+  await assert.rejects(provider.onMessage({ type: 'review', hashes: ['--output=/tmp/x'] }));
+  vlog.length = 0;
+  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri('HEAD', 'README.md', '--output=/tmp/gitmetro-pwned'));
+  ok(!vlog.some((l) => l[0] === 'progress'), 'a crafted base runs no git command');
+  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri('HEAD', '../../etc/passwd', 'HEAD~1'));
+  ok(!vlog.some((l) => l[0] === 'progress'), 'a path outside the repository runs no git command');
+  await assert.rejects(provider.onMessage({ type: 'fileCounts', hashes: ['--output=/tmp/x'] }));
   await assert.rejects(provider.onMessage({ type: 'setFilter', filter: { branches: ['--exec=touch /tmp/x'] } }));
 });
 
@@ -319,7 +332,7 @@ test('several repositories: one session each, a log tab per repository', async (
   await globalThis.__commands['gitmetro.openEditor'](second);
   const tab2 = globalThis.__panel;
   await provider.onMessage({ type: 'ready' }, tab2.webview);
-  assert.match(tab2.title, /second/);
+  eq(tab2.title, 'second');
   eq(tab2.webview.sent.filter((m) => m.type === 'log').pop().rows.map((r) => r.subject), ['only commit in second']);
   await globalThis.__commands['gitmetro.openEditor'](repo);
   const tab1 = globalThis.__panel;
@@ -379,18 +392,116 @@ test('activity bar: showing the sidebar opens the log tab; clicking a branch rev
   panel.dispose();
 });
 
-test('a diff opened from the log tab goes beside it; from the panel it replaces the active editor', async () => {
+test('the review tab opens right of the log tab; from the panel, in the active editor group', async () => {
   await globalThis.__commands['gitmetro.openEditor']();
   const panel = globalThis.__panel;
+  panel.viewColumn = 1;
+  let refocused = 0;
+  panel.reveal = () => refocused++;
   await provider.onMessage({ type: 'ready' }, panel.webview);
-  const h = g('rev-parse', 'HEAD');
-  const file = { status: 'M', path: g('show', '--format=', '--name-only', 'HEAD').split('\n')[0] || 'README.md' };
-  const diffColumn = () => JSON.parse(vlog.filter((l) => l[0] === 'command' && l[1] === 'vscode.diff').pop().at(-1)).viewColumn;
-  await provider.onMessage({ type: 'openDiff', base: `${h}~1`.replace('~1', ''), target: h, file }, panel.webview);
-  eq(diffColumn(), vscode.ViewColumn.Beside);
-  await provider.onMessage({ type: 'openDiff', base: h, target: h, file }, webview);
-  eq(diffColumn(), vscode.ViewColumn.Active);
+  const commands = () => vlog.filter((l) => l[0] === 'command').map((l) => l[1]);
+  vlog.length = 0;
+  await provider.onMessage({ type: 'review', hashes: [g('rev-parse', 'HEAD')] }, panel.webview);
+  eq(commands(), ['workbench.action.focusSecondEditorGroup', 'vscode.changes']);
+  eq(refocused, 1, 'the keyboard goes back to the log');
+  vlog.length = 0;
+  await provider.onMessage({ type: 'review', hashes: [g('rev-parse', 'HEAD~1')] }, webview);
+  eq(commands(), ['vscode.changes']);
+  vlog.length = 0;
+  await provider.onMessage({ type: 'review', hashes: [g('rev-parse', 'HEAD')], focus: true }, panel.webview);
+  eq(refocused, 1, 'Enter keeps the keyboard in the review tab');
   panel.dispose();
+});
+
+test('the review tab loads many file versions a few at a time', async () => {
+  const head = g('rev-parse', 'HEAD');
+  const files = g('ls-tree', '-r', '--name-only', head).split('\n').slice(0, 20);
+  // Count git processes running at once while every version is asked for together.
+  const cp = require('child_process');
+  let running = 0;
+  let peak = 0;
+  const original = cp.spawn;
+  cp.spawn = (...a) => {
+    const p = original(...a);
+    peak = Math.max(peak, ++running);
+    p.on('close', () => running--);
+    return p;
+  };
+  try {
+    const texts = await Promise.all(files.map((f) => content.provideTextDocumentContent(vscode.Uri.from({ scheme: 'gitmetro', path: '/' + f, query: JSON.stringify({ root: repo, ref: head }) }))));
+    eq(texts.map((t, i) => t === g('show', `${head}:${files[i]}`) + '\n' || t.startsWith('Binary file')).every(Boolean), true);
+  } finally {
+    cp.spawn = original;
+  }
+  ok(peak > 0 && peak <= 6, `at most 6 loads at once, saw ${peak} git processes`);
+});
+
+test('of two reviews under way, only the one asked for last opens, whichever git finishes first', async () => {
+  const hs = g('rev-list', '--first-parent', '-n8', 'HEAD').split('\n');
+  vlog.length = 0;
+  // A range (more git work) first, then one commit: the range must not land over it.
+  await Promise.all([send({ type: 'review', hashes: hs }), send({ type: 'review', hashes: [hs[0]] })]);
+  const titles = vlog.filter((l) => l[0] === 'command' && l[1] === 'vscode.changes').map((l) => l[2]);
+  eq(titles.length, 1);
+  ok(titles[0].startsWith(hs[0].slice(0, 8) + ' '), titles[0]);
+});
+
+test('uncommitted files: counted in the state, reviewed as git keeps them', async () => {
+  const [a, b, c] = g('ls-files').split('\n');
+  try {
+    appendFileSync(path.join(repo, a), 'staged\n');
+    g('add', a);
+    appendFileSync(path.join(repo, b), 'unstaged\n');
+    writeFileSync(path.join(repo, 'brand-new.txt'), 'untracked\n');
+    // Staged, then put back in the working copy: HEAD to the working copy shows nothing, yet the
+    // next commit would change it.
+    const original = readFileSync(path.join(repo, c));
+    appendFileSync(path.join(repo, c), 'staged, then undone in the working copy\n');
+    g('add', c);
+    writeFileSync(path.join(repo, c), original);
+    await send({ type: 'refresh' });
+    eq(last('state').state.local, { staged: 2, unstaged: 3 });
+    await send({ type: 'reviewLocal', focus: true });
+    const { title, resources } = reviewed();
+    eq(title, 'Uncommitted changes');
+    const staged = resources.filter(([, , r]) => r?.scheme === 'gitmetro');
+    const unstaged = resources.filter(([, , r]) => r?.scheme === 'file');
+    eq(staged.map(([, , r]) => r.path.slice(1)).sort(), [a, c].sort(), 'the staged block: HEAD to the index');
+    ok(staged.every(([, l, r]) => query(l).ref === g('rev-parse', 'HEAD') && query(r).ref === ':index' && !query(r).change), 'no cherry-pick from the index');
+    eq(unstaged.map(([, , r]) => path.relative(repo, r.path)).sort(), [b, c, 'brand-new.txt'].sort(), 'the unstaged block: the index to the working copy');
+    ok(!unstaged.find(([, , r]) => r.path.endsWith('brand-new.txt'))[1], 'an untracked file shows as added');
+    eq(new Set(resources.map(([n]) => n.toString())).size, resources.length, 'a file in both blocks stays two files');
+    const index = staged.find(([, , r]) => r.path.slice(1) === c)[2];
+    eq(await content.provideTextDocumentContent(index), g('show', `:${c}`) + '\n', 'the staged version is served');
+  } finally {
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'brand-new.txt'), { force: true });
+  }
+  await send({ type: 'refresh' });
+  eq(last('state').state.local, { staged: 0, unstaged: 0 });
+});
+
+test('a review that follows the selection opens at most 300 files; Enter opens any number', async () => {
+  const dir = path.join(repo, 'many');
+  require('fs').mkdirSync(dir);
+  try {
+    for (let i = 0; i < 301; i++) writeFileSync(path.join(dir, `f${i}.txt`), `${i}\n`);
+    globalThis.__changes = undefined;
+    msgs = [];
+    await send({ type: 'reviewLocal' });
+    eq(globalThis.__changes, undefined, 'not opened just by selecting the row');
+    ok(/301 files changed: press Enter/.test(last('error')?.message ?? ''), 'the user is told how to open it');
+    await send({ type: 'reviewLocal', focus: true });
+    eq(reviewed().resources.length, 301);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('file counts for the rows on screen', async () => {
+  const [h, p] = g('rev-list', '--no-merges', '-n1', '--parents', 'HEAD').split(' ');
+  await send({ type: 'fileCounts', hashes: [h] });
+  eq(last('fileCounts').counts, { [h]: g('diff', '--name-only', '-M', '-C', p, h).split('\n').length });
 });
 
 test('authors with regex characters and non-ASCII searches are found', async () => {
@@ -499,7 +610,7 @@ test('blame attributes each line, and marks edits not committed yet', async () =
   eq(edited[1].commit.hash, firstCommit);
 });
 
-test('cherry-pick one file of a commit, and cherry-pick with -x', async () => {
+test('cherry-pick one file of a commit from the review tab', async () => {
   // A commit on a side branch that changes two files; take only one of them.
   const before = g('rev-parse', 'HEAD');
   const home = g('symbolic-ref', '--short', 'HEAD');
@@ -509,15 +620,17 @@ test('cherry-pick one file of a commit, and cherry-pick with -x', async () => {
   g('commit', '-qam', 'Touch README and app');
   const pick = g('rev-parse', 'HEAD');
   g('checkout', '-q', home);
-  await send({ type: 'fileAction', action: 'applyChange', target: pick, base: g('rev-parse', `${pick}~1`), file: { status: 'M', path: 'src/app.ts' } });
+  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(pick, 'src/app.ts', g('rev-parse', `${pick}~1`)));
   eq(g('rev-parse', 'HEAD'), before); // applied to the working tree, not committed
   const changed = g('status', '--porcelain').split('\n').map((l) => l.slice(3));
   eq(changed, ['src/app.ts']);
   ok(readFileSync(path.join(repo, 'src/app.ts'), 'utf8').endsWith('// app change\n'), 'change applied');
   g('reset', '-q', '--hard');
-  await send({ type: 'commitAction', action: 'cherryPickX', hashes: [pick] });
-  ok(g('log', '-1', '--format=%B').includes(`(cherry picked from commit ${pick})`), 'source noted');
-  g('reset', '-q', '--hard', before);
+  // The left side has no change to apply: nothing happens, and the user is told where to click.
+  vlog.length = 0;
+  await globalThis.__commands['gitmetro.cherryPickFile'](vscode.Uri.from({ scheme: 'gitmetro', path: '/src/app.ts', query: JSON.stringify({ root: repo, ref: pick }) }));
+  ok(vlog.some((l) => l[0] === 'info' && /right side/.test(l[1])), 'explained');
+  eq(g('status', '--porcelain'), '');
   g('branch', '-q', '-D', 'e2e/two-files');
 });
 
@@ -537,13 +650,62 @@ test('cherry-picking a copied file leaves its source alone', async () => {
   g('checkout', '-q', home);
   g('checkout', '-q', base, '--', 'orig.txt');
   g('reset', '-q');
-  await send({ type: 'fileAction', action: 'applyChange', target: pick, base, file: { status: 'C', path: 'copy.txt', oldPath: 'orig.txt' } });
+  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(pick, 'copy.txt', base));
   ok(existsSync(path.join(repo, 'copy.txt')), 'copy applied');
   ok(!readFileSync(path.join(repo, 'orig.txt'), 'utf8').includes('CHANGED'), 'source untouched');
   g('reset', '-q', '--hard', before);
   rmSync(path.join(repo, 'orig.txt'), { force: true });
   g('clean', '-qfd');
   g('branch', '-q', '-D', 'e2e/copy');
+});
+
+test('per-file actions take the path as a name: no patterns, folders or made-up renames', async () => {
+  const head = g('rev-parse', 'HEAD');
+  const parent = g('rev-parse', 'HEAD~1');
+  const changed = g('diff', '--name-only', parent, head).split('\n')[0];
+  const progress = () => vlog.filter((l) => l[0] === 'progress').length;
+  const before = progress();
+  // A glob, a folder and a rename that the diff doesn't have: nothing is applied.
+  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(head, '*', parent));
+  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(head, path.dirname(changed) === '.' ? 'src' : path.dirname(changed), parent));
+  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(head, changed, parent, 'README.md'));
+  eq(progress(), before);
+  eq(g('status', '--porcelain'), '');
+  // Restore refuses a folder or a pattern; it never gets as far as asking.
+  for (const p of ['src', ':(glob)**']) {
+    vlog.length = 0;
+    await globalThis.__commands['gitmetro.restoreRevision'](vscode.Uri.from({ scheme: 'gitmetro', path: '/' + p, query: JSON.stringify({ root: repo, ref: head }) }));
+    ok(!vlog.some((l) => l[0] === 'warning'), `no confirmation for ${p}`);
+  }
+});
+
+test('restore replaces the working copy only; what is staged stays', async () => {
+  const file = 'README.md';
+  const old = g('rev-parse', `HEAD~1`);
+  appendFileSync(path.join(repo, file), 'staged line\n');
+  g('add', file);
+  const staged = g('show', `:${file}`);
+  appendFileSync(path.join(repo, file), 'unstaged line\n');
+  answer('Replace');
+  await globalThis.__commands['gitmetro.restoreRevision'](vscode.Uri.from({ scheme: 'gitmetro', path: '/' + file, query: JSON.stringify({ root: repo, ref: old }) }));
+  eq(readFileSync(path.join(repo, file), 'utf8'), g('show', `${old}:${file}`) + '\n');
+  eq(g('show', `:${file}`), staged, 'the index keeps the staged version');
+  g('reset', '-q', '--hard');
+});
+
+test('cherry-pick with -x notes the source', async () => {
+  const before = g('rev-parse', 'HEAD');
+  const home = g('symbolic-ref', '--short', 'HEAD');
+  g('checkout', '-q', '-b', 'e2e/two-files');
+  appendFileSync(path.join(repo, 'README.md'), 'readme change\n');
+  appendFileSync(path.join(repo, 'src/app.ts'), '// app change\n');
+  g('commit', '-qam', 'Touch README and app');
+  const pick = g('rev-parse', 'HEAD');
+  g('checkout', '-q', home);
+  await send({ type: 'commitAction', action: 'cherryPickX', hashes: [pick] });
+  ok(g('log', '-1', '--format=%B').includes(`(cherry picked from commit ${pick})`), 'source noted');
+  g('reset', '-q', '--hard', before);
+  g('branch', '-q', '-D', 'e2e/two-files');
 });
 
 test('errors read like sentences: fatal line first, hints dropped', async () => {
@@ -571,8 +733,10 @@ test('a restored log tab comes back on its repository', async () => {
   const ser = globalThis.__providers['serializer:gitmetro.editor'];
   ok(ser, 'serializer registered');
   const listeners = [];
-  const panel = { title: 'GitMetro', visible: true, reveal() {}, onDidChangeViewState: () => ({ dispose() {} }), onDidDispose: (f) => (listeners.push(f), { dispose() {} }), dispose: () => listeners.forEach((f) => f()), webview: { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) } };
+  // Saved by an older version, with the "GitMetro:" prefix.
+  const panel = { title: 'GitMetro: restored', visible: true, reveal() {}, onDidChangeViewState: () => ({ dispose() {} }), onDidDispose: (f) => (listeners.push(f), { dispose() {} }), dispose: () => listeners.forEach((f) => f()), webview: { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) } };
   await ser.deserializeWebviewPanel(panel, { root: second });
+  eq(panel.title, 'restored', 'restored tab titled with its repository only');
   await provider.onMessage({ type: 'ready' }, panel.webview);
   eq(panel.webview.sent.filter((m) => m.type === 'repos').pop()?.current, second);
   eq(panel.webview.sent.filter((m) => m.type === 'log').pop()?.rows.map((r) => r.subject), ['restored commit']);
@@ -587,6 +751,29 @@ test('a restored log tab comes back on its repository', async () => {
   outside.dispose();
 });
 
+test('a log tab whose repository is deleted does not switch to another repository', async () => {
+  const gone = path.join(tmp, 'vanishing');
+  execFileSync('git', ['init', '-q', '-b', 'main', gone]);
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'vanishing commit'], { cwd: gone });
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(gone) }];
+  await send({ type: 'ready' });
+  await globalThis.__commands['gitmetro.openEditor'](gone);
+  const tab = globalThis.__panel;
+  await provider.onMessage({ type: 'ready' }, tab.webview);
+  eq(tab.webview.sent.filter((m) => m.type === 'log').pop()?.rows.map((r) => r.subject), ['vanishing commit']);
+  rmSync(gone, { recursive: true, force: true });
+  tab.webview.sent = [];
+  provider.repoProblem(provider.sessions.get(gone), 'no longer exists: not a git repository');
+  for (let i = 0; i < 100 && !tab.webview.sent.some((m) => m.type === 'empty' || m.type === 'log'); i++) await new Promise((r) => setTimeout(r, 20));
+  ok(tab.webview.sent.some((m) => m.type === 'empty'), 'the tab says its repository is gone');
+  ok(!tab.webview.sent.some((m) => m.type === 'log'), 'the tab does not show another repository');
+  eq(tab.title, 'vanishing');
+  tab.dispose();
+  vscode.workspace.workspaceFolders = saved;
+  await provider.reload();
+});
+
 test('a deleted repository folder is not reported as git missing', async () => {
   const { Git } = require('../dist/core/git.js');
   const gone = path.join(tmp, 'deleted-repo');
@@ -598,19 +785,28 @@ test('repositories that VS Code Git finds after startup are picked up', async ()
   execFileSync('git', ['init', '-q', '-b', 'main', late]);
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'late commit'], { cwd: late });
   const opened = [];
-  const api = { repositories: [], onDidOpenRepository: (f) => (opened.push(f), { dispose() {} }), onDidCloseRepository: (f) => (opened.push(f), { dispose() {} }), onDidChangeState: () => ({ dispose() {} }) };
+  // Like VS Code: a new wrapper object for the same repository every time it is asked for.
+  let roots = [];
+  let listening = 0;
+  const wrapper = (root) => ({ rootUri: vscode.Uri.file(root), state: { onDidChange: () => (listening++, { dispose: () => listening-- }) } });
+  const api = { get repositories() { return roots.map(wrapper); }, onDidOpenRepository: (f) => (opened.push(f), { dispose() {} }), onDidCloseRepository: (f) => (opened.push(f), { dispose() {} }), onDidChangeState: () => ({ dispose() {} }) };
   vscode.extensions.getExtension = (id) => (id === 'vscode.git' ? { isActive: true, exports: { getAPI: () => api } } : undefined);
   await send({ type: 'ready' });
   ok(!last('repos').repos.some((r) => r.root === late), 'not known yet');
   // Git finishes scanning and reports a nested repository: no reload needed.
-  api.repositories = [{ rootUri: vscode.Uri.file(late) }];
+  roots = [late];
   opened.forEach((f) => f());
   await new Promise((r) => setTimeout(r, 900));
   ok(last('repos').repos.some((r) => r.root === late), 'picked up');
-  api.repositories = [];
+  // Looking again finds new wrappers of the same repository: still one listener for it.
+  opened.forEach((f) => f());
+  await new Promise((r) => setTimeout(r, 900));
+  eq(listening, 1, 'one status listener per repository');
+  roots = [];
   opened.forEach((f) => f());
   await new Promise((r) => setTimeout(r, 900));
   ok(!last('repos').repos.some((r) => r.root === late), 'dropped when Git closes it');
+  eq(listening, 0, 'its listener goes with it');
 });
 
 test('no errors were shown', () => {

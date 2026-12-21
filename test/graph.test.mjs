@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'child_process';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { Git } = require('../dist/core/git.js');
@@ -69,12 +70,40 @@ test('graph continues across pages', async () => {
   checkContinuity(rows);
 });
 
-test('merge commits get one change group per parent', async () => {
+test('file counts: each commit against its first parent, a root commit in full', async () => {
   const git = new Git(REPO);
-  const merges = (await git.log({}, 'date', 0, 100000)).filter((c) => c.parents.length > 1);
-  if (!merges.length) return;
-  const m = merges[0];
-  const { groups } = await git.commitChanges(m.hash, m.parents, new Map());
-  assert.equal(groups.length, m.parents.length);
-  assert.deepEqual(groups.map((g) => g.base), m.parents);
+  // A screenful and then some, plus the root commits (GITMETRO_TEST_REPO may be large).
+  const all = await git.log({}, 'date', 0, 100000);
+  const commits = [...all.slice(0, 200), ...all.slice(200).filter((c) => !c.parents.length)].map((c) => ({ hash: c.hash, parent: c.parents[0] }));
+  // Hashes only: the first parents come from git, not from a (possibly path-simplified) log.
+  const counts = await git.fileCounts(commits.map((c) => c.hash));
+  const names = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).split('\n').filter(Boolean).length;
+  for (const c of commits) assert.equal(counts[c.hash], c.parent ? names('diff', '--name-only', '-M', '-C', c.parent, c.hash) : names('ls-tree', '-r', '--name-only', c.hash), c.hash);
+  assert.ok(commits.some((c) => !c.parent) && Object.keys(counts).length === commits.length, 'root commit and every commit counted');
+});
+
+test('a log row carries the description only when it adds to the subject', () => {
+  const { parseLog } = require('../dist/core/git.js');
+  // As git log -z prints them: one record per commit, ended by NUL.
+  const rec = (subject, body, hash = 'a'.repeat(40)) => `${hash}\x1f\x1fAda\x1fada@x\x1f1\x1f${subject}\x1f${body}\n\0`;
+  const [full, same, none, evil] = parseLog(
+    rec('Fix sync', 'Because of X.\n\nAnd Y.\n') + rec('Same', 'Same\n') + rec('Empty', '\n') + rec('Evil', 'a \x1e record and a \x1f field separator\n', 'b'.repeat(40)),
+  );
+  assert.equal(full.subject, 'Fix sync');
+  assert.equal(full.description, 'Because of X.\n\nAnd Y.');
+  assert.equal(same.description, undefined);
+  assert.equal(none.description, undefined);
+  // Separators inside a message stay in its description; they don't make up commits.
+  assert.equal(evil.hash, 'b'.repeat(40));
+  assert.equal(evil.description, 'a \x1e record and a \x1f field separator');
+  assert.equal(parseLog(rec('Not a commit', '', 'zz')).length, 0, 'a record without a hash is skipped');
+});
+
+test('status: conflicts are not staged, and a rename in either column skips its source', () => {
+  const { parseStatus } = require('../dist/core/git.js');
+  const out = ['UU both.ts', 'MM edited.ts', 'R  new.ts', 'old.ts', ' R moved.ts', 'from.ts', 'A  added.ts', '?? untracked.ts', '!! ignored.ts', ''].join('\0');
+  const st = parseStatus(out);
+  assert.deepEqual(st.conflicts, [{ path: 'both.ts', code: 'UU' }]);
+  // Staged: MM, R, A. Not staged: UU, MM, the working-tree rename, the untracked file.
+  assert.deepEqual([st.staged, st.unstaged], [3, 4]);
 });

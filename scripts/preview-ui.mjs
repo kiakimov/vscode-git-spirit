@@ -30,6 +30,7 @@ let queue = [];
 provider.resolveWebviewView({
   webview: { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, postMessage: (m) => queue.push(m), onDidReceiveMessage: () => ({ dispose() {} }) },
   visible: true,
+  show() {},
   onDidChangeVisibility: () => ({ dispose() {} }),
   onDidDispose: () => ({ dispose() {} }),
 });
