@@ -4,8 +4,7 @@
 !dist/webview.css
 !media/icon.png
 !media/tab*.svg
-!media/panel-icon.svg
-!media/gitmetro-icons.woff
+!media/view-icon.svg
 !package.json
 !README.md
 !CHANGELOG.md

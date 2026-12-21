@@ -66,14 +66,14 @@
         {
           "id": "gitmetro",
           "title": "GitMetro",
-          "icon": "media/panel-icon.svg"
+          "icon": "media/view-icon.svg"
         }
       ],
       "activitybar": [
         {
           "id": "gitmetro-sidebar",
           "title": "GitMetro",
-          "icon": "media/panel-icon.svg"
+          "icon": "media/view-icon.svg"
         }
       ]
     },
@@ -500,15 +500,6 @@
           ],
           "default": "metro",
           "description": "Colours for the lines in the commit graph and the branch labels."
-        }
-      }
-    },
-    "icons": {
-      "gitmetro-mark": {
-        "description": "GitMetro",
-        "default": {
-          "fontPath": "media/gitmetro-icons.woff",
-          "fontCharacter": "\\E000"
         }
       }
     }

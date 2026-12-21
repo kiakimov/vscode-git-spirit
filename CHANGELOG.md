@@ -31,7 +31,7 @@
   as they are, without collapsing them again.
 - A log tab's title has the branch: `rsm-billing [main]`.
 - A new icon: VS Code's Source Control mark with the line in blue and the branch in red. The
-  activity bar shows the same mark, in one colour, as VS Code draws it there. The log
+  activity bar, the status bar and the side bar show the same mark in one colour. The log
   tab shows it on no background, or a blue dot while the repository has uncommitted files.
 - A file version's URI must name the file it shows: one naming another file in its query, or
   leaving the repository with `..\`, is refused.

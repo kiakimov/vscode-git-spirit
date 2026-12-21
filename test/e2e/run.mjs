@@ -190,7 +190,7 @@ try {
       () => vs.eval(`(() => { const i = [...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('GitMetro')); return i ? i.innerHTML : null; })()`),
       { what: 'status bar item' },
     );
-    ok(item.includes('codicon-gitmetro-mark'), `status bar icon is not the GitMetro font glyph: ${item.slice(0, 200)}`);
+    ok(item.includes('codicon-source-control'), `status bar icon is not the Source Control mark: ${item.slice(0, 200)}`);
   });
 
   await check('activity bar icon opens branches in the side bar and the log in an editor tab', async () => {

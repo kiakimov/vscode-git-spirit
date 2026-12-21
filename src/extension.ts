@@ -53,7 +53,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
   // A way in that doesn't depend on finding the panel tab.
   const item = vscode.window.createStatusBarItem('gitmetro.status', vscode.StatusBarAlignment.Left, -100);
   item.name = 'GitMetro';
-  item.text = '$(gitmetro-mark) GitMetro';
+  // VS Code's own Source Control icon: GitMetro's mark everywhere.
+  item.text = '$(source-control) GitMetro';
   item.tooltip = 'Open the GitMetro log in an editor tab';
   item.command = 'gitmetro.openEditor';
   // Only in windows that have a repository (nested ones count: GitMetro's own count, not the
