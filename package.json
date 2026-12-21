@@ -12,12 +12,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/heyliamme/gitmetro"
+    "url": "https://github.com/kiakimov/vscode-gitmetro"
   },
   "bugs": {
-    "url": "https://github.com/heyliamme/gitmetro/issues"
+    "url": "https://github.com/kiakimov/vscode-gitmetro/issues"
   },
-  "homepage": "https://github.com/heyliamme/gitmetro#readme",
+  "homepage": "https://github.com/kiakimov/vscode-gitmetro#readme",
   "pricing": "Free",
   "engines": {
     "vscode": "^1.90.0"
@@ -295,5 +295,5 @@
   "author": {
     "name": "LiamLee"
   },
-  "qna": "https://github.com/heyliamme/gitmetro/issues"
+  "qna": "https://github.com/kiakimov/vscode-gitmetro/issues"
 }
