@@ -108,11 +108,12 @@ test('status: conflicts are not staged, and a rename in either column skips its 
   assert.deepEqual([st.staged, st.unstaged], [3, 4]);
 });
 
-test('a file version: its text, nothing when missing, and a submodule as git diff shows it', async () => {
-  const { mkdtempSync, realpathSync, writeFileSync } = await import('fs');
+test('a file version: its text, nothing when missing, and a submodule as git diff shows it', async (t) => {
+  const { mkdtempSync, realpathSync, rmSync, writeFileSync } = await import('fs');
   const { tmpdir } = await import('os');
   const path = await import('path');
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'gitmetro-sub-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@x', '-c', 'protocol.file.allow=always', ...a], { cwd, encoding: 'utf8' }).trim();
   git(dir, 'init', '-q', '-b', 'main', 'inner');
   git(path.join(dir, 'inner'), 'commit', '-q', '--allow-empty', '-m', 'inner');
@@ -122,8 +123,13 @@ test('a file version: its text, nothing when missing, and a submodule as git dif
   git(outer, 'add', 'a.txt');
   git(outer, 'submodule', 'add', '-q', '../inner', 'inner');
   git(outer, 'commit', '-q', '-m', 'outer');
+  // The submodule's commit in the outer repository's own objects too: still shown as the submodule.
+  git(outer, 'fetch', '-q', '../inner', 'main');
   const repo = new Git(outer);
   assert.equal(await repo.show('HEAD', 'a.txt'), 'hello\n');
   assert.equal(await repo.show('HEAD', 'missing.txt'), '');
-  assert.equal(await repo.show('HEAD', 'inner'), `Subproject commit ${git(path.join(dir, 'inner'), 'rev-parse', 'HEAD')}\n`);
+  const sub = `Subproject commit ${git(path.join(dir, 'inner'), 'rev-parse', 'HEAD')}\n`;
+  assert.equal(await repo.show('HEAD', 'inner'), sub);
+  assert.equal(await repo.show(':index', 'inner'), sub, 'the staged version too');
+  assert.equal(await repo.show(':index', 'a.txt'), 'hello\n');
 });

@@ -31,7 +31,12 @@
   icon still marks it.
 - Lighter on git: an edit or a save recounts only the uncommitted files, and only in
   repositories a view shows, instead of reloading branches, worktrees and status everywhere.
-  The review tab loads each file version with one git run.
+  The review tab loads each file version with one git run, and skips the ones VS Code no
+  longer wants. The repository on screen loads first; the others follow a few at a time.
+  Exporting patches or cherry-picking many commits runs a few git commands at a time, not
+  one per commit at once. Opening a filtered log no longer loads it twice.
+- A branch's upstream changed outside GitMetro (`git branch --set-upstream-to`) is picked up:
+  Push goes where git would push.
 
 ## 0.2.2
 

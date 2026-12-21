@@ -5,9 +5,11 @@ import { Change, SCHEME, WORKTREE } from './content';
 import { assertRev, Git, INDEX, isSafeRev, readableGitError, setGitTrace } from './git';
 import type { LogFilter, Palette, RepoSummary, ToHost, ToView } from './protocol';
 import { ReviewTab } from './review';
-import { Config, RepoSession, ReviewOpener, SessionHost } from './session';
+import { Config, mapLimit, RepoSession, ReviewOpener, SessionHost } from './session';
 
 const REPO_KEY = 'gitmetro.repo';
+/** Repositories starting at once in the background: each runs several git commands. */
+const SESSION_STARTS = 4;
 
 /** One spelling per repository: on Windows the git extension says c:\\ where git says C:\\. */
 function norm(p: string): string {
@@ -53,7 +55,7 @@ interface View {
 /** The part of VS Code's Git extension API GitMetro uses. */
 interface BuiltinGit {
   readonly state: 'uninitialized' | 'initialized';
-  readonly repositories: readonly { readonly rootUri: vscode.Uri; readonly state: { readonly onDidChange: vscode.Event<void> } }[];
+  readonly repositories: readonly { readonly rootUri: vscode.Uri; readonly state: { readonly onDidChange: vscode.Event<void>; readonly mergeChanges?: readonly unknown[] } }[];
   readonly onDidOpenRepository: vscode.Event<unknown>;
   readonly onDidCloseRepository: vscode.Event<unknown>;
   readonly onDidChangeState: vscode.Event<unknown>;
@@ -178,6 +180,10 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return [...this.views.values()].some((v) => v.session === session && v.visible());
   }
 
+  showsLog(session: RepoSession): boolean {
+    return [...this.views.values()].some((v) => v.session === session && v.visible() && v.mode !== 'sidebar');
+  }
+
   summaryChanged(): void {
     // Batches the burst from several repositories refreshing at once.
     if (this.summaryTimer) return;
@@ -260,7 +266,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       builtinRoots.add(root);
       // VS Code's Git watches the working tree: its status changes tell GitMetro that files
       // were edited, so the uncommitted-changes row stays current.
-      if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleLocalRefresh(300)));
+      if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleLocalRefresh(300, r.state.mergeChanges?.length ?? 0)));
     }
     for (const [root, listener] of this.followed) {
       if (builtinRoots.has(root)) continue;
@@ -288,11 +294,16 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.log.debug(`repositories: ${this.repos.length}${settled ? '' : ' (VS Code Git still scanning)'}`);
     if (this.repos.length || settled) void vscode.commands.executeCommand('setContext', 'gitmetro.noRepo', this.repos.length === 0);
     this.onReposChanged?.(this.repos.length);
-    // Sessions (a watcher and a few git commands each) only once GitMetro is on screen: at
-    // startup the status bar just needs to know there is a repository.
-    if (this.views.size) await Promise.all(this.repos.map((root) => this.session(root)));
     const saved = this.ctx.workspaceState.get<string>(REPO_KEY);
     if (!this.active || !this.repos.includes(this.active)) this.active = (saved && this.repos.includes(saved) ? saved : undefined) ?? this.repoOfActiveEditor() ?? this.repos[0];
+    // Sessions (a watcher and a few git commands each) only once GitMetro is on screen: at
+    // startup the status bar just needs to know there is a repository. The repositories on screen
+    // first; the rest (their branch and ahead/behind for the list) a few at a time, behind them.
+    if (this.views.size) {
+      const shown = new Set([this.active, ...[...this.views.values()].map((v) => v.fixedRoot ?? v.session?.root)].filter((r): r is string => !!r && this.repos.includes(r)));
+      await Promise.all([...shown].map((root) => this.session(root)));
+      void mapLimit(this.repos.filter((r) => !shown.has(r)), SESSION_STARTS, (root) => this.session(root));
+    }
     // Views that showed a repository no longer in the workspace move to the active one.
     for (const v of this.views.values()) if (v.session && dropped.includes(v.session.root)) void this.bind(v, this.active);
     // Views opened before any repository was found (VS Code's Git still scanning) take one now;
@@ -340,11 +351,15 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     v.session = session;
     v.waiting = false;
     if (v.pendingFilter) {
-      v.session.filter = v.pendingFilter;
+      session.filter = v.pendingFilter;
       v.pendingFilter = undefined;
+      // A new filter for the repository: its other views show it too.
+      for (const o of this.views.values()) if (o !== v && o.session === session) o.webview.postMessage({ type: 'filterSync', filter: session.filter } satisfies ToView);
     }
     this.postRepos(v);
-    if (Object.keys(v.session.filter).length) v.webview.postMessage({ type: 'setFilter', filter: v.session.filter } satisfies ToView);
+    // filterSync, not setFilter: the view shows the filter without sending it back, which would
+    // load the log a second time right after the reload below.
+    if (Object.keys(v.session.filter).length) v.webview.postMessage({ type: 'filterSync', filter: v.session.filter } satisfies ToView);
     await v.session.reload();
     if (v.pendingReveal) {
       v.webview.postMessage({ type: 'reveal', hash: v.pendingReveal } satisfies ToView);

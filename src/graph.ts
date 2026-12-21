@@ -25,7 +25,7 @@ export class GraphLayout {
   /** Hidden edges waiting for their parent row: parent hash -> stubs. */
   private incoming = new Map<string, Stub[]>();
 
-  constructor(readonly known?: Set<string>, private readonly longEdge = LONG_EDGE) {}
+  constructor(readonly known?: Set<string>) {}
 
   add(commits: Commit[]): LogRow[] {
     const pos = new Map<string, number>();
@@ -39,11 +39,10 @@ export class GraphLayout {
 
   /** Whether the edge from row i to parent p should be hidden. */
   private isLong(i: number, p: string, pos: Map<string, number>, pageLength: number): boolean {
-    if (!this.longEdge) return false;
     const j = pos.get(p);
-    if (j !== undefined) return j - i > this.longEdge;
+    if (j !== undefined) return j - i > LONG_EDGE;
     // Parent not in this page: certainly long if the rest of the page is already longer.
-    return pageLength - i > this.longEdge;
+    return pageLength - i > LONG_EDGE;
   }
 
   private row(c: Commit, index: number, pos: Map<string, number>, pageLength: number): GraphRow {

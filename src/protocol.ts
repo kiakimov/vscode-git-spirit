@@ -139,17 +139,6 @@ export interface FileChange {
   oldPath?: string;
 }
 
-export interface CommitDetails {
-  hash: string;
-  parents: string[];
-  author: string;
-  email: string;
-  authorTime: number;
-  committer: string;
-  commitTime: number;
-  body: string;
-}
-
 // webview -> extension
 export type ToHost =
   | { type: 'ready' }

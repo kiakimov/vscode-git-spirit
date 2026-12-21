@@ -168,7 +168,7 @@ function layout(): void {
   if (!SIDEBAR) document.body.classList.toggle('narrow', list.clientWidth < 640);
 }
 
-splitter($('split1'), 'x', () => sidebar.getBoundingClientRect().width, (v) => {
+splitter($('split1'), () => sidebar.getBoundingClientRect().width, (v) => {
   ui.sidebarW = Math.max(160, Math.min(v, 560));
   layout();
   save();
@@ -190,6 +190,13 @@ function menuAnchor(e: MouseEvent, container: HTMLElement, item: string, selecte
 }
 
 const short = (h: string) => h.slice(0, 7);
+
+/** Adds an item to a map of lists, in place: copying the list for each item is quadratic in branches. */
+function pushTo<K, V>(map: Map<K, V[]>, key: K, item: V): void {
+  const list = map.get(key);
+  if (list) list.push(item);
+  else map.set(key, [item]);
+}
 const line = (i: number) => LINES[i % LINES.length];
 /** Black or white, whichever reads better on a line colour. */
 function textOn(hex: string): string {
@@ -216,7 +223,7 @@ function indexRefs(): void {
   refsByHash = new Map();
   if (!state) return;
   const order = (r: Ref) => (r.current ? 0 : r.kind === 'local' ? 1 : r.kind === 'remote' ? 2 : 3);
-  for (const r of state.refs) refsByHash.set(r.hash, [...(refsByHash.get(r.hash) ?? []), r]);
+  for (const r of state.refs) pushTo(refsByHash, r.hash, r);
   for (const arr of refsByHash.values()) arr.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
 }
 
@@ -278,7 +285,7 @@ function buildSidebar(): SNode[] {
   const byRemote = new Map<string, Ref[]>();
   for (const r of remote) {
     const name = r.name.split('/')[0];
-    byRemote.set(name, [...(byRemote.get(name) ?? []), r]);
+    pushTo(byRemote, name, r);
   }
   const branches: SNode[] = [];
   if (local.length) branches.push({ id: 'f:local', label: 'Local', kind: 'folder', children: folderTree('f:local', local, (r) => r.name) });
@@ -374,6 +381,8 @@ function showOnly(full: string): void {
 }
 
 function renderSidebar(): void {
+  // Hidden (a log tab beside the activity-bar branches): built when it is shown.
+  if (!SIDEBAR && !ui.showSidebar) return;
   renderCurrent();
   const searching = !!refSearch.value.trim();
   const collapsed = new Set(ui.collapsed);
@@ -796,6 +805,7 @@ const toggleUi = (key: 'showSidebar' | 'showHash' | 'showMeta' | 'showBody') => 
   ui[key] = !ui[key];
   save();
   layout();
+  if (key === 'showSidebar' && ui.showSidebar) renderSidebar();
   // Size the list first, or the browser clamps the restored position to the old height.
   spacer.style.height = spacerHeight();
   list.scrollTop = top * rowH();
@@ -829,7 +839,7 @@ function graphSvg(r: LogRow, isHead: boolean, fromLocal = false): string {
   const w = (g.width + (stubs ? 1 : 0)) * LANE_W + 8;
   const H = rowH();
   const byColor = new Map<number, string[]>();
-  const add = (c: number, d: string) => byColor.set(c, [...(byColor.get(c) ?? []), d]);
+  const add = (c: number, d: string) => pushTo(byColor, c, d);
   for (const s of g.top) add(s.color, seg(s.a, s.b, 0, H / 2));
   for (const s of g.bottom) add(s.color, seg(s.a, s.b, H / 2, H));
   let out = fromLocal ? `<path d="M${X(g.lane)} 0V${H / 2}" stroke="${line(g.color)}" class="tail"/>` : '';
@@ -961,7 +971,6 @@ function drawRows(): void {
   if (SIDEBAR) return; // rows are kept only to colour the branch dots
   const H = rowH();
   const top = localRows();
-  spacer.dataset.local = top ? '1' : '';
   spacer.dataset.rows = String(rows.length);
   // The uncommitted-changes row went away (committed, filtered out): so do its selection and its pending review.
   if (!top && localSelected) {
@@ -1169,7 +1178,9 @@ list.addEventListener('contextmenu', (e) => {
   showMenu(at.x, at.y, commitMenu());
 });
 
+/** The selected commits in log order (newest first). One commit, the usual case, without a pass over every row. */
 function selectedHashes(): string[] {
+  if (selected.size <= 1) return [...selected];
   return rows.filter((r) => selected.has(r.hash)).map((r) => r.hash);
 }
 

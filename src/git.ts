@@ -2,13 +2,9 @@ import { spawn } from 'child_process';
 import { existsSync, promises as fs, readFileSync } from 'fs';
 import * as os from 'os';
 import * as nodePath from 'path';
-import type { Commit, CommitDetails, Conflict, FileChange, FileStatus, LogFilter, Operation, Ref, Worktree } from './protocol';
+import type { Commit, Conflict, FileChange, FileStatus, LogFilter, Operation, Ref, Worktree } from './protocol';
 
-export class GitError extends Error {
-  constructor(message: string, readonly stderr: string, readonly code: number | null) {
-    super(message);
-  }
-}
+export class GitError extends Error {}
 
 /**
  * Revisions reach git as positional arguments. Anything that could be read as an option
@@ -20,7 +16,7 @@ export function isSafeRev(rev: string): boolean {
 }
 
 export function assertRev(rev: string): string {
-  if (!isSafeRev(rev)) throw new GitError(`Refusing suspicious revision: ${JSON.stringify(rev).slice(0, 80)}`, '', null);
+  if (!isSafeRev(rev)) throw new GitError(`Refusing suspicious revision: ${JSON.stringify(rev).slice(0, 80)}`);
   return rev;
 }
 
@@ -61,7 +57,7 @@ export class Git {
       delete env.LC_ALL;
       // spawn reports a missing cwd as ENOENT too, which would read as "git is not installed".
       if (!existsSync(this.root)) {
-        reject(new GitError(`${this.root} no longer exists: not a git repository`, '', -1));
+        reject(new GitError(`${this.root} no longer exists: not a git repository`));
         return;
       }
       // Cancelling must also stop the helpers git starts (git-remote-https, ssh): on POSIX run it
@@ -94,7 +90,7 @@ export class Git {
           e.name = 'AbortError';
           reject(e);
         } else if (code === 0 || opts.allowFail) resolve(raw);
-        else reject(new GitError(stderr.trim() || raw.toString('utf8').trim() || `git ${args[0]} failed (${code})`, stderr, code));
+        else reject(new GitError(stderr.trim() || raw.toString('utf8').trim() || `git ${args[0]} failed (${code})`));
       });
       // git may exit before reading all of stdin (blame on a large unsaved file): not an error.
       p.stdin.on('error', () => {});
@@ -218,22 +214,6 @@ export class Git {
     return out.trim() || undefined;
   }
 
-  async details(hash: string): Promise<CommitDetails> {
-    const fmt = ['%H', '%P', '%an', '%ae', '%at', '%cn', '%ct', '%B'].join(US);
-    const out = await this.run(['show', '-s', `--format=${fmt}`, '--end-of-options', assertRev(hash)]);
-    const [h, p, an, ae, at, cn, ct, ...body] = out.split(US);
-    return {
-      hash: h,
-      parents: p ? p.split(' ') : [],
-      author: an,
-      email: ae,
-      authorTime: +at,
-      committer: cn,
-      commitTime: +ct,
-      body: body.join(US).trimEnd(),
-    };
-  }
-
   /** What is staged: the index against `base` (the empty tree when ''). */
   async diffStaged(base: string): Promise<FileChange[]> {
     return parseNameStatus(await this.run(['diff', '--cached', '--name-status', '-z', '-M', '-C', '--end-of-options', assertRev(base || EMPTY_TREE), '--']));
@@ -276,24 +256,19 @@ export class Git {
     }
   }
 
-  async showRaw(rev: string, path: string): Promise<Buffer> {
-    if (path.includes('\0')) return Buffer.alloc(0);
-    if (rev === INDEX) return this.runRaw(['show', `:${path}`], { allowFail: true });
-    if (!rev || !isSafeRev(rev)) return Buffer.alloc(0);
-    return this.runRaw(['show', '--end-of-options', `${rev}:${path}`], { allowFail: true });
-  }
-
   /** A file as text for a diff editor: binaries and submodules get a one-line description. */
   async show(rev: string, path: string): Promise<string> {
     if ((rev !== INDEX && (!rev || !isSafeRev(rev))) || path.includes('\0')) return '';
-    // One git run per file: the review tab loads every file of a commit.
-    const bytes = await this.showRaw(rev, path);
+    // One git run per file (the review tab loads every file of a commit), and only a file: a
+    // submodule is not a blob, so it is never printed as the commit it points at.
+    const spec = rev === INDEX ? `:${path}` : `${rev}:${path}`;
+    const bytes = await this.runRaw(['cat-file', 'blob', spec], { allowFail: true });
     if (bytes.length) return isBinary(bytes) ? `Binary file, ${bytes.length.toLocaleString()} bytes: it can't be shown as text.\n` : bytes.toString('utf8');
     // Nothing printed: an empty file, no file, or a submodule, which git shows as what git diff shows.
     const entry = (
       rev === INDEX
         ? await this.run(['ls-files', '--stage', '--', path], { allowFail: true, env: { GIT_LITERAL_PATHSPECS: '1' } })
-        : await this.run(['ls-tree', '--end-of-options', rev, '--', path], { allowFail: true })
+        : await this.run(['ls-tree', '--end-of-options', rev, '--', path], { allowFail: true, env: { GIT_LITERAL_PATHSPECS: '1' } })
     ).trim();
     const sub = /^160000 (?:commit )?([0-9a-f]{40})[\t ]/.exec(entry);
     return sub ? `Subproject commit ${sub[1]}\n` : '';

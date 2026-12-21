@@ -35,6 +35,14 @@ function real(p: string): string {
   }
 }
 
+/** Workspace folders' real paths, worked out once each: a review tab asks about hundreds of files. */
+const realFolders = new Map<string, string>();
+function realFolder(p: string): string {
+  let r = realFolders.get(p);
+  if (r === undefined) realFolders.set(p, (r = real(p)));
+  return r;
+}
+
 export class RevisionContentProvider implements vscode.TextDocumentContentProvider {
   constructor(private readonly gitBin: () => string) {}
 
@@ -42,7 +50,7 @@ export class RevisionContentProvider implements vscode.TextDocumentContentProvid
    * Anyone can hand VS Code a URI with this scheme (a link in a document, another
    * extension), so only serve repositories that are open in the workspace.
    */
-  async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+  async provideTextDocumentContent(uri: vscode.Uri, token?: vscode.CancellationToken): Promise<string> {
     let q: Query;
     try {
       q = JSON.parse(uri.query) as Query;
@@ -55,7 +63,7 @@ export class RevisionContentProvider implements vscode.TextDocumentContentProvid
     // still owns the repository git reports.
     const root = real(q.root);
     const inWorkspace = (vscode.workspace.workspaceFolders ?? []).some((f) => {
-      const folder = real(f.uri.fsPath);
+      const folder = realFolder(f.uri.fsPath);
       const inside = (from: string, to: string) => {
         const rel = path.relative(from, to);
         return !rel.startsWith('..') && !path.isAbsolute(rel);
@@ -63,7 +71,7 @@ export class RevisionContentProvider implements vscode.TextDocumentContentProvid
       return inside(root, folder) || inside(folder, root);
     });
     if (!inWorkspace) return '';
-    return limited(() => new Git(q.root, this.gitBin()).show(q.ref, uri.path.slice(1)));
+    return limited(() => new Git(q.root, this.gitBin()).show(q.ref, uri.path.slice(1)), token);
   }
 }
 
@@ -72,11 +80,15 @@ const MAX_LOADS = 6;
 let loads = 0;
 const waiting: (() => void)[] = [];
 
-/** Runs a load when one of MAX_LOADS slots is free; a finished load hands its slot to the next. */
-async function limited<T>(load: () => Promise<T>): Promise<T> {
+/**
+ * Runs a load when one of MAX_LOADS slots is free; a finished load hands its slot to the next.
+ * A load VS Code no longer wants (its tab closed or replaced) is skipped when its turn comes.
+ */
+async function limited(load: () => Promise<string>, token?: vscode.CancellationToken): Promise<string> {
   if (loads < MAX_LOADS) loads++;
   else await new Promise<void>((resolve) => waiting.push(resolve));
   try {
+    if (token?.isCancellationRequested) return '';
     return await load();
   } finally {
     const next = waiting.shift();

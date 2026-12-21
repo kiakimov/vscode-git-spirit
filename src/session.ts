@@ -10,6 +10,23 @@ import type { Commit, FileChange, LogFilter, Palette, Ref, RepoState, RepoSummar
 export const FAVORITES_KEY = 'gitmetro.favorites';
 /** For git commands given a single file: its path is a name, never a pattern or a magic pathspec. */
 const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: '1' };
+/** git runs at a time for an action on many commits. */
+const GIT_PARALLEL = 6;
+
+/** Maps items with at most `limit` calls under way at once; results keep the items' order. */
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 /** The most files a review opens just because a commit was selected; more takes Enter. */
 const MAX_FOLLOWED_FILES = 300;
 
@@ -37,6 +54,8 @@ export interface SessionHost {
   /** Posts to every view currently showing this session's repository. */
   post(session: RepoSession, msg: ToView): void;
   visible(session: RepoSession): boolean;
+  /** A view shows this repository's commit list (not just its branches): the uncommitted-files row is on screen. */
+  showsLog(session: RepoSession): boolean;
   /** A repository's branch, ahead/behind or conflict state changed. */
   summaryChanged(): void;
   /** git can't be run for this repository any more (or at all). */
@@ -120,10 +139,11 @@ export class RepoSession implements vscode.Disposable {
   private async watch(root: string): Promise<void> {
     const git = this.git;
     const common = path.resolve(root, (await git.run(['rev-parse', '--git-common-dir'])).trim());
-    const gitDir = path.resolve(root, (await git.run(['rev-parse', '--git-dir'])).trim());
+    const gitDir = await git.gitDir(); // cached: the operation banner reads from it too
     const patterns = [
-      new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,index,MERGE_HEAD,REBASE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge/**,rebase-apply/**}'),
-      new vscode.RelativePattern(vscode.Uri.file(common), '{packed-refs,FETCH_HEAD,refs/**,worktrees/*}'),
+      new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,index,config.worktree,MERGE_HEAD,REBASE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge/**,rebase-apply/**}'),
+      // config: a branch's upstream (where Push goes) can change with no ref moving.
+      new vscode.RelativePattern(vscode.Uri.file(common), '{packed-refs,FETCH_HEAD,config,refs/**,worktrees/*}'),
     ];
     for (const p of patterns) {
       const w = vscode.workspace.createFileSystemWatcher(p);
@@ -143,30 +163,51 @@ export class RepoSession implements vscode.Disposable {
   private logKey = '';
 
   private localTimer?: NodeJS.Timeout;
+  /** Status runs started. Only the latest run's counts are kept: an older one finishing later can't overwrite them. */
+  private statusRuns = 0;
+  /** The conflicts as of the last status run, to notice ones VS Code's Git sees before GitMetro's watchers do. */
+  private conflictsKey = '[]';
+  private conflictCount = 0;
 
   /**
-   * VS Code's Git saw files change (an edit, a save): only the uncommitted-files counts can have
-   * moved, so recount those, not the whole state. Nothing for a repository no view shows: its
-   * counts are taken again when a view shows it.
+   * VS Code's Git saw the repository change (an edit, a save). Usually only the uncommitted-file
+   * counts moved: recount those with one git status, not the whole state. A full refresh already
+   * due does it instead; changed conflicts call for one. `conflicts`: how many VS Code's Git sees,
+   * which is all a repository whose log nobody looks at needs checking (for the repository list).
    */
-  scheduleLocalRefresh(delay: number): void {
+  scheduleLocalRefresh(delay: number, conflicts: number): void {
+    if (this.refreshTimer) return;
     if (this.localTimer) clearTimeout(this.localTimer);
     this.localTimer = setTimeout(() => {
-      if (!this.anyVisible()) return;
+      this.localTimer = undefined;
+      if (!this.host.showsLog(this)) {
+        if (conflicts !== this.conflictCount) this.scheduleRefresh(0);
+        return;
+      }
       this.refreshLocal().catch((e) => this.log.warn(`${this.name}: ${e instanceof Error ? e.message : e}`));
     }, delay);
   }
 
   private async refreshLocal(): Promise<void> {
-    const { staged, unstaged } = await this.git.status(true);
-    if (staged === this.local.staged && unstaged === this.local.unstaged) return;
-    this.local = { staged, unstaged };
+    const run = ++this.statusRuns;
+    const status = await this.git.status(true);
+    if (run !== this.statusRuns) return;
+    if (JSON.stringify(status.conflicts) !== this.conflictsKey) {
+      this.scheduleRefresh(0);
+      return;
+    }
+    if (status.staged === this.local.staged && status.unstaged === this.local.unstaged) return;
+    this.local = { staged: status.staged, unstaged: status.unstaged };
     this.post({ type: 'local', local: this.local });
   }
 
   scheduleRefresh(delay: number): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    // The full refresh recounts the uncommitted files too.
+    if (this.localTimer) clearTimeout(this.localTimer);
+    this.localTimer = undefined;
     this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = undefined;
       // Nobody is looking at this repo's log: keep its summary (branch, ahead/behind) current only.
       if (!this.anyVisible()) {
         this.loadState().catch((e) => this.log.warn(`${this.name}: ${e instanceof Error ? e.message : e}`));
@@ -192,11 +233,16 @@ export class RepoSession implements vscode.Disposable {
   async loadState(): Promise<void> {
     const git = this.git;
     // One status run for the conflicts and the uncommitted-files row. Listing every untracked file
-    // only while someone looks at the log; a failing status must not hide the rest.
-    const visible = this.anyVisible();
-    const [head, refs, me, worktrees, status] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees(), git.status(visible).catch(() => undefined)]);
-    if (status && visible) this.local = { staged: status.staged, unstaged: status.unstaged };
-    const local = this.local;
+    // only while the row is on screen; a failing status must not hide the rest.
+    const showsLog = this.host.showsLog(this);
+    const run = ++this.statusRuns;
+    const [head, refs, me, worktrees, status] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees(), git.status(showsLog).catch(() => undefined)]);
+    if (status) {
+      this.conflictsKey = JSON.stringify(status.conflicts);
+      this.conflictCount = status.conflicts.length;
+      // Counts from a status run that a later one overtook are dropped: the later one has them.
+      if (showsLog && run === this.statusRuns) this.local = { staged: status.staged, unstaged: status.unstaged };
+    }
     const operation = await git.operation(head.branch, status?.conflicts);
     // Conflicts from our own per-file cherry-pick: name the commit, not a stash.
     if (operation?.kind === 'conflicts' && this.applying) operation.theirs = `the change from ${this.applying}`;
@@ -213,7 +259,7 @@ export class RepoSession implements vscode.Disposable {
     this.lastHeadKey = head.hash + head.branch + refs.map((r) => r.full + r.hash).join() + worktrees.map((w) => w.path + w.branch + w.head).join();
     this.worktreeList = worktrees;
     this.headHash = head.hash;
-    const state: RepoState = { root: git.root, head: head.hash, branch: head.branch, refs, favorites: this.favorites(), me, operation, worktrees, local };
+    const state: RepoState = { root: git.root, head: head.hash, branch: head.branch, refs, favorites: this.favorites(), me, operation, worktrees, local: this.local };
     this.post({ type: 'state', state });
     const cur = refs.find((r) => r.current);
     const summary: RepoSummary = {
@@ -607,8 +653,8 @@ export class RepoSession implements vscode.Disposable {
         return;
       }
       case 'interactiveRebase': {
-        const d = await git.details(h);
-        if (!/^[0-9a-f]{40}$/.test(d.hash)) return;
+        const d = await git.commit(h);
+        if (!d || !/^[0-9a-f]{40}$/.test(d.hash)) return;
         // ~1 rather than ^: ^ is an escape in cmd.exe and a glob in zsh.
         const gitPath = this.config().gitPath;
         if (/["`$]/.test(gitPath)) return;
@@ -626,7 +672,8 @@ export class RepoSession implements vscode.Disposable {
       case 'newWorktree':
         return this.newWorktree(h, short, false);
       case 'createPatch': {
-        const parts = await Promise.all([...hashes].reverse().map((x) => git.run(['format-patch', '--stdout', '-1', x])));
+        // Oldest first, a few git runs at a time: Ctrl+A can select thousands of commits.
+        const parts = await mapLimit([...hashes].reverse(), GIT_PARALLEL, (x) => git.run(['format-patch', '--stdout', '-1', '--end-of-options', assertRev(x)]));
         const out = parts.join('');
         const doc = await vscode.workspace.openTextDocument({ content: out, language: 'diff' });
         await vscode.window.showTextDocument(doc, { viewColumn });
@@ -642,9 +689,10 @@ export class RepoSession implements vscode.Disposable {
   }
 
   /** Merges can only be cherry-picked or reverted relative to a parent: use the first (the branch merged into). */
+  /** `-m 1` when any of the commits is a merge: cherry-pick and revert need a mainline then. One git run for them all. */
   private async mainline(hashes: string[]): Promise<string[]> {
-    const parents = await Promise.all(hashes.map((h) => this.git.run(['show', '-s', '--format=%P', h])));
-    return parents.some((p) => p.trim().split(' ').length > 1) ? ['-m', '1'] : [];
+    const listed = await this.git.run(['rev-list', '--no-walk=unsorted', '--parents', '--stdin'], { input: hashes.map(assertRev).join('\n') + '\n' });
+    return listed.split('\n').some((l) => l.trim().split(' ').length > 2) ? ['-m', '1'] : [];
   }
 
   private async remoteCommitUrl(hash: string): Promise<string | undefined> {

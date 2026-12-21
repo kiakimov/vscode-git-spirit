@@ -217,7 +217,8 @@ test('file history command sets a path filter', async () => {
   const panel = globalThis.__panel;
   assert.ok(panel, 'log tab opened');
   await provider.onMessage({ type: 'ready' }, panel.webview);
-  assert.deepEqual(panel.webview.sent.find((m) => m.type === 'setFilter')?.filter.paths, [path.relative(repo, file)]);
+  assert.deepEqual(panel.webview.sent.find((m) => m.type === 'filterSync')?.filter.paths, [path.relative(repo, file)]);
+  assert.deepEqual(last('filterSync')?.filter.paths, [path.relative(repo, file)], 'the side views of the repository show it too');
   await provider.onMessage({ type: 'setFilter', filter: {} }, panel.webview);
   panel.dispose();
 });
@@ -307,7 +308,7 @@ test('the log also opens as an editor tab; views of the same repository share it
   const panel = globalThis.__panel;
   assert.match(panel.webview.html, /Content-Security-Policy/);
   await provider.onMessage({ type: 'ready' }, panel.webview);
-  assert.deepEqual(panel.webview.sent.find((m) => m.type === 'setFilter')?.filter, { authors: ['Nobody Atall'] }, 'a view that opens later joins the current filter');
+  assert.deepEqual(panel.webview.sent.find((m) => m.type === 'filterSync')?.filter, { authors: ['Nobody Atall'] }, 'a view that opens later joins the current filter, without sending it back');
   assert.ok(panel.webview.sent.some((m) => m.type === 'log'), 'editor tab receives the log');
   msgs = [];
   await provider.onMessage({ type: 'setFilter', filter: {} }, panel.webview);
@@ -324,10 +325,11 @@ test('several repositories: one session each, a log tab per repository', async (
   const saved = vscode.workspace.workspaceFolders;
   vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
   await send({ type: 'ready' });
-  const list = last('repos');
-  assert.deepEqual(list.repos.map((r) => r.root).sort(), [repo, second].sort(), 'both repositories listed');
-  const entry = list.repos.find((r) => r.root === second);
-  eq([entry.name, entry.branch], ['second', 'main']);
+  assert.deepEqual(last('repos').repos.map((r) => r.root).sort(), [repo, second].sort(), 'both repositories listed');
+  // A repository not on screen starts in the background; its branch follows in a later list.
+  let entry;
+  for (let i = 0; i < 100 && !(entry = last('repos').repos.find((r) => r.root === second && r.branch)); i++) await new Promise((r) => setTimeout(r, 20));
+  eq([entry?.name, entry?.branch], ['second', 'main']);
   // Each repository's log tab shows only its own commits.
   await globalThis.__commands['gitmetro.openEditor'](second);
   const tab2 = globalThis.__panel;
@@ -436,6 +438,25 @@ test('the review tab loads many file versions a few at a time', async () => {
   ok(peak > 0 && peak <= 6, `at most 6 loads at once, saw ${peak} git processes`);
 });
 
+test('file versions VS Code no longer wants are not loaded', async () => {
+  const head = g('rev-parse', 'HEAD');
+  const files = g('ls-tree', '-r', '--name-only', head).split('\n').slice(0, 20);
+  const cp = require('child_process');
+  const spawn = cp.spawn;
+  let runs = 0;
+  cp.spawn = (...a) => (runs++, spawn(...a));
+  const cancelled = { isCancellationRequested: true };
+  try {
+    // The first six take the free slots before anything is cancelled; the rest wait, and are.
+    const asked = files.map((f, i) => content.provideTextDocumentContent(vscode.Uri.from({ scheme: 'gitmetro', path: '/' + f, query: JSON.stringify({ root: repo, ref: head }) }), i < 6 ? undefined : cancelled));
+    const texts = await Promise.all(asked);
+    eq(texts.slice(6).every((t) => t === ''), true);
+  } finally {
+    cp.spawn = spawn;
+  }
+  ok(runs <= 12, `the 14 cancelled ones ran no git (saw ${runs} runs for 6 files)`);
+});
+
 test('files are collapsed only in the review tab just opened, never in another tab of that title', async () => {
   const groups = vscode.window.tabGroups;
   // An older "Uncommitted changes" tab (another repository's) the user switches to while git runs.
@@ -508,18 +529,46 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
 test('an edit seen by VS Code Git recounts the uncommitted files only, and says so only when they moved', async () => {
   await send({ type: 'refresh' });
   const session = provider.sessions.get(repo);
-  const settle = () => new Promise((r) => setTimeout(r, 120));
   try {
     msgs = [];
-    session.scheduleLocalRefresh(0);
-    await settle();
+    await session.refreshLocal();
     eq(msgs.filter((m) => m.type === 'local' || m.type === 'state').length, 0, 'nothing changed: nothing sent');
     appendFileSync(path.join(repo, 'README.md'), 'edited\n');
-    session.scheduleLocalRefresh(0);
-    await settle();
+    await session.refreshLocal();
     eq(msgs.map((m) => m.type).filter((t) => t === 'local' || t === 'state' || t === 'log'), ['local'], 'the counts only, not the whole state');
     eq(last('local').local.unstaged, 1);
   } finally {
+    g('checkout', '--', 'README.md');
+    await send({ type: 'refresh' });
+  }
+});
+
+test('an older status run finishing last does not bring back old counts', async () => {
+  await send({ type: 'refresh' });
+  const session = provider.sessions.get(repo);
+  const status = session.git.status;
+  let firstRead;
+  const read = new Promise((r) => (firstRead = r));
+  let calls = 0;
+  // The full refresh's status reads the clean tree, then is slow to come back.
+  session.git.status = async function (untracked) {
+    const result = await status.call(this, untracked);
+    if (++calls === 1) {
+      firstRead();
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return result;
+  };
+  try {
+    const full = session.loadState();
+    await read;
+    appendFileSync(path.join(repo, 'README.md'), 'edited\n');
+    await session.refreshLocal();
+    await full;
+    eq(last('state').state.local.unstaged, 1, 'the state carries the newer counts');
+    eq(session.local.unstaged, 1);
+  } finally {
+    session.git.status = status;
     g('checkout', '--', 'README.md');
     await send({ type: 'refresh' });
   }
@@ -735,6 +784,35 @@ test('restore replaces the working copy only; what is staged stays', async () =>
   eq(readFileSync(path.join(repo, file), 'utf8'), g('show', `${old}:${file}`) + '\n');
   eq(g('show', `:${file}`), staged, 'the index keeps the staged version');
   g('reset', '-q', '--hard');
+});
+
+test('actions on many commits: patches oldest first, a few git runs at a time; a merge gets -m 1', async () => {
+  const hs = g('rev-list', '--first-parent', '-n12', 'HEAD').split('\n');
+  const cp = require('child_process');
+  const spawn = cp.spawn;
+  let running = 0;
+  let peak = 0;
+  cp.spawn = (...a) => {
+    const p = spawn(...a);
+    peak = Math.max(peak, ++running);
+    p.on('close', () => running--);
+    return p;
+  };
+  try {
+    vlog.length = 0;
+    await send({ type: 'commitAction', action: 'createPatch', hashes: hs });
+  } finally {
+    cp.spawn = spawn;
+  }
+  const patch = vlog.find((l) => l[0] === 'openTextDocument')[1].content;
+  eq([...patch.matchAll(/^From ([0-9a-f]{40}) /gm)].map((m) => m[1]), [...hs].reverse());
+  ok(peak <= 6, `at most 6 git runs at once, saw ${peak}`);
+  // A merge among the commits: revert needs a mainline.
+  const merge = g('rev-list', '--merges', '-n1', 'HEAD');
+  const before = g('rev-parse', 'HEAD');
+  await send({ type: 'commitAction', action: 'revert', hashes: [merge] });
+  ok(g('log', '-1', '--format=%s').startsWith('Revert'), 'the merge was reverted against its first parent');
+  g('reset', '-q', '--hard', before);
 });
 
 test('cherry-pick with -x notes the source', async () => {

@@ -8,24 +8,30 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html
   return e;
 }
 
-const MONTH = (d: Date, year: boolean) => d.toLocaleDateString(undefined, year ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' });
+// Made once: the rows format two dates each, on every frame of a scroll.
+const TIME = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const MONTH_DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const MONTH_DAY_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Compact date with the time: 16:13 today, Yesterday 16:13, Mon 16:13, Oct 9 16:13, Oct 9, 2024 16:13. */
 export function formatDate(sec: number): string {
   const d = new Date(sec * 1000);
   const now = new Date();
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const time = TIME.format(d);
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const t = d.getTime();
-  if (t > now.getTime()) return `${MONTH(d, d.getFullYear() !== now.getFullYear())} ${time}`;
+  const date = () => (d.getFullYear() !== now.getFullYear() ? MONTH_DAY_YEAR : MONTH_DAY).format(d);
+  if (t > now.getTime()) return `${date()} ${time}`;
   if (t >= startOfDay) return time;
   if (t >= startOfDay - 86400000) return `Yesterday ${time}`;
-  if (t >= startOfDay - 6 * 86400000) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
-  return `${MONTH(d, d.getFullYear() !== now.getFullYear())} ${time}`;
+  if (t >= startOfDay - 6 * 86400000) return `${WEEKDAY.format(d)} ${time}`;
+  return `${date()} ${time}`;
 }
 
 export function fullDate(sec: number): string {
-  return new Date(sec * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return FULL.format(new Date(sec * 1000));
 }
 
 // ------------------------------------------------------------------ menus
@@ -33,16 +39,10 @@ export function fullDate(sec: number): string {
 export type MenuItem = { label: string; run: () => void; disabled?: boolean; key?: string } | 'sep';
 
 let openPopup: HTMLElement | null = null;
-let onClosePopup: (() => void) | null = null;
 
 export function closePopup(): void {
-  if (openPopup) {
-    openPopup.remove();
-    openPopup = null;
-    const cb = onClosePopup;
-    onClosePopup = null;
-    cb?.();
-  }
+  openPopup?.remove();
+  openPopup = null;
 }
 
 function place(node: HTMLElement, x: number, y: number): void {
@@ -215,16 +215,14 @@ window.addEventListener('blur', hideTip);
 
 // --------------------------------------------------------------- splitters
 
-export function splitter(node: HTMLElement, axis: 'x' | 'y', get: () => number, set: (v: number) => void, invert = false): void {
+/** A vertical splitter: dragging it right by d pixels makes the width `get()` was d larger. */
+export function splitter(node: HTMLElement, get: () => number, set: (v: number) => void): void {
   node.addEventListener('mousedown', (e) => {
     e.preventDefault();
-    const start = axis === 'x' ? e.clientX : e.clientY;
+    const start = e.clientX;
     const initial = get();
     node.classList.add('drag');
-    const move = (ev: MouseEvent) => {
-      const d = (axis === 'x' ? ev.clientX : ev.clientY) - start;
-      set(initial + (invert ? -d : d));
-    };
+    const move = (ev: MouseEvent) => set(initial + ev.clientX - start);
     const up = () => {
       node.classList.remove('drag');
       document.removeEventListener('mousemove', move);

@@ -317,8 +317,7 @@
           "fontCharacter": "\\E000"
         }
       }
-    },
-    "viewsWelcome": []
+    }
   },
   "scripts": {
     "build": "node scripts/build.mjs",
