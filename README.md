@@ -10,8 +10,8 @@ Commit graph, branches, merge diffs and conflict resolution in one Git panel for
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=heyliam.gitmetro">VS Code Marketplace</a> ·
   <a href="https://open-vsx.org/extension/heyliam/gitmetro">Open VSX</a> ·
-  <a href="https://github.com/heyliamme/gitmetro/blob/main/CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/heyliamme/gitmetro/blob/main/CONTRIBUTING.md">Contributing</a>
+  <a href="https://github.com/kiakimov/vscode-gitmetro/blob/main/CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/kiakimov/vscode-gitmetro/blob/main/CONTRIBUTING.md">Contributing</a>
 </p>
 
 ![GitMetro in VS Code: branches in the side bar, the commit graph as a tab, a merge commit compared with its second parent, and the diff beside it](images/vscode.png)

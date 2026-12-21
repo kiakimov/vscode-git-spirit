@@ -6,7 +6,7 @@ links run unintended git commands are taken seriously.
 ## Reporting
 
 Please report vulnerabilities privately through
-[GitHub security advisories](https://github.com/heyliamme/gitmetro/security/advisories/new),
+[GitHub security advisories](https://github.com/kiakimov/vscode-gitmetro/security/advisories/new),
 not public issues. Include steps to reproduce. You should hear back within a week.
 
 ## Scope

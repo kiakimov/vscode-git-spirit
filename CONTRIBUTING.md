@@ -13,8 +13,8 @@ expected and what happened. A screenshot helps. If the graph looks wrong, the ou
 Node 22 or newer and git 2.24 or newer.
 
 ```bash
-git clone https://github.com/heyliamme/gitmetro
-cd gitmetro
+git clone https://github.com/kiakimov/vscode-gitmetro
+cd vscode-gitmetro
 npm install
 npm run watch        # rebuilds dist/ on change
 ```
@@ -110,7 +110,5 @@ npm run preview -- /tmp/demo           # builds, then serves the UI
 - For UI changes, include before and after screenshots in light and dark themes.
 - Any new git call that takes a revision from the UI goes through `assertRev` and
   `--end-of-options`.
-
-Maintainers: see [RELEASING.md](RELEASING.md) for how releases are published.
 
 By contributing you agree that your contribution is licensed under the MIT license.
