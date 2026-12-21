@@ -90,8 +90,9 @@ test('reviewing a merge shows its changes against the first parent', async () =>
   const [name, left, right] = resources.find(([, l, r]) => l && r);
   eq([query(left).ref, query(right).ref], [p1, merge]);
   eq(query(right).change.base, p1, 'the right side knows its change, for a per-file cherry-pick');
-  eq(name.path, path.join(repo, right.path.slice(1)), 'each file is named by its working-copy path');
-  assert.equal(await content.provideTextDocumentContent(left), g('show', `${p1}:${left.path.slice(1)}`) + '\n');
+  eq(name.path, path.join(repo, query(right).file), 'each file is named by its working-copy path');
+  eq([left.path, right.path], [path.join(repo, query(left).file), name.path], 'versions carry the working-copy path: one file, not a rename');
+  assert.equal(await content.provideTextDocumentContent(left), g('show', `${p1}:${query(left).file}`) + '\n');
 });
 
 test('several selected commits are reviewed as one range', async () => {
@@ -203,7 +204,7 @@ test('compare branch with current shows its changes and filters the log', async 
   await send({ type: 'refAction', action: 'compare', ref: 'refs/heads/e2e/compare' });
   const { title, resources } = reviewed();
   ok(title.includes('e2e/compare'), 'titled with the branch');
-  eq(resources.map(([, , r]) => r.path), ['/compare.txt']);
+  eq(resources.map(([, , r]) => query(r).file), ['compare.txt']);
   assert.deepEqual(last('setFilter').filter.branches, ['HEAD..refs/heads/e2e/compare']);
   g('branch', '-q', '-D', 'e2e/compare');
 });
@@ -511,12 +512,13 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
     eq(title, 'Uncommitted changes');
     const staged = resources.filter(([, , r]) => r?.scheme === 'gitmetro');
     const unstaged = resources.filter(([, , r]) => r?.scheme === 'file');
-    eq(staged.map(([, , r]) => r.path.slice(1)).sort(), [a, c].sort(), 'the staged block: HEAD to the index');
+    eq(staged.map(([, , r]) => query(r).file).sort(), [a, c].sort(), 'the staged block: HEAD to the index');
+    ok(unstaged.every(([, l, r]) => !l || l.path === r.path), 'the index and the working copy have the same path: no rename');
     ok(staged.every(([, l, r]) => query(l).ref === g('rev-parse', 'HEAD') && query(r).ref === ':index' && !query(r).change), 'no cherry-pick from the index');
     eq(unstaged.map(([, , r]) => path.relative(repo, r.path)).sort(), [b, c, 'brand-new.txt'].sort(), 'the unstaged block: the index to the working copy');
     ok(!unstaged.find(([, , r]) => r.path.endsWith('brand-new.txt'))[1], 'an untracked file shows as added');
     eq(new Set(resources.map(([n]) => n.toString())).size, resources.length, 'a file in both blocks stays two files');
-    const index = staged.find(([, , r]) => r.path.slice(1) === c)[2];
+    const index = staged.find(([, , r]) => query(r).file === c)[2];
     eq(await content.provideTextDocumentContent(index), g('show', `:${c}`) + '\n', 'the staged version is served');
   } finally {
     g('reset', '-q', '--hard');
@@ -540,6 +542,74 @@ test('an edit seen by VS Code Git recounts the uncommitted files only, and says 
   } finally {
     g('checkout', '--', 'README.md');
     await send({ type: 'refresh' });
+  }
+});
+
+test('a repository with uncommitted files gets a dot in the list and on its log tab', async () => {
+  await globalThis.__commands['gitmetro.openEditor'](repo);
+  const panel = globalThis.__panel;
+  await provider.onMessage({ type: 'ready' }, panel.webview);
+  const listed = () => last('repos').repos.find((r) => r.root === repo);
+  const settle = async (dirty) => {
+    for (let i = 0; i < 50 && listed()?.dirty !== dirty; i++) await new Promise((r) => setTimeout(r, 20));
+  };
+  try {
+    appendFileSync(path.join(repo, 'README.md'), 'edited\n');
+    await provider.sessions.get(repo).refreshLocal();
+    await settle(true);
+    eq(listed().dirty, true);
+    ok(String(panel.iconPath).endsWith('icon-dirty.svg'), 'the tab icon has the dot');
+    g('checkout', '--', 'README.md');
+    await provider.sessions.get(repo).refreshLocal();
+    await settle(false);
+    eq(listed().dirty, false);
+    ok(String(panel.iconPath).endsWith('icon.png'), 'and loses it');
+  } finally {
+    g('checkout', '--', 'README.md');
+    panel.dispose();
+  }
+});
+
+test('the dot of a repository no log shows: VS Code Git seeing nothing is checked with git; a tab switching repository takes the icon of the new one', async () => {
+  const other = path.join(tmp, 'dot-other');
+  execFileSync('git', ['init', '-q', '-b', 'main', other]);
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'first'], { cwd: other });
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(other) }];
+  await send({ type: 'ready' });
+  const entry = () => last('repos').repos.find((r) => r.root === other);
+  const until = async (cond) => {
+    for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 20));
+  };
+  await until(() => entry()?.branch);
+  const session = provider.sessions.get(other);
+  try {
+    // Only an untracked file: VS Code Git (untracked files hidden) reports no change.
+    writeFileSync(path.join(other, 'new.txt'), 'x\n');
+    await session.loadState();
+    await until(() => entry()?.dirty);
+    eq(entry().dirty, true);
+    session.scheduleLocalRefresh(0, () => ({ conflicts: 0, changed: false }));
+    await new Promise((r) => setTimeout(r, 300));
+    eq(entry().dirty, true, 'still marked: git sees the untracked file');
+    rmSync(path.join(other, 'new.txt'));
+    session.scheduleLocalRefresh(0, () => ({ conflicts: 0, changed: false }));
+    await until(() => entry()?.dirty === false);
+    eq(entry().dirty, false, 'cleared once git confirms');
+    // A log tab of a dirty repository switching to the clean one, which has no tab yet.
+    appendFileSync(path.join(repo, 'README.md'), 'edited\n');
+    await globalThis.__commands['gitmetro.openEditor'](repo);
+    const panel = globalThis.__panel;
+    await provider.onMessage({ type: 'ready' }, panel.webview);
+    await provider.sessions.get(repo).refreshLocal();
+    await until(() => String(panel.iconPath).endsWith('icon-dirty.svg'));
+    await provider.onMessage({ type: 'setRepo', root: other }, panel.webview);
+    ok(String(panel.iconPath).endsWith('icon.png'), 'the tab now shows the clean repository: no dot');
+    panel.dispose();
+  } finally {
+    g('checkout', '--', 'README.md');
+    vscode.workspace.workspaceFolders = saved;
+    await provider.reload();
   }
 });
 
@@ -567,6 +637,7 @@ test('an older status run finishing last does not bring back old counts', async 
     await full;
     eq(last('state').state.local.unstaged, 1, 'the state carries the newer counts');
     eq(session.local.unstaged, 1);
+    eq(session.summary.dirty, true, 'and the dot stays');
   } finally {
     session.git.status = status;
     g('checkout', '--', 'README.md');

@@ -9,6 +9,7 @@ class Uri {
   static from(o) { return new Uri(o); }
   static parse(s) { return new Uri({ scheme: 'https', path: s }); }
   static joinPath(u, ...ps) { return new Uri({ ...u, path: path.join(u.path, ...ps) }); }
+  with(o) { return new Uri({ ...this, ...o }); }
   toString() { return `${this.scheme}:${this.path}${this.query ? '?' + this.query : ''}`; }
 }
 const ev = () => () => ({ dispose() {} });

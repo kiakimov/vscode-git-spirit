@@ -19,6 +19,16 @@ function norm(p: string): string {
 
 type Mode = 'full' | 'sidebar' | 'log';
 
+/**
+ * What VS Code's Git sees: its conflicts, and whether anything changed. Read only when needed: each
+ * of these getters builds a new array. No change seen proves nothing about untracked files (VS Code
+ * may not list them), so only a change seen is taken as is.
+ */
+function builtinView(s: BuiltinRepoState): { conflicts: number; changed: boolean } {
+  const conflicts = s.mergeChanges?.length ?? 0;
+  return { conflicts, changed: conflicts > 0 || !!s.indexChanges?.length || !!s.workingTreeChanges?.length || !!s.untrackedChanges?.length };
+}
+
 /** Restore and cherry-pick act on a file version from a commit, not on the working copy or what is staged. */
 function notACommitVersion(action: 'restore' | 'cherry-pick'): void {
   vscode.window.showInformationMessage(`GitMetro can only ${action} a file version from a commit: this side is the working copy or what is staged.`);
@@ -52,10 +62,20 @@ interface View {
  * a log tab stays on the repository it was opened for, so several repositories can be open
  * side by side.
  */
+/** A repository's state as VS Code's Git sees it: what changed, and when that does. */
+interface BuiltinRepoState {
+  readonly onDidChange: vscode.Event<void>;
+  readonly mergeChanges?: readonly unknown[];
+  readonly indexChanges?: readonly unknown[];
+  readonly workingTreeChanges?: readonly unknown[];
+  /** Only when git.untrackedChanges is 'separate'; otherwise among the working-tree changes. */
+  readonly untrackedChanges?: readonly unknown[];
+}
+
 /** The part of VS Code's Git extension API GitMetro uses. */
 interface BuiltinGit {
   readonly state: 'uninitialized' | 'initialized';
-  readonly repositories: readonly { readonly rootUri: vscode.Uri; readonly state: { readonly onDidChange: vscode.Event<void>; readonly mergeChanges?: readonly unknown[] } }[];
+  readonly repositories: readonly { readonly rootUri: vscode.Uri; readonly state: BuiltinRepoState }[];
   readonly onDidOpenRepository: vscode.Event<unknown>;
   readonly onDidCloseRepository: vscode.Event<unknown>;
   readonly onDidChangeState: vscode.Event<unknown>;
@@ -190,12 +210,22 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.summaryTimer = setTimeout(() => {
       this.summaryTimer = undefined;
       for (const v of this.views.values()) this.postRepos(v);
+      for (const [root, panel] of this.editors) {
+        const icon = this.tabIcon(root);
+        if (String(panel.iconPath) !== String(icon)) panel.iconPath = icon;
+      }
     }, 150);
+  }
+
+  /** A log tab's icon: GitMetro's, with a blue dot while the repository has files not committed yet. */
+  private tabIcon(root: string): vscode.Uri {
+    const dirty = this.sessions.get(root)?.summary?.dirty;
+    return vscode.Uri.joinPath(this.ctx.extensionUri, 'media', dirty ? 'icon-dirty.svg' : 'icon.png');
   }
 
   private summaries(): RepoSummary[] {
     return this.repos.map(
-      (root) => this.sessions.get(root)?.summary ?? { root, name: path.basename(root), branch: '', head: '', ahead: 0, behind: 0, conflicts: 0 },
+      (root) => this.sessions.get(root)?.summary ?? { root, name: path.basename(root), branch: '', head: '', ahead: 0, behind: 0, conflicts: 0, dirty: false },
     );
   }
 
@@ -266,7 +296,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       builtinRoots.add(root);
       // VS Code's Git watches the working tree: its status changes tell GitMetro that files
       // were edited, so the uncommitted-changes row stays current.
-      if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleLocalRefresh(300, r.state.mergeChanges?.length ?? 0)));
+      if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleLocalRefresh(300, () => builtinView(r.state))));
     }
     for (const [root, listener] of this.followed) {
       if (builtinRoots.has(root)) continue;
@@ -413,7 +443,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       retainContextWhenHidden: true,
       localResourceRoots: [dist],
     });
-    panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icon.png');
+    panel.iconPath = this.tabIcon(target);
     this.editors.set(target, panel);
     panel.onDidDispose(() => this.forgetEditor(panel));
     this.followWhenActive(panel);
@@ -547,6 +577,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
             this.editors.set(root, panel);
             v.fixedRoot = root;
             panel.title = this.tabTitle(root);
+            panel.iconPath = this.tabIcon(root);
           } else if (panel) {
             this.editors.get(root)!.reveal();
             await this.follow(root);
@@ -628,7 +659,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
    */
   private revisionOf(uri: vscode.Uri | undefined): { root: string; ref: string; file: string; change?: Change } | undefined {
     if (uri?.scheme !== SCHEME) return undefined;
-    let q: { root?: unknown; ref?: unknown; change?: { base?: unknown; renamedFrom?: unknown } };
+    let q: { root?: unknown; ref?: unknown; file?: unknown; change?: { base?: unknown; renamedFrom?: unknown } };
     try {
       q = JSON.parse(uri.query) as typeof q;
     } catch {
@@ -637,7 +668,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     // A revision, or the index (the staged side of uncommitted changes).
     if (typeof q.root !== 'string' || typeof q.ref !== 'string' || (q.ref !== INDEX && !isSafeRev(q.ref))) return undefined;
     const root = norm(q.root);
-    const file = uri.path.slice(1);
+    // From the query; a URI made before the file moved there has it as the path.
+    const file = typeof q.file === 'string' ? q.file : uri.path.slice(1);
     const safePath = (p: unknown): p is string => typeof p === 'string' && !!p && !p.split('/').includes('..') && !p.includes('\0') && !path.isAbsolute(p);
     if (!this.repos.includes(root) || !safePath(file)) return undefined;
     // The change only when every part of it is sound; the rest of the URI still works without it.
@@ -732,6 +764,9 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
     for (const v of this.views.values()) if (!v.session) await this.bind(v, v.fixedRoot ?? this.active);
     await Promise.all([...this.sessions.values()].filter((s) => this.visible(s)).map((s) => s.reload()));
+    // The repository list too (branch, ↑↓, the dot), a few at a time: without VS Code's Git, or
+    // with its auto refresh off, nothing else tells GitMetro about files edited there.
+    void mapLimit([...this.sessions.values()].filter((s) => !this.visible(s)), SESSION_STARTS, (s) => s.loadState().catch(() => undefined));
   }
 
   /** A log tab VS Code restored after a reload. */
@@ -742,7 +777,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       panel.dispose();
       return;
     }
-    panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icon.png');
+    panel.iconPath = this.tabIcon(target);
     panel.title = this.tabTitle(target);
     this.editors.set(target, panel);
     panel.onDidDispose(() => this.forgetEditor(panel));

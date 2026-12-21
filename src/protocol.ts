@@ -91,6 +91,8 @@ export interface RepoSummary {
   behind: number;
   operation?: OperationKind;
   conflicts: number;
+  /** It has files not committed yet (staged, unstaged or untracked). */
+  dirty: boolean;
 }
 
 export interface RepoState {

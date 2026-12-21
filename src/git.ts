@@ -276,11 +276,12 @@ export class Git {
 
   /**
    * One `git status`: the conflicted files, and how many files are staged (in the index) or not
-   * (in the working tree; untracked ones too when `untracked`). A conflicted file counts as not staged.
+   * (in the working tree). A conflicted file counts as not staged. `untracked`: each untracked file
+   * ('all'), each untracked folder as one ('normal', cheaper, enough to tell there are some), or none.
    */
-  async status(untracked: boolean): Promise<{ conflicts: Conflict[]; staged: number; unstaged: number }> {
+  async status(untracked: 'all' | 'normal' | 'no'): Promise<{ conflicts: Conflict[]; staged: number; unstaged: number }> {
     // No optional locks: a status run must not rewrite the index, which GitMetro and VS Code watch.
-    const out = await this.run(['--no-optional-locks', 'status', '--porcelain=v1', '-z', `--untracked-files=${untracked ? 'all' : 'no'}`]);
+    const out = await this.run(['--no-optional-locks', 'status', '--porcelain=v1', '-z', `--untracked-files=${untracked}`]);
     return parseStatus(out);
   }
 
@@ -318,7 +319,7 @@ export class Git {
   }
 
   async conflicts(): Promise<Conflict[]> {
-    return (await this.status(false).catch(() => ({ conflicts: [] }))).conflicts;
+    return (await this.status('no').catch(() => ({ conflicts: [] }))).conflicts;
   }
 
   /** The merge, rebase, cherry-pick or revert in progress, if any. */

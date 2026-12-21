@@ -10,6 +10,8 @@ export const WORKTREE = 'WORKTREE';
 interface Query {
   root: string;
   ref: string;
+  /** The file, from the repository root. */
+  file?: string;
   /** The right side of a review diff: what it is compared with, so its change can be cherry-picked. */
   change?: Change;
 }
@@ -22,9 +24,10 @@ export interface Change {
 
 export function revUri(root: string, ref: string, file: string, change?: Change): vscode.Uri {
   if (ref === WORKTREE) return vscode.Uri.file(path.join(root, file));
-  const q: Query = change ? { root, ref, change } : { root, ref };
-  // Keep the real file name in the path so the editor picks the right language.
-  return vscode.Uri.from({ scheme: SCHEME, path: '/' + file, query: JSON.stringify(q) });
+  const q: Query = change ? { root, ref, file, change } : { root, ref, file };
+  // The working copy's own path, as VS Code's Git does: the editor picks the language from it, and
+  // a diff against the working copy (or between two versions) shows one file, not a rename.
+  return vscode.Uri.file(path.join(root, file)).with({ scheme: SCHEME, query: JSON.stringify(q) });
 }
 
 function real(p: string): string {
@@ -71,7 +74,8 @@ export class RevisionContentProvider implements vscode.TextDocumentContentProvid
       return inside(root, folder) || inside(folder, root);
     });
     if (!inWorkspace) return '';
-    return limited(() => new Git(q.root, this.gitBin()).show(q.ref, uri.path.slice(1)), token);
+    const file = typeof q.file === 'string' ? q.file : uri.path.slice(1);
+    return limited(() => new Git(q.root, this.gitBin()).show(q.ref, file), token);
   }
 }
 

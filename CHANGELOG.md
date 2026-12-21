@@ -26,6 +26,12 @@
 - Restore This Version replaces the working copy only: what is staged stays.
 - The current branch and repository in the side bar line up with the rest: the current-branch
   card's padding and border no longer leak onto them.
+- File versions carry the working copy's path, so a diff against the working copy shows one
+  file, not a rename with the name struck through.
+- A blue dot marks a repository with files not committed yet: by its name in the repository
+  list and on its log tab's icon.
+- The current-branch card is a line shorter: the upstream ("tracks origin/…") sits in small
+  type on the branch's own line.
 - In a narrow list, the conflict buttons wrap under the file name instead of hiding it.
 - A log tab is titled with just the repository's folder name, without "GitMetro"; the tab
   icon still marks it.

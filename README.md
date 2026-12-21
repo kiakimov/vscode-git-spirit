@@ -87,7 +87,8 @@ lists every conflicted file:
 ### Several repositories at once
 
 In a multi-root workspace, the side bar lists every repository with its branch, ↑↓ and any
-conflicts, like the Source Control view. Each repository gets its own log tab, so you can keep
+conflicts, like the Source Control view. A blue dot marks a repository with files not committed
+yet, by its name and on its log tab's icon. Each repository gets its own log tab, so you can keep
 two open side by side, each with its own filters.
 
 ### Blame, file history and line history

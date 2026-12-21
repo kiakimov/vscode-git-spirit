@@ -3,6 +3,7 @@
 !dist/webview.js
 !dist/webview.css
 !media/icon.png
+!media/icon-dirty.svg
 !media/panel-icon.svg
 !media/gitmetro-icons.woff
 !package.json

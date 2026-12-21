@@ -168,34 +168,62 @@ export class RepoSession implements vscode.Disposable {
   /** The conflicts as of the last status run, to notice ones VS Code's Git sees before GitMetro's watchers do. */
   private conflictsKey = '[]';
   private conflictCount = 0;
+  /** It has files not committed yet: the dot by its name in the repository list. */
+  private dirty = false;
+
+  /**
+   * Changes the dot in the repository list. `run`: the status run it comes from (or the number
+   * taken for a change VS Code's Git saw); an older one than the latest is dropped.
+   */
+  private setDirty(dirty: boolean, run: number): void {
+    if (run !== this.statusRuns || dirty === this.dirty) return;
+    this.dirty = dirty;
+    if (!this.summary) return;
+    this.summary = { ...this.summary, dirty };
+    this.host.summaryChanged();
+  }
 
   /**
    * VS Code's Git saw the repository change (an edit, a save). Usually only the uncommitted-file
    * counts moved: recount those with one git status, not the whole state. A full refresh already
-   * due does it instead; changed conflicts call for one. `conflicts`: how many VS Code's Git sees,
-   * which is all a repository whose log nobody looks at needs checking (for the repository list).
+   * due does it instead; changed conflicts call for one. `seen`: what VS Code's Git sees (conflicts,
+   * any change), which is all a repository whose log nobody looks at needs checking, for its
+   * conflicts and its dot in the repository list.
    */
-  scheduleLocalRefresh(delay: number, conflicts: number): void {
+  scheduleLocalRefresh(delay: number, seen: () => { conflicts: number; changed: boolean }): void {
     if (this.refreshTimer) return;
     if (this.localTimer) clearTimeout(this.localTimer);
     this.localTimer = setTimeout(() => {
       this.localTimer = undefined;
       if (!this.host.showsLog(this)) {
+        const { conflicts, changed } = seen();
         if (conflicts !== this.conflictCount) this.scheduleRefresh(0);
+        // A change seen marks the repository; no change seen is checked with git, as VS Code's Git
+        // may not list untracked files (git.untrackedChanges, older VS Code).
+        else if (changed) this.setDirty(true, ++this.statusRuns);
+        else if (this.dirty) this.recheckDirty().catch((e) => this.log.warn(`${this.name}: ${e instanceof Error ? e.message : e}`));
         return;
       }
       this.refreshLocal().catch((e) => this.log.warn(`${this.name}: ${e instanceof Error ? e.message : e}`));
     }, delay);
   }
 
+  /** The repository looked clean to VS Code's Git: whether it is, untracked files included. */
+  private async recheckDirty(): Promise<void> {
+    const run = ++this.statusRuns;
+    const status = await this.git.status('normal');
+    this.setDirty(status.staged + status.unstaged > 0, run);
+  }
+
   private async refreshLocal(): Promise<void> {
     const run = ++this.statusRuns;
-    const status = await this.git.status(true);
+    const status = await this.git.status('all');
     if (run !== this.statusRuns) return;
     if (JSON.stringify(status.conflicts) !== this.conflictsKey) {
       this.scheduleRefresh(0);
       return;
     }
+    this.setDirty(status.staged + status.unstaged > 0, run);
     if (status.staged === this.local.staged && status.unstaged === this.local.unstaged) return;
     this.local = { staged: status.staged, unstaged: status.unstaged };
     this.post({ type: 'local', local: this.local });
@@ -236,12 +264,15 @@ export class RepoSession implements vscode.Disposable {
     // only while the row is on screen; a failing status must not hide the rest.
     const showsLog = this.host.showsLog(this);
     const run = ++this.statusRuns;
-    const [head, refs, me, worktrees, status] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees(), git.status(showsLog).catch(() => undefined)]);
+    const [head, refs, me, worktrees, status] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees(), git.status(showsLog ? 'all' : 'normal').catch(() => undefined)]);
     if (status) {
       this.conflictsKey = JSON.stringify(status.conflicts);
       this.conflictCount = status.conflicts.length;
-      // Counts from a status run that a later one overtook are dropped: the later one has them.
-      if (showsLog && run === this.statusRuns) this.local = { staged: status.staged, unstaged: status.unstaged };
+      // Counts and the dot from a status run that a later one overtook are dropped: the later one has them.
+      if (run === this.statusRuns) {
+        this.dirty = status.staged + status.unstaged > 0;
+        if (showsLog) this.local = { staged: status.staged, unstaged: status.unstaged };
+      }
     }
     const operation = await git.operation(head.branch, status?.conflicts);
     // Conflicts from our own per-file cherry-pick: name the commit, not a stash.
@@ -271,6 +302,7 @@ export class RepoSession implements vscode.Disposable {
       behind: cur?.behind ?? 0,
       operation: operation?.kind,
       conflicts: operation?.conflicts.length ?? 0,
+      dirty: this.dirty,
     };
     if (JSON.stringify(summary) !== JSON.stringify(this.summary)) {
       this.summary = summary;

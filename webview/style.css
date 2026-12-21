@@ -80,10 +80,14 @@ button { font: inherit; color: inherit; }
 /* ------------------------------------------------------------- sidebar */
 /* The current-branch card. Not .current: that also marks the current branch and repository in the tree. */
 #current { flex: none; margin: 8px 8px 2px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
-.cur-main { display: flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0; }
-.cur-name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-.cur-sub { color: var(--muted); font-size: 11.5px; margin: 3px 0 8px 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cur-sub b { font-weight: 500; color: var(--fg); }
+.cur-main { display: flex; align-items: baseline; gap: 8px; cursor: pointer; min-width: 0; margin-bottom: 8px; }
+/* The branch keeps its name readable; the upstream after it gives way first. */
+.cur-name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
+.cur-track { flex: 1 1 0; min-width: 0; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cur-track b { font-weight: 500; color: var(--fg); }
+.cur-main .badges { align-self: center; }
+/* Uncommitted changes in a repository: a dot before its name, as an active session is marked in the OpenCode chats. */
+.node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-blue, #75beff); }
 .cur-actions { display: flex; gap: 6px; }
 .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; border: 1px solid var(--border); border-radius: var(--radius); background: none; cursor: pointer; color: var(--fg); font-size: 12px; min-width: 0; }
 .btn .ic { width: 14px; }

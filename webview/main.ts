@@ -324,16 +324,15 @@ function renderCurrent(): void {
   }
   const cur = state.refs.find((r) => r.current);
   const name = state.branch || `detached at ${short(state.head)}`;
-  const c = colorOf(state.head) ?? 'var(--accent)';
   const repoName = repos.length > 1 ? repos.find((r) => r.root === currentRepo)?.name : undefined;
+  // The upstream sits on the branch's own line, in small type: the card stays a line shorter.
   el.innerHTML = `
     ${repoName ? `<div class="cur-repo">${icons.mark}<span class="ellip" title="${esc(repoName)}">${esc(repoName)}</span></div>` : ''}
-    <div class="cur-main" data-reveal="${esc(state.head)}" title="Show in log">
-      <span class="dot" style="--c:${c}"></span>
+    <div class="cur-main" data-reveal="${esc(state.head)}" data-tip="${esc(`${name}${cur?.upstream ? ` — tracks ${cur.upstream}` : ''}\nClick to show it in the log`)}">
       <span class="cur-name">${esc(name)}</span>
+      <span class="cur-track">${cur?.upstream ? `tracks <b>${esc(cur.upstream)}</b>` : state.branch ? 'no upstream' : ''}</span>
       ${cur ? trackBadges(cur) : ''}
     </div>
-    <div class="cur-sub">${cur?.upstream ? `tracks <b>${esc(cur.upstream)}</b>` : state.branch ? 'no upstream' : 'not on a branch'}</div>
     ${SIDEBAR ? `<button class="btn primary wide" data-act="openLog" title="Open the commit graph in an editor tab">${icons.mark}<span>Open Git Log</span></button>` : ''}
     <div class="cur-actions">
       <button class="btn" data-act="update" ${cur?.upstream ? '' : 'disabled'} title="Pull (Fast-Forward)" aria-label="Pull">${icons.pull}<span>Pull</span></button>
@@ -396,14 +395,17 @@ function renderSidebar(): void {
   walk(buildSidebar(), 0);
   if (!sideFlat.length) {
     refTree.innerHTML = `<div class="hint-empty">${!state ? '' : refSearch.value.trim() ? 'No matching branches or tags' : 'No branches yet: make the first commit.'}</div>`;
+    refTree.removeAttribute('aria-activedescendant');
     return;
   }
   refTree.innerHTML = sideFlat
-    .map(({ node: n, depth }) => {
+    .map(({ node: n, depth }, i) => {
       const open = searching || !collapsed.has(n.id);
       const sel = n.id === sideSel ? ' sel' : '';
+      // Every row is a tree item a screen reader can follow as the selection moves.
+      const item = `id="side-${i}" role="treeitem" aria-selected="${n.id === sideSel}"`;
       if (n.kind === 'section') {
-        return `<div class="section${sel}" role="treeitem" aria-expanded="${open}" data-id="${esc(n.id)}"><span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span><span>${esc(n.label)}</span><span class="count">${n.count}</span></div>`;
+        return `<div class="section${sel}" ${item} aria-expanded="${open}" data-id="${esc(n.id)}"><span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span><span>${esc(n.label)}</span><span class="count">${n.count}</span></div>`;
       }
       const pad = `padding-left:${depth * 14 + 6}px`;
       if (n.kind === 'repo') {
@@ -412,16 +414,16 @@ function renderSidebar(): void {
         const where = r.branch || (r.head ? `detached ${r.head.slice(0, 7)}` : 'no commits');
         const op = r.operation ? `<span class="badge warn" title="${esc(r.operation)} in progress${r.conflicts ? `, ${r.conflicts} conflict${r.conflicts === 1 ? '' : 's'}` : ''}">${r.conflicts ? `⚠${r.conflicts}` : r.operation}</span>` : '';
         const track = r.ahead || r.behind ? `${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}` : '';
-        return `<div class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw"></span><span class="muted-ic">${icons.mark}</span><span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}</span></div>`;
+        return `<div ${item} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw"></span><span class="muted-ic">${icons.mark}</span>${r.dirty ? '<span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span>' : ''}<span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}</span></div>`;
       }
       if (n.kind === 'worktree') {
         const w = n.worktree!;
         const where = w.branch || (w.head ? `detached ${w.head.slice(0, 7)}` : '');
         const marks = `${w.main ? '<span class="badge" title="The main worktree: the repository\'s own folder">primary</span>' : ''}${w.locked !== undefined ? `<span class="badge warn" title="Locked${w.locked ? ': ' + esc(w.locked) : ''}">locked</span>` : ''}${w.prunable ? '<span class="badge warn" title="Its folder is gone: prune it">missing</span>' : ''}`;
-        return `<div class="node repo${w.current ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(w.path)}${w.current ? ' (this window)' : ''}"><span class="tw"></span><span class="muted-ic">${icons.folder}</span><span class="name">${esc(n.label)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${marks}</span></div>`;
+        return `<div ${item} class="node repo${w.current ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(w.path)}${w.current ? ' (this window)' : ''}"><span class="tw"></span><span class="muted-ic">${icons.folder}</span><span class="name">${esc(n.label)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${marks}</span></div>`;
       }
       if (n.kind === 'folder') {
-        return `<div class="node${sel}" data-id="${esc(n.id)}" style="${pad}"><span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span><span class="muted-ic">${icons.folder}</span><span class="name">${esc(n.label)}</span></div>`;
+        return `<div ${item} aria-expanded="${open}" class="node${sel}" data-id="${esc(n.id)}" style="${pad}"><span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span><span class="muted-ic">${icons.folder}</span><span class="name">${esc(n.label)}</span></div>`;
       }
       const r = n.ref!;
       const c = colorOf(r.hash);
@@ -429,9 +431,12 @@ function renderSidebar(): void {
       const label = n.id.startsWith('p:') ? r.name : n.label;
       const elsewhere = r.kind === 'local' && !r.current ? state!.worktrees?.find((w) => w.branch === r.name && !w.current) : undefined;
       const wtBadge = elsewhere ? `<span class="badge wt" title="Checked out in ${esc(elsewhere.path)}">${esc(elsewhere.path.split(/[\\/]/).pop() || '')}</span>` : '';
-      return `<div role="treeitem" aria-selected="${n.id === sideSel}" class="node ref${r.current ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.name)}"><span class="tw"></span>${mark}<span class="name">${esc(label)}</span>${isPinned(r) && !n.id.startsWith('p:') ? `<span class="muted-ic small">${icons.pin}</span>` : ''}${wtBadge}${trackBadges(r)}</div>`;
+      return `<div ${item} class="node ref${r.current ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.name)}"><span class="tw"></span>${mark}<span class="name">${esc(label)}</span>${isPinned(r) && !n.id.startsWith('p:') ? `<span class="muted-ic small">${icons.pin}</span>` : ''}${wtBadge}${trackBadges(r)}</div>`;
     })
     .join('');
+  const active = sideFlat.findIndex((x) => x.node.id === sideSel);
+  if (active >= 0) refTree.setAttribute('aria-activedescendant', `side-${active}`);
+  else refTree.removeAttribute('aria-activedescendant');
 }
 
 function toggleNode(id: string, open?: boolean): void {
