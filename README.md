@@ -19,7 +19,7 @@ Commit graph, branches, every change of a commit in one review tab, and conflict
 
 ![GitMetro in VS Code: branches in the side bar, the commit graph as a tab, and a diff beside it](images/vscode.png)
 
-Every branch is a coloured line and every commit a station. Click any station to see
+Every branch is a coloured line and every commit a station. Double-click any station to see
 what changed. A branch keeps its colour everywhere: in the graph, in its label and in
 the sidebar, so you can follow one line through a busy history.
 
@@ -39,21 +39,31 @@ machine.
 - Under its subject, a commit shows its description and its author and time on small lines;
   the View menu in the toolbar hides either. A badge says how many files it changed.
 - Files not committed yet get a row of their own at the top: how many are staged and unstaged,
-  and on which branch. Select it to review them: what is staged, then what is not (untracked
-  files too); a file changed in both shows in both.
+  and on which branch. Double-click it (or select it and press `Enter`) to review them: what
+  is not staged (untracked files too) at the top, what is staged below it. A staged file shows
+  as `[staged] <name>`, in `<repository> (staged)`; a file changed in both shows in both.
+- Right-click that row and choose **Commit Staged (N)…** to write the commit message right there,
+  in a form under the row: a summary and a description. It isn't a dialog: go and copy something,
+  come back. Closed with `Escape`, the form keeps what you wrote; `Cmd+Enter` (`Ctrl+Enter`)
+  commits what is staged, and only that.
 - History loads in pages as you scroll. Tested on a repository with 26,000 commits and
   11,000 merges.
 
 ### Every change of a commit in one tab
 
-Select a commit and its changes open beside the log in one tab: every changed file, one
-after another, in VS Code's own diff editor, with go to definition and your settings. Files
+Double-click a commit (or select it and press `Enter`) and its changes open beside the log in
+one tab: every changed file, one after another, in VS Code's own diff editor, with go to
+definition and your settings. Selecting a commit alone doesn't open it. Files
 start collapsed: click one to open its diff, or Expand All. The tab lists the files, collapses or expands them all, switches between side-by-side and
-inline diffs, and opens any file. Select another commit and the same tab follows it; `Enter`
-moves the keyboard into it. Several selected commits show as one range, and a merge commit
-shows what it brought into its branch: its changes against the first parent. Which of these
-controls the tab has depends on your VS Code version; the file list needs a recent one. A
-selection with more than 300 files waits for `Enter`, since VS Code loads every file of the tab.
+inline diffs, and opens any file. Open another commit and the same tab shows it. Several
+selected commits show as one range, and a merge commit shows what it brought into its branch:
+its changes against the first parent. Which of these controls the tab has depends on your VS
+Code version; the file list needs a recent one. A button in the tab's toolbar collapses every file, or expands them all
+when they are collapsed. VS Code may show its own pair of such buttons too: right-click one in
+the toolbar to hide it. The wrap button beside it wraps long
+lines so the tab needs less sideways scrolling. VS Code has no such option for one tab, so it sets
+your user setting `diffEditor.wordWrap`, which every diff follows. More specific settings still
+win: a workspace's own value (the button says so and leaves it), or one for a language or folder.
 
 Right-click inside a diff for **Show File History in GitMetro**, **Open This Version**,
 **Restore This Version to Working Tree…** (what is staged stays) and, on the right side,
@@ -91,15 +101,21 @@ lists every conflicted file:
   Pull / Push / Fetch buttons.
 - **Pinned**, **Branches**, **Remotes** and **Tags**, with `feature/…`-style folders
   and a filter box.
-- Click a branch to jump to its tip. Double-click it to show only that branch.
-- Right-click to switch, branch, merge, rebase, pull, push, rename, delete, or see
-  *what's new since* your branch.
+- Click a branch to show only its history, its tip selected. Double-click it, or press `Enter`,
+  to open the tip in the review tab too. Click the current branch card to select HEAD in the
+  log; double-click it to review HEAD.
+- Right-click to switch, branch, merge (also without a fast-forward, or squashed), rebase,
+  pull (fast-forward, merge or rebase), push, force push (with lease), fetch one remote
+  branch, rename, tag its tip, copy its name or delete it. See *what's new since* your branch,
+  or what a pull would bring from the upstream (as of the last fetch), in the review tab. Open a branch on GitHub,
+  GitLab or Bitbucket, or start a pull request from it. Right-click a branch or tag label in
+  the log for the same menu.
 
 ### Several repositories at once
 
 In a multi-root workspace, the side bar lists every repository with its branch, ↑↓ and any
 conflicts, like the Source Control view. A blue dot marks a repository with files not committed
-yet, by its name and on its log tab's icon. Each repository gets its own log tab, so you can keep
+yet, by its name and on its log tab's icon; the log's repository list puts [?] after its name. Each repository gets its own log tab, so you can keep
 two open side by side, each with its own filters.
 
 ### Blame, file history and line history
@@ -133,6 +149,11 @@ rebase, amend the last message, uncommit, branch or tag from any commit, check o
 commit, diff any commit or branch against your working tree, export a patch, and open a
 commit on GitHub, GitLab or Bitbucket.
 
+The log's toolbar pulls (fast-forward) and pushes the current branch, and creates a branch at
+the selected commit (or HEAD) and switches to it. Right-click a commit to switch to a branch
+on it, a remote one included (a local branch tracking it is created; one already tracking it
+from behind is switched to and pulled up to it), or to check out the commit itself.
+
 Switching branches with uncommitted work? **Smart switch** stashes, switches and
 re-applies the changes for you.
 
@@ -152,7 +173,7 @@ One Light in light themes.
 2. Open a folder that is a Git repository.
 3. Click the **GitMetro** icon in the Activity Bar. Your branches open in the side bar
    and the log opens next to them as an editor tab, with the window to itself. Click a
-   branch to jump to it in the log; double-click to show only that branch.
+   branch to show only its history in the log; double-click it to review its last commit.
 
 You can also open it from **GitMetro** in the status bar, or from the **GitMetro** tab in
 the bottom panel (give the panel some height, or use ↗ in its title bar to move it to an

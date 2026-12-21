@@ -51,7 +51,7 @@ interface View {
   /** A log tab belongs to one repository for good. */
   fixedRoot?: string;
   pendingFilter?: LogFilter;
-  pendingReveal?: string;
+  pendingReveal?: { hash: string; review?: boolean };
   /** Posts to this view only. One function per view: sessions key per-view state on it. */
   reply: (msg: ToView) => void;
   /** Bumped by every bind, so a slow bind can't overwrite a later one. */
@@ -153,14 +153,15 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   /** A repository's index may have changed: the extension has open staged versions read again. */
   onIndexChanged?: (root: string) => void;
 
-  async filesChanged(session: RepoSession, byGitMetro: boolean): Promise<void> {
+  /** `refocus`: the review tab shows the files again, and the keyboard goes back there (a log view). */
+  async filesChanged(session: RepoSession, byGitMetro: boolean, refocus?: () => void): Promise<void> {
     this.onIndexChanged?.(session.root);
     void this.comments.repoChanged(session.root);
     void this.syncFileState();
-    // Staged or discarded from the review tab: it shows the files as they are now.
+    // Staged, discarded or committed by GitMetro: the review tab shows the files as they are now.
     if (byGitMetro && this.reviewTab.local === session.root) {
       const since = this.reviewTab.mark();
-      await session.reviewLocal(() => (_title, resources) => this.reviewTab.refresh(resources, since), () => {}, true).catch((e) => this.log.warn(`review: ${e instanceof Error ? e.message : e}`));
+      await session.reviewLocal(() => (_title, resources) => this.reviewTab.refresh(resources, since, refocus), () => {}, true).catch((e) => this.log.warn(`review: ${e instanceof Error ? e.message : e}`));
     }
   }
 
@@ -440,7 +441,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (Object.keys(v.session.filter).length) v.webview.postMessage({ type: 'filterSync', filter: v.session.filter } satisfies ToView);
     await v.session.reload();
     if (v.pendingReveal) {
-      v.webview.postMessage({ type: 'reveal', hash: v.pendingReveal } satisfies ToView);
+      v.webview.postMessage({ type: 'reveal', ...v.pendingReveal } satisfies ToView);
       v.pendingReveal = undefined;
     }
   }
@@ -646,9 +647,18 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
         const root = v.session?.root ?? this.active;
         // Revealing a branch's tip from the side bar keeps the keyboard there, so arrow keys go on
         // walking the branch list.
-        if (root) await this.openLogFor(root, m.filter, m.reveal, !!m.reveal);
+        if (root) await this.openLogFor(root, m.filter, m.reveal, !!m.reveal, m.review !== false);
         return;
       }
+    }
+    // Always answered, so the form never waits: no repository shown commits nothing.
+    if (m.type === 'commit') {
+      const session = v.session;
+      const ok = !!session && (await session.commitStaged(m.root, m.message));
+      v.reply({ type: 'committed', ok });
+      // An open review of the uncommitted files shows them as they are now; the keyboard stays in the log.
+      if (ok) await this.filesChanged(session!, true, () => this.views.has(v.webview) && v.focus?.());
+      return;
     }
     if (v.session) {
       const session = v.session;
@@ -666,18 +676,21 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
   }
 
-  /** Opens a repository's log tab and hands it a filter or a commit to show. */
-  private async openLogFor(root: string, filter?: LogFilter, reveal?: string, preserveFocus = false): Promise<void> {
+  /** Opens a repository's log tab and hands it a filter or a commit to show (`review`: in the review tab too). */
+  private async openLogFor(root: string, filter?: LogFilter, reveal?: string, preserveFocus = false, review = true): Promise<void> {
     const existed = this.editors.has(root);
     const tab = await this.openInEditor(root, preserveFocus, true);
     if (!tab) return;
     if (existed && tab.session) {
+      // A reveal still waiting for the tab's first load is older than this one: drop it, or it
+      // would come after this one (a click's select-only after a double click's review).
+      if (reveal) tab.pendingReveal = undefined;
       // In order: the filter first (the webview reloads and keeps a pending reveal across it).
       if (filter) tab.webview.postMessage({ type: 'setFilter', filter } satisfies ToView);
-      if (reveal) tab.webview.postMessage({ type: 'reveal', hash: reveal } satisfies ToView);
+      if (reveal) tab.webview.postMessage({ type: 'reveal', hash: reveal, review } satisfies ToView);
     } else {
       tab.pendingFilter = filter;
-      tab.pendingReveal = reveal;
+      tab.pendingReveal = reveal ? { hash: reveal, review } : undefined;
     }
   }
 

@@ -134,7 +134,7 @@ try {
     await vs.showTab('app');
     await waitFor(async () => (await cardRepo()) === 'app', { what: 'side bar on app' });
     const appLog = await logOf('Tests for the offline queue');
-    const docsRoot = await vs.eval(`[...document.getElementById('repoSelect').options].find((o) => o.textContent === 'docs').value`, appLog);
+    const docsRoot = await vs.eval(`[...document.getElementById('repoSelect').options].find((o) => o.textContent === 'docs' || o.textContent === 'docs [?]').value`, appLog);
     await vs.eval(`(() => { const s = document.getElementById('repoSelect'); s.value = ${JSON.stringify(docsRoot)}; s.dispatchEvent(new Event('change')); })()`, appLog);
     await waitFor(async () => (await cardRepo()) === 'docs', { what: 'side bar moved to docs' });
   });

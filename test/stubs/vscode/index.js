@@ -45,11 +45,28 @@ module.exports = {
   MarkdownString: class { constructor(v = '') { this.value = v; } appendMarkdown(t) { this.value += t; return this; } },
   Range: class { constructor(a, b, c, d) { Object.assign(this, { a, b, c, d, start: { line: a, character: b }, end: { line: c, character: d } }); } },
   StatusBarAlignment: { Left: 1, Right: 2 },
+  ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
   ViewColumn: { Active: -1, Beside: -2 },
   workspace: {
     workspaceFolders: globalThis.__folders,
-    // globalThis.__config: settings a test wants, keyed without the 'gitmetro.' prefix.
-    getConfiguration: () => ({ get: (k, d) => (globalThis.__config && k in globalThis.__config ? globalThis.__config[k] : d) }),
+    // globalThis.__config: settings a test wants, keyed without the 'gitmetro.' prefix (others in full).
+    // update() writes there too and logs ['config', key, value, target].
+    getConfiguration: (section) => {
+      const key = (k) => (section && section !== 'gitmetro' ? `${section}.${k}` : k);
+      const has = (k) => !!globalThis.__config && key(k) in globalThis.__config;
+      return {
+        get: (k, d) => (has(k) ? globalThis.__config[key(k)] : d),
+        // globalThis.__workspaceConfig: the workspace's own values, in full keys.
+        inspect: (k) => ({ globalValue: has(k) ? globalThis.__config[key(k)] : undefined, workspaceValue: globalThis.__workspaceConfig?.[key(k)] }),
+        update: (k, v, target) => {
+          globalThis.__config ??= {};
+          if (v === undefined) delete globalThis.__config[key(k)];
+          else globalThis.__config[key(k)] = v;
+          log.push(['config', key(k), v, target]);
+          return Promise.resolve();
+        },
+      };
+    },
     onDidChangeWorkspaceFolders: ev(),
     onDidChangeConfiguration: ev(),
     onDidChangeTextDocument: ev(),

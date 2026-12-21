@@ -432,9 +432,10 @@ export class RepoSession implements vscode.Disposable {
   }
 
   /**
-   * Shows the files not committed yet in the review tab, as git keeps them: what is staged (HEAD to
-   * the index), then what is not (the index to the working tree, untracked files too). A file
-   * changed in both shows twice, so nothing going into the next commit hides behind an edit.
+   * Shows the files not committed yet in the review tab, as git keeps them: what is not staged (the
+   * index to the working tree, untracked files too), then what is (HEAD to the index), its paths
+   * marked "(staged)" (see revUri). A file changed in both shows twice, so nothing going into the
+   * next commit hides behind an edit.
    */
   async reviewLocal(open: ReviewOpener, reply: (msg: ToView) => void, focus = false): Promise<void> {
     const show = open();
@@ -443,8 +444,8 @@ export class RepoSession implements vscode.Disposable {
     const base = (await git.head()).hash;
     const [staged, unstaged, untracked] = await Promise.all([git.diffStaged(base), git.diffUnstaged(), git.untracked()]);
     const files = [
-      ...this.reviewFiles(base, INDEX, staged, true, 'staged'),
       ...this.reviewFiles(INDEX, WORKTREE, [...unstaged, ...untracked.map((p) => ({ status: 'A' as const, path: p }))], false, 'unstaged'),
+      ...this.reviewFiles(base, INDEX, staged, true, 'staged'),
     ];
     if (this.tooManyToShow(files.length, focus, reply)) return;
     await show('Uncommitted changes', files, focus, this.root);
@@ -681,19 +682,25 @@ export class RepoSession implements vscode.Disposable {
     }
   }
 
-  private async checkout(target: string, extra: string[] = []): Promise<void> {
+  /**
+   * Switches to `target`; true once it is checked out with nothing left to sort out (not when
+   * cancelled, failed, or switched with the user's changes clashing). The trailing `--` keeps git
+   * from taking a name for a path when no such branch is left (it would restore the files there).
+   */
+  private async checkout(target: string, extra: string[] = []): Promise<boolean> {
     const git = this.git;
     if (this.busy) {
       vscode.window.setStatusBarMessage(`GitMetro: ${this.busy} is still running`, 3000);
-      return;
+      return false;
     }
     try {
       this.busy = `Checkout ${target}`;
       try {
-        await git.run(['checkout', ...extra, target]);
+        await git.run(['checkout', ...extra, target, '--']);
       } finally {
         this.busy = undefined;
       }
+      return true;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (/would be overwritten|commit your changes or stash/i.test(msg)) {
@@ -704,12 +711,12 @@ export class RepoSession implements vscode.Disposable {
           'Force Checkout',
         );
         if (pick === 'Smart Checkout') {
-          if (!(await this.exec('Smart checkout', ['stash', 'push', '--include-untracked', '-m', `gitmetro smart checkout to ${target}`], { refreshLog: false }))) return this.reload();
-          const ok = await this.exec(`Checkout ${target}`, ['checkout', ...extra, target], { refreshLog: false });
+          if (!(await this.exec('Smart checkout', ['stash', 'push', '--include-untracked', '-m', `gitmetro smart checkout to ${target}`], { refreshLog: false }))) return false;
+          const ok = await this.exec(`Checkout ${target}`, ['checkout', ...extra, target, '--'], { refreshLog: false });
           if (!ok) {
             // Don't leave the user's work in the stash because the switch failed.
             await git.run(['stash', 'pop'], { allowFail: true });
-            return this.reload();
+            return false;
           }
           try {
             await git.run(['stash', 'pop']);
@@ -717,16 +724,16 @@ export class RepoSession implements vscode.Disposable {
             vscode.window.showWarningMessage(
               `Switched to ${target}, but your changes clash with it. The clashing files are listed at the top of the Git log; your changes also stay in the stash until you drop it.`,
             );
+            return false;
           }
-          return;
+          return true;
         }
-        if (pick === 'Force Checkout') {
-          await this.exec(`Checkout ${target}`, ['checkout', '-f', ...extra, target]);
-          return;
-        }
-        return;
+        // The finally below refreshes once, after the checkout.
+        if (pick === 'Force Checkout') return await this.exec(`Checkout ${target}`, ['checkout', '-f', ...extra, target, '--'], { refreshLog: false });
+        return false;
       }
       vscode.window.showErrorMessage(`Checkout failed: ${msg}`);
+      return false;
     } finally {
       await this.reload();
     }
@@ -766,7 +773,8 @@ export class RepoSession implements vscode.Disposable {
         return;
       }
       case 'checkout':
-        return this.checkout(h, ['--detach']);
+        await this.checkout(h, ['--detach']);
+        return;
       case 'newBranch': {
         const name = await this.askName(`New branch from ${short}`);
         if (name) await this.checkout(h, ['-b', name]);
@@ -855,14 +863,21 @@ export class RepoSession implements vscode.Disposable {
   private async remoteCommitUrl(hash: string): Promise<string | undefined> {
     const remotes = await this.git.remotes();
     const remote = remotes.includes('origin') ? 'origin' : remotes[0];
-    if (!remote) return undefined;
+    const url = remote && (await this.remoteWebUrl(remote));
+    if (!url) return undefined;
+    const host = webHost(url);
+    if (host === 'gitlab') return `${url}/-/commit/${hash}`;
+    if (host === 'bitbucket') return `${url}/commits/${hash}`;
+    return `${url}/commit/${hash}`;
+  }
+
+  /** A remote's web address (https, no credentials, no .git), from its URL; none for a local path or another scheme. */
+  private async remoteWebUrl(remote: string): Promise<string | undefined> {
+    if (!remote || remote.startsWith('-')) return undefined;
     let url = (await this.git.run(['remote', 'get-url', remote], { allowFail: true })).trim();
     url = url.replace(/^git@([^:]+):/, 'https://$1/').replace(/^ssh:\/\/git@([^/:]+)(:\d+)?\//, 'https://$1/').replace(/\.git$/, '');
     if (!/^https?:\/\//.test(url)) return undefined;
-    url = url.replace(/\/\/[^@/]+@/, '//');
-    if (/gitlab/.test(url)) return `${url}/-/commit/${hash}`;
-    if (/bitbucket/.test(url)) return `${url}/commits/${hash}`;
-    return `${url}/commit/${hash}`;
+    return url.replace(/\/\/[^@/]+@/, '//');
   }
 
   private async worktreeAction(action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune', wtPath: string): Promise<void> {
@@ -946,6 +961,28 @@ export class RepoSession implements vscode.Disposable {
     return this.refs.find((r) => r.full === full);
   }
 
+  /**
+   * Splits a remote branch's short name (origin/feature/x) into its remote, one of those configured
+   * (the longest that fits, as a remote's name may hold '/'), and its branch on that remote.
+   */
+  private async remoteBranch(name: string): Promise<{ remote: string; branch: string } | undefined> {
+    const remote = (await this.git.remotes()).filter((r) => name.startsWith(r + '/')).sort((a, b) => b.length - a.length)[0];
+    if (!remote || remote.startsWith('-')) {
+      vscode.window.showInformationMessage(`${name} is not a branch of a configured remote.`);
+      return undefined;
+    }
+    return { remote, branch: name.slice(remote.length + 1) };
+  }
+
+  /** The current branch's full name (refs/heads/…), '' when HEAD is detached. Not --short: a tag of the same name would make it heads/…. */
+  private async headRef(): Promise<string> {
+    return (await this.git.run(['symbolic-ref', '-q', 'HEAD'], { allowFail: true })).trim();
+  }
+
+  private upstreamGone(ref: Ref): void {
+    vscode.window.showInformationMessage(`${ref.name}'s upstream ${ref.upstream} was deleted on the remote. Push to recreate it, or delete the local branch.`);
+  }
+
   private async refAction(action: string, full: string, reply: (msg: ToView) => void, review: ReviewOpener): Promise<void> {
     const git = this.git;
     // The ref may have been created outside the view since the last refresh.
@@ -957,47 +994,116 @@ export class RepoSession implements vscode.Disposable {
     switch (action) {
       case 'checkout': {
         if (ref.kind === 'remote') {
-          const local = name.slice(name.indexOf('/') + 1);
-          const existing = this.refs.find((r) => r.kind === 'local' && r.name === local);
-          if (existing) return this.checkout(local);
-          return this.checkout(name, ['-b', local, '--track']);
+          // The local branch is named as the branch on its remote (a remote's own name may hold '/').
+          const rb = await this.remoteBranch(name);
+          if (!rb) return;
+          const existing = this.refs.find((r) => r.kind === 'local' && r.name === rb.branch);
+          // A local branch of that name that tracks something else has its own history: ask first.
+          if (existing && existing.upstream !== name && !(await this.confirm(`A local branch ${rb.branch} already exists and does not track ${name}. Switch to it?`, `Switch to ${rb.branch}`))) return;
+          if (existing) await this.checkout(rb.branch);
+          else await this.checkout(name, ['-b', rb.branch, '--track']);
+          return;
         }
-        if (ref.kind === 'tag') return this.checkout(name, ['--detach']);
-        return this.checkout(name);
+        // A tag comes from a remote and could be named like an option: its full name can't be.
+        await this.checkout(ref.kind === 'tag' ? ref.full : name, ref.kind === 'tag' ? ['--detach'] : []);
+        return;
+      }
+      case 'checkoutUpdate': {
+        // A local branch behind its upstream: switch to it, then bring it up to date.
+        if (ref.kind !== 'local') return;
+        if ((await this.checkout(name)) && (await this.headRef()) === ref.full) await this.exec(`Update ${name}`, ['pull', '--no-rebase', '--ff-only']);
+        return;
       }
       case 'newBranch': {
         const base = ref.kind === 'remote' ? name.slice(name.indexOf('/') + 1) : '';
         const nb = await this.askName(`New branch from ${name}`, base ? `${base}-copy` : '');
-        if (nb) await this.checkout(name, ['-b', nb]);
+        if (nb) await this.checkout(ref.kind === 'tag' ? ref.full : name, ['-b', nb]);
         return;
       }
+      // The full ref name: a tag and a branch can share a short name, and a short name could read as an option.
       case 'merge':
-        await this.exec(`Merge ${name} into ${branch || 'HEAD'}`, ['merge', '--no-edit', name]);
+        await this.exec(`Merge ${name} into ${branch || 'HEAD'}`, ['merge', '--no-edit', ref.full]);
         return;
       case 'rebase':
-        await this.exec(`Rebase ${branch || 'HEAD'} onto ${name}`, ['rebase', name]);
+        await this.exec(`Rebase ${branch || 'HEAD'} onto ${name}`, ['rebase', ref.full]);
         return;
       case 'checkoutRebase':
-        if (await this.exec(`Checkout ${name}`, ['checkout', name], { refreshLog: false }))
+        if (await this.exec(`Checkout ${name}`, ['checkout', name, '--'], { refreshLog: false }))
           await this.exec(`Rebase ${name} onto ${branch}`, ['rebase', branch]);
         else await this.reload();
         return;
+      case 'mergeSquash': {
+        if ((await git.run(['rev-list', '--count', `HEAD..${ref.full}`])).trim() === '0') {
+          vscode.window.showInformationMessage(`${name} is already in ${branch || 'HEAD'}: nothing to squash.`);
+          return;
+        }
+        // --ff: merge.ff=false in the config would mean --no-ff, which git refuses with --squash.
+        if (await this.exec(`Squash ${name} into ${branch || 'HEAD'}`, ['merge', '--squash', '--ff', ref.full]))
+          vscode.window.showInformationMessage(`${name}'s changes are staged as one change. Commit them to finish the squash merge.`);
+        return;
+      }
+      case 'mergeNoFf':
+        await this.exec(`Merge ${name} into ${branch || 'HEAD'}`, ['merge', '--no-ff', '--no-edit', ref.full]);
+        return;
       case 'pullMerge':
       case 'pullRebase': {
-        const [remote, ...rest] = name.split('/');
-        await this.exec(`Pull ${name}`, ['pull', action === 'pullRebase' ? '--rebase' : '--no-rebase', remote, rest.join('/')]);
+        const mode = action === 'pullRebase' ? '--rebase' : '--no-rebase';
+        if (ref.kind === 'local') {
+          // The current branch from its upstream, as git has it configured.
+          if ((await this.headRef()) !== ref.full) {
+            vscode.window.showInformationMessage(`${name} is not the current branch any more.`);
+            return;
+          }
+          if (ref.gone) return this.upstreamGone(ref);
+          await this.exec(`Pull ${name}`, ['pull', mode]);
+          return;
+        }
+        // A remote branch into the current one.
+        const rb = await this.remoteBranch(name);
+        if (rb) await this.exec(`Pull ${name}`, ['pull', mode, rb.remote, `refs/heads/${rb.branch}`]);
+        return;
+      }
+      case 'fetchBranch': {
+        const rb = await this.remoteBranch(name);
+        if (rb) await this.exec(`Fetch ${name}`, ['fetch', rb.remote, `+refs/heads/${rb.branch}:${ref.full}`]);
+        return;
+      }
+      case 'copyName':
+        await vscode.env.clipboard.writeText(name);
+        vscode.window.setStatusBarMessage(`Copied ${name}`, 2000);
+        return;
+      case 'browse':
+      case 'createPR': {
+        // The branch on its remote: a remote branch itself, or a local branch's upstream.
+        if (ref.gone) return this.upstreamGone(ref);
+        const src = ref.kind === 'remote' ? name : ref.kind === 'local' ? ref.upstream : undefined;
+        if (!src) {
+          vscode.window.showInformationMessage(`${name} has no upstream yet. Push it first.`);
+          return;
+        }
+        const rb = await this.remoteBranch(src);
+        const web = rb && (await this.remoteWebUrl(rb.remote));
+        if (!rb || !web) {
+          vscode.window.showInformationMessage(`No supported web address for ${src}.`);
+          return;
+        }
+        // A string, not a Uri: VS Code would decode and re-encode a Uri's escapes (a '#' in a branch name).
+        await vscode.commands.executeCommand('vscode.open', branchWebUrl(web, rb.branch, action === 'createPR'));
         return;
       }
       case 'update': {
-        if (ref.gone) {
-          vscode.window.showInformationMessage(`${name}'s upstream ${ref.upstream} was deleted on the remote. Push to recreate it, or delete the local branch.`);
-          return;
-        }
+        if (ref.gone) return this.upstreamGone(ref);
         if (ref.current) {
-          await this.exec(`Update ${name}`, ['pull', '--ff-only']);
+          // Still the current branch? It may have been switched outside VS Code since the last refresh.
+          if ((await this.headRef()) !== ref.full) {
+            vscode.window.showInformationMessage(`${name} is not the current branch any more.`);
+            return;
+          }
+          // --no-rebase: with pull.rebase set, some git versions would rebase despite --ff-only.
+          await this.exec(`Update ${name}`, ['pull', '--no-rebase', '--ff-only']);
         } else if (ref.upstream) {
-          const [remote, ...rest] = ref.upstream.split('/');
-          await this.exec(`Update ${name}`, ['fetch', remote, `${rest.join('/')}:${name}`]);
+          const rb = await this.remoteBranch(ref.upstream);
+          if (rb) await this.exec(`Update ${name}`, ['fetch', rb.remote, `refs/heads/${rb.branch}:${ref.full}`]);
         }
         return;
       }
@@ -1006,11 +1112,14 @@ export class RepoSession implements vscode.Disposable {
         const force = action === 'forcePush';
         if (force && !(await this.confirm(`Force push ${name}?`, 'Force Push', 'Uses --force-with-lease.'))) return;
         const flags = force ? ['--force-with-lease'] : [];
-        if (ref.upstream) {
-          await this.exec(`${force ? 'Force push' : 'Push'} ${name}`, ['push', ...flags, ref.upstream.split('/')[0], `${name}:${ref.upstream.split('/').slice(1).join('/')}`]);
+        const rb = ref.upstream ? await this.remoteBranch(ref.upstream) : undefined;
+        if (ref.upstream && !rb) {
+          vscode.window.showInformationMessage(`${name} tracks ${ref.upstream}, which is not a remote branch: nothing to push to.`);
+        } else if (rb) {
+          await this.exec(`${force ? 'Force push' : 'Push'} ${name}`, ['push', ...flags, rb.remote, `${ref.full}:refs/heads/${rb.branch}`]);
         } else {
           const remote = await this.needRemote();
-          if (remote) await this.exec(`${force ? 'Force push' : 'Push'} ${name}`, ['push', ...flags, '-u', remote, name]);
+          if (remote) await this.exec(`${force ? 'Force push' : 'Push'} ${name}`, ['push', ...flags, '-u', remote, ref.full]);
         }
         return;
       }
@@ -1035,11 +1144,11 @@ export class RepoSession implements vscode.Disposable {
           await this.reload();
         } else if (ref.kind === 'remote') {
           if (!(await this.confirm(`Delete remote branch ${name}?`, 'Delete', 'This pushes the deletion to the remote.'))) return;
-          const [remote, ...rest] = name.split('/');
-          await this.exec(`Delete ${name}`, ['push', remote, '--delete', rest.join('/')]);
+          const rb = await this.remoteBranch(name);
+          if (rb) await this.exec(`Delete ${name}`, ['push', rb.remote, '--delete', `refs/heads/${rb.branch}`]);
         } else if (ref.kind === 'tag') {
           if (!(await this.confirm(`Delete tag ${name}?`, 'Delete'))) return;
-          await this.exec(`Delete tag ${name}`, ['tag', '-d', name]);
+          await this.exec(`Delete tag ${name}`, ['tag', '-d', '--', name]);
         }
         return;
       }
@@ -1070,6 +1179,22 @@ export class RepoSession implements vscode.Disposable {
         const show = review();
         const files = await git.diffFiles(ref.full, '');
         await show(`${name} ↔ Local`, this.reviewFiles(ref.hash, WORKTREE, files));
+        return;
+      }
+      case 'compareUpstream': {
+        // What a pull would bring: the upstream's changes since the branch left it.
+        if (ref.kind !== 'local' || !ref.upstream) return;
+        const show = review();
+        // The upstream as git resolves it now (a remote or a local branch), read once: a fetch
+        // meanwhile can't give the file list and the file contents different commits.
+        // Full names only (refs/…), so nothing here can read as an option.
+        const up = (await git.run(['for-each-ref', '--format=%(upstream)', ref.full])).trim();
+        if (!up.startsWith('refs/')) return;
+        const tip = (await git.run(['rev-parse', '--verify', `${up}^{commit}`])).trim();
+        const base = (await git.run(['merge-base', ref.full, tip])).trim();
+        const files = await git.diffFiles(base, tip);
+        reply({ type: 'setFilter', filter: { ...this.filter, branches: [`${ref.full}..${up}`] } });
+        await show(`${ref.upstream} since ${name}`, this.reviewFiles(base, tip, files));
         return;
       }
     }
@@ -1131,6 +1256,26 @@ export class RepoSession implements vscode.Disposable {
     if (action === 'skip' && op.kind === 'merge') return;
     // Continue would open an editor for the message: take git's prepared one.
     await this.exec(`${action[0].toUpperCase()}${action.slice(1)} ${op.kind}`, [op.kind as string, `--${action}`], { env: { GIT_EDITOR: 'true' } });
+  }
+
+  /**
+   * Commits what is staged, and only that, with the message written in the log; true once made.
+   * `root`: the repository the form was written for, which must be this one (the view may have
+   * switched since). Git runs the repository's hooks as usual; the message goes on stdin, so no
+   * editor opens.
+   */
+  async commitStaged(root: unknown, message: unknown): Promise<boolean> {
+    if (root !== this.root || typeof message !== 'string' || !message.trim()) return false;
+    try {
+      if (!(await this.git.status('no')).staged) {
+        vscode.window.showInformationMessage('Nothing is staged to commit.');
+        return false;
+      }
+      return await this.exec('Commit', ['commit', '--file=-'], { input: message });
+    } catch (e) {
+      this.fail(e);
+      return false;
+    }
   }
 
   // ------------------------------------------------------------- messages
@@ -1245,4 +1390,27 @@ async function assertRestorable(root: string, file: string): Promise<void> {
   if ((await fs.lstat(path.join(root, file)).catch(() => undefined))?.isDirectory()) {
     throw new Error(`${file} is a folder now (or a submodule); restoring it as a file would remove the folder with its contents`);
   }
+}
+
+/**
+ * A branch's page on its remote's website, or (`pr`) the page that opens a pull request (merge
+ * request) from it: GitLab's and Bitbucket's forms, GitHub's for any other host.
+ */
+function branchWebUrl(web: string, branch: string, pr: boolean): string {
+  const segs = branch.split('/').map(encodeURIComponent).join('/');
+  const host = webHost(web);
+  if (host === 'gitlab') return pr ? `${web}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${encodeURIComponent(branch)}` : `${web}/-/tree/${segs}`;
+  if (host === 'bitbucket') return pr ? `${web}/pull-requests/new?source=${encodeURIComponent(branch)}` : `${web}/branch/${segs}`;
+  return pr ? `${web}/compare/${segs}?expand=1` : `${web}/tree/${segs}`;
+}
+
+/** Which website's URL forms to use, by the host name only (a repository's own name may say "gitlab"). */
+function webHost(web: string): 'gitlab' | 'bitbucket' | 'other' {
+  let host = '';
+  try {
+    host = new URL(web).hostname;
+  } catch {
+    return 'other';
+  }
+  return /gitlab/.test(host) ? 'gitlab' : /bitbucket/.test(host) ? 'bitbucket' : 'other';
 }

@@ -209,6 +209,177 @@ test('compare branch with current shows its changes and filters the log', async 
   g('branch', '-q', '-D', 'e2e/compare');
 });
 
+test('branch menu: copy the name, open the branch and a pull request on the remote website', async () => {
+  // GitHub's forms, though the repository's name says gitlab: the host decides.
+  g('remote', 'add', 'web', 'git@github.com:acme/gitlab-notes.git');
+  g('update-ref', 'refs/remotes/web/feature/x#1', 'HEAD');
+  g('branch', '-q', 'gm-web', 'HEAD');
+  g('branch', '-q', '-u', 'web/feature/x#1', 'gm-web');
+  g('branch', '-q', 'gm-noup', 'HEAD');
+  await send({ type: 'refresh' });
+  await send({ type: 'refAction', action: 'copyName', ref: 'refs/heads/gm-web' });
+  eq(await vscode.env.clipboard.readText(), 'gm-web');
+  // Opened as strings (vscode.open), which VS Code passes on with their escapes as they are.
+  const opened = () => vlog.filter(([k, id]) => k === 'command' && id === 'vscode.open').map(([, , u]) => u);
+  const before = opened().length;
+  await send({ type: 'refAction', action: 'browse', ref: 'refs/remotes/web/feature/x#1' });
+  await send({ type: 'refAction', action: 'createPR', ref: 'refs/heads/gm-web' }); // through its upstream
+  g('remote', 'set-url', 'web', 'https://someone@gitlab.com/acme/notes.git');
+  await send({ type: 'refAction', action: 'createPR', ref: 'refs/remotes/web/feature/x#1' });
+  eq(opened().slice(before), [
+    'https://github.com/acme/gitlab-notes/tree/feature/x%231',
+    'https://github.com/acme/gitlab-notes/compare/feature/x%231?expand=1',
+    'https://gitlab.com/acme/notes/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature%2Fx%231',
+  ]);
+  await send({ type: 'refAction', action: 'browse', ref: 'refs/heads/gm-noup' });
+  ok(vlog.some(([k, m]) => k === 'info' && /gm-noup has no upstream/.test(m)), 'a branch with no upstream says to push it first');
+  eq(opened().length, before + 3, 'and opens nothing');
+  g('branch', '-q', '-D', 'gm-web', 'gm-noup');
+  g('remote', 'remove', 'web');
+});
+
+test('merge a branch without a fast-forward, or squashed', async () => {
+  const home = g('symbolic-ref', '--short', 'HEAD');
+  const start = g('rev-parse', 'HEAD');
+  g('checkout', '-q', '-b', 'gm-feature');
+  writeFileSync(path.join(repo, 'feature.txt'), 'feature\n');
+  g('add', 'feature.txt');
+  g('commit', '-q', '-m', 'feature commit');
+  const tip = g('rev-parse', 'HEAD');
+  g('checkout', '-q', home);
+  // A tag of the same name, on another commit: git would take it for the short name.
+  g('tag', 'gm-feature', start);
+  await send({ type: 'refresh' });
+  await send({ type: 'refAction', action: 'mergeNoFf', ref: 'refs/heads/gm-feature' });
+  eq(g('rev-list', '--parents', '-n1', 'HEAD').split(' '), [g('rev-parse', 'HEAD'), start, tip], 'a merge commit of the branch, though a fast-forward was possible');
+  g('reset', '-q', '--hard', start);
+  await send({ type: 'refAction', action: 'mergeSquash', ref: 'refs/heads/gm-feature' });
+  eq(g('rev-parse', 'HEAD'), start, 'no commit yet');
+  eq(g('diff', '--cached', '--name-only'), 'feature.txt', 'the changes are staged');
+  g('reset', '-q', '--hard', start);
+  await send({ type: 'refAction', action: 'mergeSquash', ref: 'refs/tags/gm-feature' });
+  ok(vlog.some(([k, m]) => k === 'info' && /nothing to squash/.test(m)), 'a ref already in HEAD has nothing to squash');
+  g('tag', '-d', 'gm-feature');
+  g('branch', '-q', '-D', 'gm-feature');
+});
+
+test('a remote branch named like an option reaches git as a ref, not as an option', async () => {
+  // A remote can publish such a name; fetched, it becomes origin/--version. Taken for an option,
+  // `git fetch origin --version` would succeed without fetching anything.
+  g('update-ref', 'refs/remotes/origin/--version', 'HEAD');
+  await send({ type: 'refresh' });
+  const errors = vlog.filter(([k]) => k === 'error').length;
+  await send({ type: 'refAction', action: 'fetchBranch', ref: 'refs/remotes/origin/--version' });
+  ok(vlog.filter(([k]) => k === 'error').length > errors, 'git looked for the branch --version on the remote, and found none');
+  g('update-ref', '-d', 'refs/remotes/origin/--version');
+});
+
+test("what's new on the upstream, then pull it with a rebase or a merge", async () => {
+  const home = g('symbolic-ref', '--short', 'HEAD');
+  const start = g('rev-parse', 'HEAD');
+  g('checkout', '-q', '-b', 'gm-up');
+  writeFileSync(path.join(repo, 'upstream.txt'), 'upstream work\n');
+  g('add', 'upstream.txt');
+  g('commit', '-q', '-m', 'upstream work');
+  const tip = g('rev-parse', 'HEAD');
+  // A remote that is this repository: gm-behind tracks self/gm-up, one commit behind it.
+  g('remote', 'add', 'self', repo);
+  g('fetch', '-q', 'self', 'gm-up');
+  g('checkout', '-q', '-b', 'gm-behind', start);
+  g('branch', '-q', '-u', 'self/gm-up');
+  await send({ type: 'refresh' });
+  await send({ type: 'refAction', action: 'compareUpstream', ref: 'refs/heads/gm-behind' });
+  const { title, resources } = reviewed();
+  ok(title.includes('self/gm-up since gm-behind'), title);
+  eq(resources.map(([, , r]) => query(r).file), ['upstream.txt']);
+  eq(last('setFilter').filter.branches, ['refs/heads/gm-behind..refs/remotes/self/gm-up']);
+  // A commit of its own too: the branches diverge, so a rebase and a merge differ.
+  writeFileSync(path.join(repo, 'local.txt'), 'local work\n');
+  g('add', 'local.txt');
+  g('commit', '-q', '-m', 'local work');
+  const own = g('rev-parse', 'HEAD');
+  await send({ type: 'refAction', action: 'pullRebase', ref: 'refs/heads/gm-behind' });
+  eq(g('rev-parse', 'HEAD~1'), tip, 'rebased onto the upstream');
+  eq(g('rev-list', '--parents', '-n1', 'HEAD').split(' ').length, 2, 'linear');
+  ok(existsSync(path.join(repo, 'local.txt')), 'its own change kept');
+  g('reset', '-q', '--hard', own);
+  await send({ type: 'refAction', action: 'pullMerge', ref: 'refs/heads/gm-behind' });
+  eq(g('rev-list', '--parents', '-n1', 'HEAD').split(' ').slice(1), [own, tip], 'merged the upstream');
+  g('checkout', '-q', home);
+  g('branch', '-q', '-D', 'gm-up', 'gm-behind');
+  g('remote', 'remove', 'self');
+  await send({ type: 'setFilter', filter: {} });
+});
+
+test('switch to a local branch behind its upstream and pull it up to date', async () => {
+  const home = g('symbolic-ref', '--short', 'HEAD');
+  const start = g('rev-parse', 'HEAD');
+  g('checkout', '-q', '-b', 'gm-src');
+  writeFileSync(path.join(repo, 'ahead.txt'), 'ahead\n');
+  g('add', 'ahead.txt');
+  g('commit', '-q', '-m', 'ahead');
+  const tip = g('rev-parse', 'HEAD');
+  g('checkout', '-q', home);
+  // gm-local tracks self/gm-src from one commit behind.
+  g('remote', 'add', 'self', repo);
+  g('fetch', '-q', 'self', 'gm-src');
+  g('branch', '-q', 'gm-local', start);
+  g('branch', '-q', '-u', 'self/gm-src', 'gm-local');
+  // A tag of the branch's name makes `symbolic-ref --short HEAD` say heads/gm-local; pull.rebase
+  // must not turn the fast-forward into a rebase.
+  g('tag', 'gm-local', start);
+  g('config', 'pull.rebase', 'true');
+  await send({ type: 'refresh' });
+  await send({ type: 'refAction', action: 'checkoutUpdate', ref: 'refs/heads/gm-local' });
+  eq([g('symbolic-ref', 'HEAD'), g('rev-parse', 'HEAD')], ['refs/heads/gm-local', tip]);
+  g('config', '--unset', 'pull.rebase');
+  g('checkout', '-q', home);
+  g('tag', '-d', 'gm-local');
+  g('branch', '-q', '-D', 'gm-src', 'gm-local');
+  g('remote', 'remove', 'self');
+});
+
+test('fetch one remote branch', async () => {
+  const remote = g('for-each-ref', '--format=%(refname)', 'refs/remotes/origin')
+    .split('\n')
+    .find((r) => !r.endsWith('/HEAD') && g('rev-list', '--count', r) !== '1');
+  const real = g('rev-parse', remote);
+  g('update-ref', remote, `${real}~1`);
+  await send({ type: 'refresh' });
+  await send({ type: 'refAction', action: 'fetchBranch', ref: remote });
+  eq(g('rev-parse', remote), real);
+});
+
+test("the review tab's collapse/expand toggle runs VS Code's own commands, on the toolbar's editor", async () => {
+  const before = vlog.length;
+  // The toolbar's arguments: the editor's resource and its group.
+  const uri = vscode.Uri.parse('multi-diff-editor:/review');
+  await globalThis.__commands['gitmetro.collapseAllDiffs'](uri, { groupId: 2 });
+  await globalThis.__commands['gitmetro.expandAllDiffs'](uri, { groupId: 2 });
+  eq(vlog.slice(before).filter(([k]) => k === 'command'), [
+    ['command', 'multiDiffEditor.collapseAll', String(uri), '{"groupId":2}'],
+    ['command', 'multiDiffEditor.expandAll', String(uri), '{"groupId":2}'],
+  ]);
+});
+
+test("the review tab's wrap button sets the user's diffEditor.wordWrap, never the workspace's", async () => {
+  const config = () => vlog.filter(([k]) => k === 'config').map(([, ...a]) => a);
+  const before = config().length;
+  await globalThis.__commands['gitmetro.wrapDiffLines']();
+  await globalThis.__commands['gitmetro.unwrapDiffLines']();
+  eq(config().slice(before), [
+    ['diffEditor.wordWrap', 'on', vscode.ConfigurationTarget.Global],
+    ['diffEditor.wordWrap', 'off', vscode.ConfigurationTarget.Global],
+  ]);
+  // A workspace's own value wins over the user's: the project's setting is left alone, and said so.
+  globalThis.__workspaceConfig = { 'diffEditor.wordWrap': 'off' };
+  await globalThis.__commands['gitmetro.wrapDiffLines']();
+  delete globalThis.__workspaceConfig;
+  delete globalThis.__config['diffEditor.wordWrap'];
+  eq(config().length, before + 2, 'nothing written');
+  ok(vlog.some(([k, m]) => k === 'info' && /workspace's settings set diffEditor\.wordWrap/.test(m)));
+});
+
 test('file history command sets a path filter', async () => {
   const file = path.join(repo, g('ls-files').split('\n')[0]);
   await send({ type: 'ready' });
@@ -390,7 +561,7 @@ test('diffs work when the workspace is opened through a symlink', async () => {
   vscode.workspace.workspaceFolders = saved;
 });
 
-test('activity bar: showing the sidebar opens the log tab; clicking a branch reveals it there', async () => {
+test('activity bar: showing the sidebar opens the log tab; clicking a branch reveals it there, a double click reviews it', async () => {
   globalThis.__panel = undefined;
   const side = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) };
   provider.resolveWebviewView({ viewType: 'gitmetro.branches', webview: side, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
@@ -400,12 +571,15 @@ test('activity bar: showing the sidebar opens the log tab; clicking a branch rev
   assert.ok(panel, 'log tab opened with the sidebar');
   await provider.onMessage({ type: 'ready' }, side);
   const tip = g('rev-parse', 'HEAD~1');
-  await provider.onMessage({ type: 'openLog', reveal: tip }, side);
+  // A click selects the tip without opening the review tab, also when the tab is still loading.
+  await provider.onMessage({ type: 'openLog', reveal: tip, review: false }, side);
   await provider.onMessage({ type: 'ready' }, panel.webview); // the new tab's webview finishing its load
-  assert.deepEqual(panel.webview.sent.filter((m) => m.type === 'reveal').map((m) => m.hash), [tip]);
+  const reveals = () => panel.webview.sent.filter((m) => m.type === 'reveal').map((m) => [m.hash, m.review]);
+  assert.deepEqual(reveals(), [[tip, false]]);
   panel.webview.sent = [];
-  await provider.onMessage({ type: 'openLog', reveal: tip }, side); // tab already open: reveal right away
-  assert.deepEqual(panel.webview.sent.filter((m) => m.type === 'reveal').map((m) => m.hash), [tip]);
+  // A double click opens it in the review tab too; the tab is open, so it is revealed right away.
+  await provider.onMessage({ type: 'openLog', reveal: tip }, side);
+  assert.deepEqual(reveals(), [[tip, true]]);
   panel.dispose();
 });
 
@@ -532,6 +706,14 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
     eq(unstaged.map(([, , r]) => path.relative(repo, r.path)).sort(), [b, c, 'brand-new.txt'].sort(), 'the unstaged block: the index to the working copy');
     ok(!unstaged.find(([, , r]) => r.path.endsWith('brand-new.txt'))[1], 'an untracked file shows as added');
     eq(new Set(resources.map(([n]) => n.toString())).size, resources.length, 'a file in both blocks stays two files');
+    // Unstaged first, staged below: VS Code orders the files by path, so the staged versions'
+    // paths are in a folder beside the repository's, which sorts after it, named "[staged] …".
+    eq(resources.map(([, , r]) => r?.scheme), [...unstaged.map(() => 'file'), ...staged.map(() => 'gitmetro')], 'the unstaged block first');
+    const stagedPath = (f) => path.join(`${repo} (staged)`, path.dirname(f), `[staged] ${path.basename(f)}`);
+    ok(staged.every(([n, l, r]) => [n, l, r].every((u) => u.path === stagedPath(query(r).file))), 'staged versions: "<repo> (staged)/…/[staged] <name>"');
+    // A staged version an earlier build made (the working copy's path), as a restored tab keeps it.
+    const old = vscode.Uri.file(path.join(repo, c)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: ':index', file: c, layer: 'staged' }) });
+    eq(await content.provideTextDocumentContent(old), g('show', `:${c}`) + '\n', 'an old staged version is still served');
     const index = staged.find(([, , r]) => query(r).file === c)[2];
     eq(await content.provideTextDocumentContent(index), g('show', `:${c}`) + '\n', 'the staged version is served');
   } finally {
@@ -540,6 +722,40 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
   }
   await send({ type: 'refresh' });
   eq(last('state').state.local, { staged: 0, unstaged: 0 });
+});
+
+test('commit what is staged with the message written in the log; what is not staged stays', async () => {
+  const [a, b] = g('ls-files').split('\n');
+  const start = g('rev-parse', 'HEAD');
+  try {
+    appendFileSync(path.join(repo, a), 'to commit\n');
+    g('add', a);
+    appendFileSync(path.join(repo, b), 'not staged\n');
+    const refused = async (m, why) => {
+      await send({ type: 'commit', ...m });
+      eq(last('committed'), { type: 'committed', ok: false }, why);
+      eq(g('rev-parse', 'HEAD'), start, why);
+      eq(g('diff', '--cached', '--name-only'), a, `${why}: still staged`);
+    };
+    await refused({ root: repo, message: '   ' }, 'a blank message');
+    await refused({ root: `${repo}-other`, message: 'feat: x' }, 'written for another repository');
+    // A hook that refuses: nothing is made, and the same message goes through once it agrees.
+    const hook = path.join(repo, '.git', 'hooks', 'pre-commit');
+    writeFileSync(hook, '#!/bin/sh\necho "lint failed" >&2\nexit 1\n', { mode: 0o755 });
+    await refused({ root: repo, message: 'feat: a summary' }, 'a refusing hook');
+    rmSync(hook);
+    await send({ type: 'commit', root: repo, message: 'feat: a summary\n\nWhy, in a description.' });
+    eq(last('committed'), { type: 'committed', ok: true });
+    eq(g('log', '-1', '--format=%B'), 'feat: a summary\n\nWhy, in a description.');
+    eq(g('diff', '--name-only', 'HEAD~1', 'HEAD'), a, 'only the staged file');
+    eq(g('diff', '--name-only'), b, 'the unstaged change stays');
+    await send({ type: 'commit', root: repo, message: 'nothing to commit' });
+    eq(last('committed'), { type: 'committed', ok: false });
+    ok(vlog.some(([k, m]) => k === 'info' && /Nothing is staged/.test(m)), 'says why');
+  } finally {
+    rmSync(path.join(repo, '.git', 'hooks', 'pre-commit'), { force: true });
+    g('reset', '-q', '--hard', start);
+  }
 });
 
 /** Makes each review VS Code opens an open, active tab, as the review tab looks for it; undo with the result. */
@@ -675,7 +891,8 @@ test('a refresh of the review after a file action never replaces a review asked 
     // An open staged version hears that the index moved.
     await send({ type: 'reviewLocal', focus: true });
     const working = reviewed().resources.find(([, , r]) => r?.scheme === 'file')[2];
-    const index = vscode.Uri.file(path.join(repo, file)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: ':index', file, layer: 'staged' }) });
+    // A staged version's path is in a folder beside the repository's.
+    const index = vscode.Uri.file(path.join(`${repo} (staged)`, path.dirname(file), `[staged] ${path.basename(file)}`)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: ':index', file, layer: 'staged' }) });
     vscode.workspace.textDocuments.push({ uri: index });
     const fired = [];
     const sub = content.onDidChange((u) => fired.push(String(u)));

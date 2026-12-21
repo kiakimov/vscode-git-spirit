@@ -37,6 +37,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('gitmetro.deleteComment', (comment: ReviewComment) => provider.comments.delete(comment)),
     vscode.commands.registerCommand('gitmetro.lineHistory', () => provider.showLineHistory()),
     vscode.commands.registerCommand('gitmetro.revealCommit', (root: unknown, hash: unknown) => typeof root === 'string' && typeof hash === 'string' && provider.revealCommit(root, hash)),
+    // The review tab's own collapse/expand toggle. The toolbar's arguments name its editor group:
+    // without them VS Code's command acts on the active editor, which may be another group's.
+    vscode.commands.registerCommand('gitmetro.collapseAllDiffs', (...args: unknown[]) => vscode.commands.executeCommand('multiDiffEditor.collapseAll', ...args)),
+    vscode.commands.registerCommand('gitmetro.expandAllDiffs', (...args: unknown[]) => vscode.commands.executeCommand('multiDiffEditor.expandAll', ...args)),
+    vscode.commands.registerCommand('gitmetro.wrapDiffLines', () => setDiffWordWrap(true)),
+    vscode.commands.registerCommand('gitmetro.unwrapDiffLines', () => setDiffWordWrap(false)),
   );
   // Log tabs come back after a window reload.
   ctx.subscriptions.push(
@@ -69,6 +75,21 @@ export function activate(ctx: vscode.ExtensionContext): void {
     item,
     vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('gitmetro') && sync()),
   );
+}
+
+/**
+ * Wraps long lines in diffs, or stops, so the review tab needs no horizontal scrolling. VS Code
+ * has no such option for one tab: this sets the user's diffEditor.wordWrap, for every diff.
+ * A workspace's own value would win, and is the project's: it is left alone, and said so.
+ */
+async function setDiffWordWrap(on: boolean): Promise<void> {
+  const config = vscode.workspace.getConfiguration('diffEditor');
+  const own = config.inspect('wordWrap');
+  if (own?.workspaceValue !== undefined || own?.workspaceFolderValue !== undefined) {
+    vscode.window.showInformationMessage(`This workspace's settings set diffEditor.wordWrap to "${own.workspaceFolderValue ?? own.workspaceValue}". Change it there.`);
+    return;
+  }
+  await config.update('wordWrap', on ? 'on' : 'off', vscode.ConfigurationTarget.Global);
 }
 
 export function deactivate(): void {}

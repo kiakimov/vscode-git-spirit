@@ -209,6 +209,30 @@
         "command": "gitmetro.cancelEditComment",
         "title": "Cancel",
         "category": "GitMetro"
+      },
+      {
+        "command": "gitmetro.collapseAllDiffs",
+        "title": "Collapse All Files",
+        "category": "GitMetro",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "gitmetro.expandAllDiffs",
+        "title": "Expand All Files",
+        "category": "GitMetro",
+        "icon": "$(expand-all)"
+      },
+      {
+        "command": "gitmetro.wrapDiffLines",
+        "title": "Wrap Long Lines in Diffs",
+        "category": "GitMetro",
+        "icon": "$(word-wrap)"
+      },
+      {
+        "command": "gitmetro.unwrapDiffLines",
+        "title": "Stop Wrapping Lines in Diffs",
+        "category": "GitMetro",
+        "icon": "$(word-wrap)"
       }
     ],
     "menus": {
@@ -320,6 +344,22 @@
         {
           "command": "gitmetro.cancelEditComment",
           "when": "false"
+        },
+        {
+          "command": "gitmetro.collapseAllDiffs",
+          "when": "false"
+        },
+        {
+          "command": "gitmetro.expandAllDiffs",
+          "when": "false"
+        },
+        {
+          "command": "gitmetro.wrapDiffLines",
+          "when": "config.diffEditor.wordWrap == off || config.diffEditor.wordWrap == inherit && config.editor.wordWrap == off"
+        },
+        {
+          "command": "gitmetro.unwrapDiffLines",
+          "when": "config.diffEditor.wordWrap == on || config.diffEditor.wordWrap == inherit && config.editor.wordWrap != off"
         }
       ],
       "editor/context": [
@@ -411,6 +451,26 @@
           "command": "gitmetro.openWorkingFile",
           "when": "gitmetro.reviewUncommitted && activeEditor == multiDiffEditor && gitmetro.fileState =~ /^(unstaged|partial|untracked|conflicted|staged)$/",
           "group": "navigation@-1"
+        },
+        {
+          "command": "gitmetro.collapseAllDiffs",
+          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && !multiDiffEditorAllCollapsed",
+          "group": "navigation@98"
+        },
+        {
+          "command": "gitmetro.expandAllDiffs",
+          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && multiDiffEditorAllCollapsed",
+          "group": "navigation@98"
+        },
+        {
+          "command": "gitmetro.wrapDiffLines",
+          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && (config.diffEditor.wordWrap == off || config.diffEditor.wordWrap == inherit && config.editor.wordWrap == off)",
+          "group": "navigation@99"
+        },
+        {
+          "command": "gitmetro.unwrapDiffLines",
+          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && (config.diffEditor.wordWrap == on || config.diffEditor.wordWrap == inherit && config.editor.wordWrap != off)",
+          "group": "navigation@99"
         }
       ],
       "comments/commentThread/context": [

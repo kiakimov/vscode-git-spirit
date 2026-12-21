@@ -16,6 +16,8 @@ interface UiState {
   showBody: boolean;
   collapsed: string[];
   filter: LogFilter;
+  /** Commit messages being written, by repository root: kept while the form is closed. */
+  commitDrafts?: Record<string, { summary: string; body: string }>;
 }
 
 const saved = api.getState() as Partial<UiState> | undefined;
@@ -91,6 +93,11 @@ let localSelected = false;
 const fileCounts = new Map<string, number>();
 const countsAsked = new Set<string>();
 let pendingReveal: string | null = null;
+let pendingReview = true; // whether the pending reveal opens the review tab too
+// A new filter went to the host and its log hasn't come yet: a commit to reveal waits for it.
+let awaitingLog = false;
+// Another repository is shown and its state hasn't come yet: `state` still names the old one's branches.
+let stateStale = false;
 let firstLog: boolean | null = null; // true only while handling the first log of this view
 // Put focus back where it was when the view regains it (VS Code focuses the webview, not a control).
 let lastFocus: HTMLElement | null = null;
@@ -130,6 +137,9 @@ app.innerHTML = `
     <span class="chips" id="filters"></span>
     <span class="grow"></span>
     <select class="repo-select" id="repoSelect" title="Repository" aria-label="Repository" hidden></select>
+    <button class="iconbtn" id="tBranch" title="Create a branch at the selected commit and switch to it">${icons.branchAdd}</button>
+    <button class="iconbtn" id="tPull" title="Pull (Fast-Forward)" aria-label="Pull" disabled>${icons.pull}</button>
+    <button class="iconbtn" id="tPush" title="Push" aria-label="Push" disabled>${icons.push}</button>
     <button class="iconbtn" id="tFetch" title="Fetch this repository from its remotes">${icons.fetch}</button>
     <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
     <button class="iconbtn" id="tView" title="View options" aria-haspopup="menu">${icons.eye}</button>
@@ -137,7 +147,8 @@ app.innerHTML = `
   <div class="progress" id="progress"></div>
   <div class="opbar" id="opbar" hidden></div>
   <div class="colhead"><span class="c-msg">Commit</span><span class="c-hash" id="hHash">Hash</span></div>
-  <div class="list" id="list" tabindex="0" role="listbox" aria-label="Commits" aria-multiselectable="true"><div class="spacer" id="spacer"><div class="viewport" id="viewport"></div></div></div>
+  <div class="list" id="list" tabindex="0" role="listbox" aria-label="Commits" aria-multiselectable="true"><div class="spacer" id="spacer"><div class="viewport" id="viewport"></div>
+    <form class="commitbox" id="commitBox" aria-label="Commit the staged changes" hidden></form></div></div>
 </main>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -149,6 +160,13 @@ const spacer = $('spacer');
 const viewport = $('viewport');
 const textFilter = $<HTMLInputElement>('textFilter');
 const repoSelect = $<HTMLSelectElement>('repoSelect');
+const commitBox = $<HTMLFormElement>('commitBox');
+/** The commit form under the uncommitted-changes row is open; it shows while that row does. */
+let commitOpen = false;
+/** The repository a commit from the form is under way in: its button waits for the answer. */
+let committing: string | null = null;
+/** The form's height as last measured. */
+let commitH = 0;
 
 function layout(): void {
   // The saved width is a preference; in a narrow view the branches take at most 30% of it.
@@ -323,9 +341,9 @@ function renderCurrent(): void {
   // The upstream sits on the branch's own line, in small type: the card stays a line shorter.
   el.innerHTML = `
     ${repoName ? `<div class="cur-repo">${icons.mark}<span class="ellip" title="${esc(repoName)}">${esc(repoName)}</span></div>` : ''}
-    <div class="cur-main" data-reveal="${esc(state.head)}" data-tip="${esc(`${name}${cur?.upstream ? ` — tracks ${cur.upstream}` : ''}\nClick to show it in the log`)}">
-      <span class="cur-name">${esc(name)}</span>
-      <span class="cur-track">${cur?.upstream ? `tracks <b>${esc(cur.upstream)}</b>` : state.branch ? 'no upstream' : ''}</span>
+    <div class="cur-main" data-reveal="${esc(state.head)}" data-tip="${esc(`${name}${cur?.upstream ? (cur.gone ? ` — its upstream ${cur.upstream} was deleted on the remote` : ` — tracks ${cur.upstream}`) : ''}\nClick to show it in the log, double-click to review it`)}">
+      <span class="cur-name${cur?.gone ? ' gone' : ''}">${esc(name)}</span>
+      <span class="cur-track">${cur?.upstream ? (cur.gone ? `tracks <s>${esc(cur.upstream)}</s>` : `tracks <b>${esc(cur.upstream)}</b>`) : state.branch ? 'no upstream' : ''}</span>
       ${cur ? trackBadges(cur) : ''}
     </div>
     ${SIDEBAR ? `<button class="btn primary wide" data-act="openLog" title="Open the commit graph in an editor tab">${icons.mark}<span>Open Git Log</span></button>` : ''}
@@ -339,32 +357,36 @@ function renderCurrent(): void {
 $('current').addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
   const btn = t.closest<HTMLButtonElement>('[data-act]');
-  const cur = state?.refs.find((r) => r.current);
+  const cur = currentBranch();
   if (btn) {
     if (btn.dataset.act === 'openLog') post({ type: 'openLog' });
     else if (btn.dataset.act === 'fetch') post({ type: 'fetch' });
     else if (cur) post({ type: 'refAction', action: btn.dataset.act!, ref: cur.full });
     return;
   }
+  // A click selects the current branch's tip; the second click of a double click reviews it.
+  // (e.detail, not dblclick: a re-render between the clicks would swallow the dblclick event.)
   const rev = t.closest<HTMLElement>('[data-reveal]');
-  if (rev) showCommit(rev.dataset.reveal!);
+  if (rev) showCommit(rev.dataset.reveal!, e.detail === 2);
 });
 
-/** In the log: select the commit. In the sidebar: bring up the log tab at that commit. */
-function showCommit(hash: string): void {
-  if (SIDEBAR) post({ type: 'openLog', reveal: hash });
-  else revealCommit(hash);
+/** In the log: select the commit. In the sidebar: bring up the log tab at that commit. `review`: open it in the review tab too. */
+function showCommit(hash: string, review = true): void {
+  if (SIDEBAR) post({ type: 'openLog', reveal: hash, review });
+  else revealCommit(hash, review);
 }
 
 /**
- * Clicking a branch: the log shows only that branch's history (so a local
- * branch behind its upstream doesn't show the commits it hasn't pulled), with its tip selected.
+ * The log shows only that branch's history (so a local branch behind its upstream doesn't show
+ * the commits it hasn't pulled), with its tip selected; `review`: open the tip in the review tab too.
  */
-function showBranch(r: Ref): void {
-  if (SIDEBAR) post({ type: 'openLog', filter: { ...filter, branches: [r.full] }, reveal: r.hash });
+function showBranch(r: Ref, review = true): void {
+  // Already filtered to it (the first click of a double click): no second reload of the same log.
+  const same = filter.branches?.length === 1 && filter.branches[0] === r.full;
+  if (SIDEBAR) post({ type: 'openLog', filter: same ? undefined : { ...filter, branches: [r.full] }, reveal: r.hash, review });
   else {
-    applyFilter({ ...filter, branches: [r.full] });
-    revealCommit(r.hash);
+    if (!same) applyFilter({ ...filter, branches: [r.full] });
+    revealCommit(r.hash, review);
   }
 }
 
@@ -429,7 +451,7 @@ function renderSidebar(): void {
       const label = n.id.startsWith('p:') ? r.name : n.label;
       const elsewhere = r.kind === 'local' && !r.current ? state!.worktrees?.find((w) => w.branch === r.name && !w.current) : undefined;
       const wtBadge = elsewhere ? `<span class="badge wt" title="Checked out in ${esc(elsewhere.path)}">${esc(elsewhere.path.split(/[\\/]/).pop() || '')}</span>` : '';
-      return `<div ${item} class="node ref${r.current ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.name)}"><span class="tw"></span>${mark}<span class="name">${esc(label)}</span>${isPinned(r) && !n.id.startsWith('p:') ? `<span class="muted-ic small">${icons.pin}</span>` : ''}${wtBadge}${trackBadges(r)}</div>`;
+      return `<div ${item} class="node ref${r.current ? ' current' : ''}${r.gone ? ' gone' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.name)}"><span class="tw"></span>${mark}<span class="name">${esc(label)}</span>${isPinned(r) && !n.id.startsWith('p:') ? `<span class="muted-ic small">${icons.pin}</span>` : ''}${wtBadge}${trackBadges(r)}</div>`;
     })
     .join('');
   const active = sideFlat.findIndex((x) => x.node.id === sideSel);
@@ -451,14 +473,17 @@ function sideNode(id: string | undefined) {
   return sideFlat.find((x) => x.node.id === id);
 }
 
-/** Arrow keys only reveal the tip (no reload per key press); a click or Enter filters too. */
+/**
+ * Arrow keys only reveal the tip (no reload per key press); a click filters too. Neither opens
+ * the review tab: a double click or Enter does.
+ */
 function selectSide(id: string, reveal = true, only = false): void {
   sideSel = id;
   renderSidebar();
   refTree.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
   const r = sideNode(id)?.node.ref;
-  if (r && only) showBranch(r);
-  else if (reveal && r) showCommit(r.hash);
+  if (r && only) showBranch(r, false);
+  else if (reveal && r) showCommit(r.hash, false);
 }
 
 refSearch.addEventListener('input', renderSidebar);
@@ -474,11 +499,19 @@ refSearch.addEventListener('keydown', (e) => {
   }
 });
 
+// A double click is the second click with e.detail 2, not a dblclick event: the first click
+// re-renders the tree, and the browser fires no dblclick on a row that was replaced in between.
 refTree.addEventListener('click', (e) => {
   const row = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
   const f = row && sideNode(row.dataset.id);
   if (!f) return;
+  const double = e.detail === 2;
   if (f.node.kind === 'worktree') {
+    const wt = f.node.worktree!;
+    if (double && !wt.current) {
+      post({ type: 'worktree', action: 'open', path: wt.path });
+      return;
+    }
     sideSel = f.node.id;
     renderSidebar();
     return;
@@ -494,18 +527,11 @@ refTree.addEventListener('click', (e) => {
     toggleNode(f.node.id);
     return;
   }
-  selectSide(f.node.id, true, true);
-});
-
-refTree.addEventListener('dblclick', (e) => {
-  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-id]');
-  const wt = row && sideNode(row.dataset.id)?.node.worktree;
-  if (wt && !wt.current) {
-    post({ type: 'worktree', action: 'open', path: wt.path });
-    return;
-  }
-  const r = row && sideNode(row.dataset.id)?.node.ref;
-  if (r) showOnly(r.full);
+  // The first click selected the branch: the second shows it again, now in the review tab too.
+  if (double) {
+    selectSide(f.node.id, false);
+    showBranch(f.node.ref!);
+  } else selectSide(f.node.id, true, true);
 });
 
 refTree.addEventListener('contextmenu', (e) => {
@@ -579,16 +605,37 @@ function refMenu(r: Ref): MenuItem[] {
   const act = (action: string) => () => post({ type: 'refAction', action, ref: r.full });
   const pin: MenuItem = { label: isPinned(r) ? 'Unpin' : 'Pin to Top', run: () => post({ type: 'toggleFavorite', ref: r.full }) };
   const only: MenuItem = { label: 'Show Only This in Log', run: () => showOnly(r.full) };
+  const copy: MenuItem = { label: r.kind === 'tag' ? 'Copy Tag Name' : 'Copy Branch Name', run: act('copyName') };
+  const tagTip: MenuItem = { label: 'Tag Tip…', run: () => post({ type: 'commitAction', action: 'newTag', hashes: [r.hash] }) };
+  const merges: MenuItem[] = [
+    { label: `Merge into ${cur}`, run: act('merge') },
+    { label: `Merge into ${cur} (No Fast-Forward)`, run: act('mergeNoFf') },
+    { label: `Squash Merge into ${cur}`, run: act('mergeSquash') },
+  ];
+  // On the remote's website: a remote branch, or a local one through its upstream.
+  const onWeb = (disabled: boolean): MenuItem[] => [
+    { label: 'Open on Remote', run: act('browse'), disabled },
+    { label: 'Create Pull Request', run: act('createPR'), disabled },
+  ];
+  // What a pull would bring, in the review tab.
+  const incoming: MenuItem = { label: `What's New on ${r.upstream ?? 'Upstream'}`, run: act('compareUpstream'), disabled: !r.behind };
   if (r.kind === 'local' && r.current) {
     return [
       { label: 'Create Branch Here…', run: act('newBranch') },
       { label: 'Diff Against Working Tree', run: act('diffWorktree') },
+      incoming,
       'sep',
       { label: 'Pull (Fast-Forward)', run: act('update'), disabled: !r.upstream },
+      { label: 'Pull (Merge)', run: act('pullMerge'), disabled: !r.upstream || r.gone },
+      { label: 'Pull (Rebase)', run: act('pullRebase'), disabled: !r.upstream || r.gone },
       { label: 'Push', run: act('push') },
       { label: 'Push (Force with Lease)', run: act('forcePush') },
       'sep',
+      ...onWeb(!r.upstream || !!r.gone),
+      'sep',
       { label: 'Rename…', run: act('rename') },
+      tagTip,
+      copy,
       'sep',
       only,
       pin,
@@ -604,14 +651,21 @@ function refMenu(r: Ref): MenuItem[] {
       { label: 'Create Worktree…', run: act('newWorktree') },
       'sep',
       { label: `What's New Since ${cur}`, run: act('compare') },
+      incoming,
       { label: 'Diff Against Working Tree', run: act('diffWorktree') },
       'sep',
-      { label: `Merge into ${cur}`, run: act('merge') },
+      ...merges,
       { label: `Rebase ${cur} onto This`, run: act('rebase') },
       'sep',
       { label: 'Pull (Fast-Forward)', run: act('update'), disabled: !r.upstream },
       { label: 'Push', run: act('push') },
+      { label: 'Push (Force with Lease)', run: act('forcePush') },
+      'sep',
+      ...onWeb(!r.upstream || !!r.gone),
+      'sep',
       { label: 'Rename…', run: act('rename') },
+      tagTip,
+      copy,
       { label: 'Delete Branch', run: act('delete'), key: 'Del', disabled: elsewhere },
       'sep',
       only,
@@ -627,11 +681,16 @@ function refMenu(r: Ref): MenuItem[] {
       { label: `What's New Since ${cur}`, run: act('compare') },
       { label: 'Diff Against Working Tree', run: act('diffWorktree') },
       'sep',
-      { label: `Merge into ${cur}`, run: act('merge') },
+      ...merges,
       { label: `Rebase ${cur} onto This`, run: act('rebase') },
       { label: `Pull into ${cur} (merge)`, run: act('pullMerge'), disabled: !state?.branch },
       { label: `Pull into ${cur} (rebase)`, run: act('pullRebase'), disabled: !state?.branch },
       'sep',
+      { label: 'Fetch Branch', run: act('fetchBranch') },
+      ...onWeb(false),
+      'sep',
+      tagTip,
+      copy,
       { label: 'Delete on Remote…', run: act('delete') },
       'sep',
       only,
@@ -644,9 +703,10 @@ function refMenu(r: Ref): MenuItem[] {
     'sep',
     { label: `What's New Since ${cur}`, run: act('compare') },
     { label: 'Diff Against Working Tree', run: act('diffWorktree') },
-    { label: `Merge into ${cur}`, run: act('merge') },
+    ...merges,
     'sep',
     { label: 'Push Tag', run: act('pushTag') },
+    copy,
     { label: 'Delete Tag', run: act('delete') },
     'sep',
     only,
@@ -688,6 +748,7 @@ function applyFilter(f: LogFilter, send = true): void {
   renderFilters();
   if (send) {
     pendingReveal = null;
+    awaitingLog = true;
     post({ type: 'setFilter', filter: f });
   }
 }
@@ -855,6 +916,32 @@ $('tView').addEventListener('click', () => {
     { label: 'Hash Column', run: toggleUi('showHash'), checked: ui.showHash },
   ]);
 });
+/** The current branch of the repository shown; none while HEAD is detached or its state is on the way. */
+function currentBranch(): Ref | undefined {
+  return stateStale ? undefined : state?.refs.find((r) => r.current);
+}
+
+/** Pull and Push act on the current branch. */
+function renderSyncButtons(): void {
+  const cur = currentBranch();
+  ($('tPull') as HTMLButtonElement).disabled = !cur?.upstream;
+  ($('tPush') as HTMLButtonElement).disabled = !cur;
+}
+
+const onCurrentBranch = (action: 'update' | 'push') => () => {
+  const cur = currentBranch();
+  if (cur) post({ type: 'refAction', action, ref: cur.full });
+};
+$('tPull').addEventListener('click', onCurrentBranch('update'));
+$('tPush').addEventListener('click', onCurrentBranch('push'));
+$('tBranch').addEventListener('click', () => {
+  // From the selected commit (the one last clicked, of several); with none, or the uncommitted row, from HEAD.
+  const hashes = selectedHashes();
+  const focused = rows[cursor]?.hash;
+  const at = localSelected || !hashes.length ? (stateStale ? '' : state?.head) : focused && selected.has(focused) ? focused : hashes[0];
+  if (at) post({ type: 'commitAction', action: 'newBranch', hashes: [at] });
+  else toast('Select a commit to branch from.');
+});
 $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));
@@ -947,7 +1034,7 @@ function pills(hash: string, c: string, max = 2): string {
   for (const r of refs) {
     if (merged.has(r.full)) continue;
     if (r.kind === 'tag') {
-      out.push(`<span class="pill tag" title="tag ${esc(r.name)}">${icons.tag}<span>${esc(r.name)}</span></span>`);
+      out.push(`<span class="pill tag" data-ref="${esc(r.full)}" data-tip="${esc(`tag ${r.name}\nRight-click for tag actions`)}">${icons.tag}<span>${esc(r.name)}</span></span>`);
       continue;
     }
     if (r.kind === 'local' && r.upstream) {
@@ -956,8 +1043,13 @@ function pills(hash: string, c: string, max = 2): string {
     }
     const synced = r.kind === 'local' && r.upstream && merged.has('refs/remotes/' + r.upstream);
     const name = r.kind === 'remote' ? `<span class="dim">${esc(r.name.split('/')[0])}/</span>${esc(r.name.slice(r.name.indexOf('/') + 1))}` : esc(r.name);
+    // A branch whose upstream was deleted on the remote is greyed out (no line colour), with a hint why.
+    const gone = r.kind === 'local' && r.gone;
+    // (data-tip, GitMetro's own hint: Electron on macOS rarely shows a title. It says where the menu is.)
+    const tip = gone ? `${r.name}: its upstream ${r.upstream ?? ''} was deleted on the remote` : `${r.full}${synced ? ` = ${r.upstream}` : ''}`;
+    const look = `data-tip="${esc(`${tip}\nRight-click for branch actions`)}"${gone ? '' : ` style="--c:${c};--head-text:${textOn(c)}"`}`;
     out.push(
-      `<span class="pill ${r.current ? 'head' : r.kind}" style="--c:${c};--head-text:${textOn(c)}" title="${esc(r.full)}${synced ? ` = ${esc(r.upstream!)}` : ''}"><span>${name}</span>${synced ? `<span class="sync" title="Level with ${esc(r.upstream!)}">${icons.cloud}</span>` : ''}</span>`,
+      `<span class="pill ${r.current ? 'head' : r.kind}${gone ? ' gone' : ''}" data-ref="${esc(r.full)}" ${look}><span>${name}</span>${synced ? `<span class="sync" title="Level with ${esc(r.upstream!)}">${icons.cloud}</span>` : ''}</span>`,
     );
   }
   const shown = out.slice(0, max);
@@ -971,21 +1063,24 @@ function pills(hash: string, c: string, max = 2): string {
  */
 const localRows = () => (!SIDEBAR && !filtered && !!state && state.local.staged + state.local.unstaged > 0 ? 1 : 0);
 
-/** The scrollable height of every loaded row, plus the "Loading more…" line. */
-const spacerHeight = () => `${(rows.length + localRows()) * rowH() + (hasMore ? 30 : 0)}px`;
+/** The scrollable height of every loaded row, the commit form and the "Loading more…" line. */
+const spacerHeight = () => `${(rows.length + localRows()) * rowH() + formH() + (hasMore ? 30 : 0)}px`;
 
 /** The uncommitted-changes row: what is staged and unstaged, joined by a dashed line to HEAD below it. */
+/** Where the uncommitted-changes row's station sits: on HEAD's line when HEAD is the first row, else on the first lane. */
+function localStation(): { head: LogRow | undefined; x: number; c: string; width: number } {
+  const head = rows[0]?.hash === state!.head ? rows[0] : undefined;
+  return { head, x: X(head?.graph.lane ?? 0), c: head ? line(head.graph.color) : 'var(--muted)', width: (head?.graph.width ?? 1) * LANE_W + 8 };
+}
+
 function localRowHtml(): string {
   const { staged, unstaged } = state!.local;
   const H = rowH();
   const files = (n: number, what: string) => `${n} ${what} file${n === 1 ? '' : 's'}`;
   const text = [staged ? files(staged, 'staged') : '', unstaged ? files(unstaged, 'unstaged') : ''].filter(Boolean).join(', ');
-  // On HEAD's line when HEAD is the first row, else on the first lane.
-  const head = rows[0]?.hash === state!.head ? rows[0] : undefined;
-  const x = X(head?.graph.lane ?? 0);
-  const c = head ? line(head.graph.color) : 'var(--muted)';
+  const { head, x, c, width } = localStation();
   const svg =
-    `<svg class="g" width="${(head?.graph.width ?? 1) * LANE_W + 8}" height="${H}">` +
+    `<svg class="g" width="${width}" height="${H}">` +
     (head ? `<path d="M${x} ${H / 2}V${H}" stroke="${c}" class="tail"/>` : '') +
     `<circle cx="${x}" cy="${H / 2}" r="4.3" fill="var(--bg)" stroke="${c}" stroke-width="2" stroke-dasharray="2 2"/></svg>`;
   return (
@@ -1011,6 +1106,8 @@ function drawRows(): void {
   if (SIDEBAR) return; // rows are kept only to colour the branch dots
   const H = rowH();
   const top = localRows();
+  // First: an empty or filtered log has no uncommitted-changes row, and so no form under it.
+  placeCommitBox();
   spacer.dataset.rows = String(rows.length);
   // The uncommitted-changes row went away (committed, filtered out): so do its selection and its pending review.
   if (!top && localSelected) {
@@ -1026,15 +1123,17 @@ function drawRows(): void {
     return;
   }
   spacer.style.height = spacerHeight();
-  // Slots are row positions; with the uncommitted-changes row, commit i sits in slot i + 1.
-  const firstSlot = Math.max(0, Math.floor(list.scrollTop / H) - 8);
-  const first = Math.max(0, firstSlot - top);
-  const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight) / H) + 8 - top);
-  const withLocal = top > 0 && firstSlot === 0;
+  // Commit i sits below the uncommitted-changes row and the commit form under it, when shown.
+  const B = formH();
+  const base = top * H + B;
+  const first = Math.max(0, Math.floor((list.scrollTop - base) / H) - 8);
+  const last = Math.min(rows.length, Math.ceil((list.scrollTop + list.clientHeight - base) / H) + 8);
+  const withLocal = top > 0 && first === 0;
   const head = state?.head;
   // Read once: a narrow list shows one ref label per row instead of two.
   const maxPills = list.clientWidth < 700 ? 1 : 2;
-  let html = withLocal ? localRowHtml() : '';
+  // The form is drawn over a gap of its height, outside the rows: redrawing them keeps what is typed.
+  let html = withLocal ? localRowHtml() + (B ? formGapHtml(B) : '') : '';
   for (let i = first; i < last; i++) {
     const r = rows[i];
     const cls = ['row'];
@@ -1059,7 +1158,7 @@ function drawRows(): void {
       `</div>`;
   }
   if (hasMore && last === rows.length) html += `<div class="more">Loading more…</div>`;
-  viewport.style.transform = `translateY(${withLocal ? 0 : (first + top) * H}px)`;
+  viewport.style.transform = `translateY(${withLocal ? 0 : base + first * H}px)`;
   viewport.innerHTML = html;
   if (localSelected && withLocal) list.setAttribute('aria-activedescendant', 'row-local');
   else if (cursor >= first && cursor < last) list.setAttribute('aria-activedescendant', `row-${cursor}`);
@@ -1068,7 +1167,8 @@ function drawRows(): void {
     loadingMore = true;
     post({ type: 'loadMore' });
   }
-  askFileCounts(first, last);
+  // A tall commit form can leave no commit on screen (last below first): ask for none.
+  if (last > first) askFileCounts(first, last);
 }
 
 let countsTimer: number | undefined;
@@ -1093,32 +1193,143 @@ new ResizeObserver(() => {
   renderRows();
 }).observe(list);
 
+// ------------------------------------------------------------ commit form
+
+const commitShown = () => commitOpen && localRows() > 0;
+// Space between the form and the rows above and below it.
+const FORM_GAP_ABOVE = 4;
+const FORM_GAP_BELOW = 8;
+/** The height the commit form takes in the list; 0 while it doesn't show. */
+function formH(): number {
+  return commitShown() ? commitH : 0;
+}
+
+/** The gap the form is drawn over, with the dashed line from the uncommitted changes down to HEAD. */
+function formGapHtml(h: number): string {
+  const { head, x, c, width } = localStation();
+  return `<div class="form-gap" style="height:${h}px">${head ? `<svg class="g" width="${width}" height="${h}"><path d="M${x} 0V${h}" stroke="${c}" class="tail"/></svg>` : ''}</div>`;
+}
+
+const commitDraft = () => ui.commitDrafts?.[currentRepo] ?? { summary: '', body: '' };
+const commitField = <T extends HTMLElement>(name: string) => commitBox.querySelector<T>(`[name="${name}"]`);
+
+/** Opens the form under the uncommitted-changes row, with the message written so far. */
+function openCommitBox(): void {
+  if (stateStale) return;
+  commitOpen = true;
+  const d = commitDraft();
+  const mac = navigator.platform.startsWith('Mac');
+  commitBox.innerHTML = `
+    <div class="cb-head"><span class="cb-title" id="cbTitle"></span><span class="grow"></span>
+      <button type="button" class="iconbtn" data-cb="close" title="Close; the message is kept (Escape)" aria-label="Close">${icons.close}</button></div>
+    <input name="summary" placeholder="Summary" spellcheck="true" autocomplete="off" aria-label="Summary">
+    <textarea name="body" rows="3" placeholder="Description (optional)" spellcheck="true" aria-label="Description"></textarea>
+    <div class="cb-actions"><span class="muted small">${mac ? '⌘' : 'Ctrl+'}Enter to commit</span><span class="grow"></span>
+      <button type="submit" class="mini primary" id="cbCommit">Commit</button></div>`;
+  commitField<HTMLInputElement>('summary')!.value = d.summary;
+  commitField<HTMLTextAreaElement>('body')!.value = d.body;
+  list.scrollTop = 0;
+  drawRows();
+  commitField<HTMLInputElement>('summary')!.focus();
+}
+
+/** Closes the form; what is written stays for next time. */
+function closeCommitBox(): void {
+  commitOpen = false;
+  renderRows();
+  list.focus();
+}
+
+/** Puts the form under the uncommitted-changes row, or hides it, and brings its title and button up to date. */
+function placeCommitBox(): void {
+  const shown = commitShown();
+  commitBox.hidden = !shown;
+  if (!shown) return;
+  commitBox.style.top = `${rowH() + FORM_GAP_ABOVE}px`;
+  // Right of the graph, where the rows' text begins (a row has 4px before its graph).
+  commitBox.style.left = `${localStation().width + 4}px`;
+  const n = state!.local.staged;
+  $('cbTitle').textContent = n ? `Commit ${n} staged file${n === 1 ? '' : 's'} to ${state!.branch || 'detached HEAD'}` : 'Nothing staged to commit';
+  const button = $<HTMLButtonElement>('cbCommit');
+  button.disabled = !!committing || !n || !commitField<HTMLInputElement>('summary')!.value.trim();
+  button.textContent = committing ? 'Committing…' : 'Commit';
+  // While git commits, the message can be read and copied, not changed: what is sent is what it gets.
+  for (const name of ['summary', 'body']) commitField<HTMLInputElement>(name)!.readOnly = committing === currentRepo;
+  commitH = commitBox.offsetHeight + FORM_GAP_ABOVE + FORM_GAP_BELOW;
+}
+
+function commitNow(): void {
+  const summary = commitField<HTMLInputElement>('summary')!.value.trim();
+  const body = commitField<HTMLTextAreaElement>('body')!.value.trim();
+  if (!summary || committing || stateStale || !commitShown() || !state?.local.staged) return;
+  committing = currentRepo;
+  placeCommitBox();
+  post({ type: 'commit', root: currentRepo, message: body ? `${summary}\n\n${body}` : summary });
+}
+
+commitBox.addEventListener('input', () => {
+  ui.commitDrafts = { ...ui.commitDrafts, [currentRepo]: { summary: commitField<HTMLInputElement>('summary')!.value, body: commitField<HTMLTextAreaElement>('body')!.value } };
+  save();
+  placeCommitBox();
+});
+commitBox.addEventListener('submit', (e) => {
+  e.preventDefault();
+  commitNow();
+});
+commitBox.addEventListener('click', (e) => {
+  if ((e.target as Element).closest('[data-cb="close"]')) closeCommitBox();
+});
+// Keys typed here are the form's: not the list's arrows, Enter or copy, around it.
+commitBox.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  // Enter and Escape while an input method composes a character are the input method's.
+  if (e.isComposing) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeCommitBox();
+  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    commitNow();
+  } else if (e.key === 'Enter' && (e.target as Element).matches('input')) {
+    // Enter in the summary goes on to the description, as a new line would; it doesn't commit.
+    e.preventDefault();
+    commitField<HTMLTextAreaElement>('body')!.focus();
+  }
+});
+// The browser's own Cut, Copy and Paste menu, not the commit's.
+commitBox.addEventListener('contextmenu', (e) => e.stopPropagation());
+// A description made taller by hand moves the commits below it.
+new ResizeObserver(() => {
+  if (commitShown() && commitBox.offsetHeight + FORM_GAP_ABOVE + FORM_GAP_BELOW !== commitH) renderRows();
+}).observe(commitBox);
+
 let reviewTimer: number | undefined;
 /**
- * The selection changed. `review`: show it in the review tab, once the keyboard rests for a
- * moment, so arrowing through the list doesn't open every commit on the way.
+ * The selection changed. Selecting doesn't open the review tab: a double click or Enter does.
+ * `review` (a branch's tip shown from the branch list): show it there once the keyboard rests
+ * for a moment.
  */
-function selectionChanged(review = true): void {
+function selectionChanged(review = false): void {
   if (selected.size) localSelected = false;
   renderRows();
   clearTimeout(reviewTimer);
+  if (!review) return;
   const hashes = selectedHashes();
-  if (review && hashes.length) reviewTimer = window.setTimeout(() => post({ type: 'review', hashes }), 250);
+  if (hashes.length) reviewTimer = window.setTimeout(() => post({ type: 'review', hashes }), 250);
 }
 
-/** Selects the uncommitted-changes row and, once the keyboard rests, shows its files in the review tab (`review`). */
-function selectLocal(review = true): void {
+/** Selects the uncommitted-changes row (a double click or Enter reviews its files). */
+function selectLocal(): void {
   selected.clear();
   localSelected = true;
   anchor = cursor = -1;
   ensureVisible(-1);
   renderRows();
   clearTimeout(reviewTimer);
-  if (review) reviewTimer = window.setTimeout(() => post({ type: 'reviewLocal' }), 250);
 }
 
-/** Selects commit i (a range with `extend`, one more with `toggle`). `review`: show it in the review tab. */
-function selectRow(i: number, extend: boolean, toggle: boolean, review = true): void {
+/** Selects commit i (a range with `extend`, one more with `toggle`). */
+function selectRow(i: number, extend: boolean, toggle: boolean): void {
   if (i < 0 || i >= rows.length) return;
   if (toggle) {
     const h = rows[i].hash;
@@ -1136,13 +1347,13 @@ function selectRow(i: number, extend: boolean, toggle: boolean, review = true): 
   }
   cursor = i;
   ensureVisible(i);
-  selectionChanged(review);
+  selectionChanged();
 }
 
 /** Scrolls commit i into view; -1 is the uncommitted-changes row above the first commit. */
 function ensureVisible(i: number, center = false): void {
   const H = rowH();
-  const top = (i + localRows()) * H;
+  const top = i < 0 ? 0 : (i + localRows()) * H + formH();
   const outside = top < list.scrollTop || top + H > list.scrollTop + list.clientHeight;
   if (center) {
     if (outside) list.scrollTop = top - list.clientHeight / 2 + H / 2;
@@ -1151,7 +1362,14 @@ function ensureVisible(i: number, center = false): void {
 }
 
 /** Selects a commit and scrolls to it. `review`: also show it in the review tab. */
-function revealCommit(hash: string, review = true): void {
+function revealCommit(hash: string, review = false): void {
+  // A new filter's log is on its way (clicking a branch filters to it): the commit waits for it,
+  // where it may sit elsewhere or only appear, rather than being looked for in the rows going away.
+  if (awaitingLog) {
+    pendingReveal = hash;
+    pendingReview = review;
+    return;
+  }
   const i = indexOf.get(hash);
   if (i !== undefined) {
     pendingReveal = null;
@@ -1164,6 +1382,7 @@ function revealCommit(hash: string, review = true): void {
   }
   if (hasMore && revealTries < 20) {
     pendingReveal = hash;
+    pendingReview = review;
     revealTries++;
     if (!loadingMore) {
       loadingMore = true;
@@ -1185,18 +1404,29 @@ function toast(msg: string): void {
   toastTimer = window.setTimeout(() => t!.classList.remove('on'), 2600);
 }
 
+// The row a plain press last selected (a hash, or 'local'): a double click opens only that one.
+let lastPressed: string | undefined;
 list.addEventListener('mousedown', (e) => {
   const jump = (e.target as Element).closest?.('[data-jump]');
   if (jump && e.button === 0) {
     e.preventDefault();
     list.focus();
+    lastPressed = undefined;
     revealCommit(jump.getAttribute('data-jump')!);
     return;
   }
   const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
   if (!row || e.button !== 0) return;
+  const id = row.dataset.local !== undefined ? 'local' : rows[+row.dataset.i!]?.hash;
+  const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+  const double = e.detail === 2 && plain && !!id && id === lastPressed;
+  lastPressed = plain ? id : undefined;
   if (row.dataset.local !== undefined) selectLocal();
   else selectRow(+row.dataset.i!, e.shiftKey, e.ctrlKey || e.metaKey);
+  // The second press of a double click on the row the first one selected opens that row (selected
+  // again, in case something else got selected in between) in the review tab, as Enter does.
+  // (e.detail, not dblclick: the rows redraw between the clicks.)
+  if (double) reviewNow();
 });
 
 list.addEventListener('contextmenu', (e) => {
@@ -1205,23 +1435,63 @@ list.addEventListener('contextmenu', (e) => {
   if (!at) return;
   list.focus();
   if (at.el.dataset.local !== undefined) {
-    if (!localSelected) selectLocal(false);
+    if (!localSelected) selectLocal();
     else clearTimeout(reviewTimer);
-    showMenu(at.x, at.y, [{ label: 'Review Changes', run: () => reviewNow(), key: 'Enter' }]);
+    const staged = state?.local.staged ?? 0;
+    showMenu(at.x, at.y, [
+      { label: 'Review Changes', run: () => reviewNow(), key: 'Enter' },
+      'sep',
+      { label: `Commit Staged (${staged})…`, run: openCommitBox, disabled: !staged },
+    ]);
     return;
   }
   const i = +at.el.dataset.i!;
-  // No review on the way: opening it would take the focus and close the menu.
-  if (!selected.has(rows[i].hash)) selectRow(i, false, false, false);
+  // Rows of the previous repository, still drawn until the new log arrives.
+  if (stateStale || !rows[i]) return;
+  // No review on the way (a branch's tip shown from the branch list): opening it would take the focus and close the menu.
+  if (!selected.has(rows[i].hash)) selectRow(i, false, false);
   else clearTimeout(reviewTimer);
   list.focus();
-  showMenu(at.x, at.y, commitMenu());
+  // A branch or tag label gets that ref's own menu, the one the branch list shows.
+  const full = (e.target as Element).closest?.<HTMLElement>('.pill[data-ref]')?.dataset.ref;
+  const ref = full ? state?.refs.find((r) => r.full === full) : undefined;
+  // (Without the branch list's shortcut hints: those keys don't act on the log.)
+  showMenu(at.x, at.y, ref ? refMenu(ref).map((it) => (it === 'sep' ? it : { ...it, key: undefined })) : commitMenu());
 });
 
 /** The selected commits in log order (newest first). One commit, the usual case, without a pass over every row. */
 function selectedHashes(): string[] {
   if (selected.size <= 1) return [...selected];
   return rows.filter((r) => selected.has(r.hash)).map((r) => r.hash);
+}
+
+/**
+ * Switch to a branch on this commit: a local one, or a remote one. A remote branch with no
+ * local branch of its name gets one, tracking it. One whose local branch tracks it from behind
+ * switches to that branch and pulls it up to here; one that has gone another way switches only.
+ * Not the current branch, nor one checked out in another worktree.
+ */
+function switchItems(hash: string): MenuItem[] {
+  const refs = refsByHash.get(hash) ?? [];
+  const elsewhere = (name: string) => !!state?.worktrees?.some((w) => w.branch === name && !w.current);
+  const items: MenuItem[] = [];
+  for (const r of refs) {
+    const to = (ref: Ref, action = 'checkout') => () => post({ type: 'refAction', action, ref: ref.full });
+    if (r.kind === 'local' && !r.current) {
+      items.push({ label: `Switch to ${r.name}`, run: to(r), disabled: elsewhere(r.name) });
+    } else if (r.kind === 'remote') {
+      // The local branch tracking it, whatever its name; or, tracking nothing here, one of its name.
+      const locals = (state?.refs ?? []).filter((x) => x.kind === 'local');
+      const local = locals.find((x) => x.upstream === r.name) ?? locals.find((x) => x.name === r.name.slice(r.name.indexOf('/') + 1));
+      if (!local) items.push({ label: `Switch to ${r.name} (track)`, run: to(r) });
+      else if (!local.current && local.upstream === r.name && local.hash !== r.hash) {
+        // It tracks this one: catch up when it is only behind; otherwise just switch.
+        if (!local.ahead) items.push({ label: `Switch to ${local.name} and Pull (Fast-Forward)`, run: to(local, 'checkoutUpdate'), disabled: elsewhere(local.name) });
+        else items.push({ label: `Switch to ${local.name} (${local.ahead} ahead, ${local.behind ?? 0} behind ${r.name})`, run: to(local), disabled: elsewhere(local.name) });
+      }
+    }
+  }
+  return items;
 }
 
 function commitMenu(): MenuItem[] {
@@ -1238,6 +1508,9 @@ function commitMenu(): MenuItem[] {
   return [
     { label: 'Review Changes', run: () => reviewNow(), key: 'Enter' },
     'sep',
+    ...(one ? switchItems(hashes[0]) : []),
+    { label: 'Check Out Commit (Detached)', run: act('checkout'), disabled: !one },
+    'sep',
     { label: `Copy Hash${n}`, run: act('copyHash'), key: 'Ctrl+C' },
     { label: 'Copy Message', run: act('copySubject') },
     { label: 'Open on Remote', run: act('browse'), disabled: !one },
@@ -1250,7 +1523,6 @@ function commitMenu(): MenuItem[] {
     { label: 'Create Branch Here…', run: act('newBranch'), disabled: !one },
     { label: 'Create Worktree Here…', run: act('newWorktree'), disabled: !one },
     { label: 'Tag This Commit…', run: act('newTag'), disabled: !one },
-    { label: 'Check Out Commit (Detached)', run: act('checkout'), disabled: !one },
     { label: 'Diff Against Working Tree', run: act('compareWithLocal'), disabled: !one },
     'sep',
     { label: `Move ${state?.branch || 'HEAD'} Here (Reset)…`, run: act('reset'), disabled: !one },
@@ -1416,6 +1688,10 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
         // A highlighted repository row follows the repository now shown, so the list never
         // highlights one repository while the current-branch card shows another.
         if (sideSel.startsWith('r:')) sideSel = 'r:' + currentRepo;
+        // The commit form belongs to the repository it was opened for; its message stays as a draft.
+        // Hidden now, not at the next redraw: nothing typed or sent may land in this repository.
+        commitOpen = false;
+        commitBox.hidden = true;
         (ui as UiState & { root?: string }).root = currentRepo; // lets a restored tab find its repository
         save();
         rows = [];
@@ -1423,13 +1699,22 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
         selected.clear();
         localSelected = false;
         clearTimeout(reviewTimer); // a review asked for in the other repository stays there
+        pendingReveal = null;
+        awaitingLog = false;
+        stateStale = true;
+        renderSyncButtons();
         fileCounts.clear();
         countsAsked.clear();
         emptyMessage = '';
       }
       repoSelect.hidden = repos.length < 2;
-      repoSelect.innerHTML = repos.map((r) => `<option value="${esc(r.root)}"${r.root === currentRepo ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
-      repoSelect.title = currentRepo;
+      // [?] after the name marks a repository with uncommitted files (a native list: plain text only).
+      repoSelect.innerHTML = repos
+        .map((r) => `<option value="${esc(r.root)}"${r.root === currentRepo ? ' selected' : ''}${r.dirty ? ` aria-label="${esc(r.name)}, uncommitted changes"` : ''}>${esc(r.name)}${r.dirty ? ' [?]' : ''}</option>`)
+        .join('');
+      repoSelect.title = `${currentRepo}${repos.find((r) => r.root === currentRepo)?.dirty ? '\n[?] Uncommitted changes' : ''}`;
+      // The hint handler copies the title here only on hover: keep a screen reader's description current.
+      repoSelect.setAttribute('aria-description', repoSelect.title);
       renderSidebar();
       return;
     case 'settings':
@@ -1440,7 +1725,9 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       return;
     case 'state':
       state = m.state;
+      stateStale = false;
       indexRefs();
+      renderSyncButtons();
       renderOperation();
       renderSidebar();
       renderFilters();
@@ -1460,6 +1747,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
         rows = m.rows;
         indexOf = new Map(rows.map((r, i) => [r.hash, i]));
         revealTries = 0;
+        awaitingLog = false;
         // Counts that never came (git failed) are asked again after a reload; those known stay.
         countsAsked.clear();
         // The filter hid some selected commits: they leave the selection, the review tab stays as it is.
@@ -1469,13 +1757,28 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       }
       renderRows();
       renderSidebar();
-      if (pendingReveal) revealCommit(pendingReveal);
+      if (pendingReveal) revealCommit(pendingReveal, pendingReview);
       // Open on HEAD, ready for the keyboard; the review tab waits until a commit is chosen.
       else if (firstLog && !SIDEBAR && !selected.size && state?.head && indexOf.has(state.head)) {
         revealCommit(state.head, false);
-        list.focus();
+        if (!commitBox.contains(document.activeElement)) list.focus();
       }
       return;
+    case 'committed': {
+      // Made: its message is done with, and so is the form. The keyboard goes to the list only
+      // from the form, not from wherever it went meanwhile.
+      const typing = commitBox.contains(document.activeElement);
+      if (m.ok && committing && ui.commitDrafts) {
+        delete ui.commitDrafts[committing];
+        save();
+      }
+      const closed = m.ok && committing === currentRepo;
+      if (closed) commitOpen = false;
+      committing = null;
+      renderRows();
+      if (closed && typing) list.focus();
+      return;
+    }
     case 'local':
       if (state) state.local = m.local;
       renderRows();
@@ -1488,7 +1791,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       $('progress').classList.toggle('on', m.busy);
       return;
     case 'reveal':
-      if (!SIDEBAR) revealCommit(m.hash);
+      if (!SIDEBAR) revealCommit(m.hash, m.review !== false);
       return;
     case 'setFilter':
       applyFilter({ ...m.filter });

@@ -112,6 +112,9 @@ body.narrow .btn span { display: none; }
 .node .tw, .section .tw { width: 14px; flex: none; color: var(--muted); display: flex; }
 .node .tw .ic, .section .tw .ic { width: 14px; }
 .node .name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.node.ref.gone .name, .cur-name.gone { color: var(--muted); }
+/* Selected, it takes the selection's colours like the rest of the row. */
+.node.ref.gone.sel .name { color: inherit; }
 .node.current .name { font-weight: 600; }
 .muted-ic { color: var(--muted); display: flex; }
 .muted-ic .ic { width: 14px; }
@@ -136,7 +139,10 @@ body.narrow .btn span { display: none; }
 .list:focus .row.sel { background: var(--sel); color: var(--sel-fg); }
 .row svg.g { flex: none; display: block; overflow: visible; }
 .row .ln { fill: none; stroke-width: 2.2; stroke-linecap: round; }
-.row .tail { fill: none; stroke-width: 2; stroke-dasharray: 2 3; opacity: 0.75; }
+.row .tail, .form-gap .tail { fill: none; stroke-width: 2; stroke-dasharray: 2 3; opacity: 0.75; }
+/* Under the uncommitted-changes row, behind the commit form: the dashed line goes on, as in a row. */
+.form-gap { padding-left: 4px; }
+.form-gap svg.g { display: block; overflow: visible; }
 .row .hit { fill: none; stroke: transparent; stroke-width: 10; }
 .row .jump { cursor: pointer; }
 .row .jump:hover .tail { opacity: 1; stroke-dasharray: none; }
@@ -174,6 +180,10 @@ body.narrow .btn span { display: none; }
 .pill.tag { --c: var(--warn); border-radius: 4px; }
 .pill.tag .ic { width: 12px; }
 .pill.more { --c: var(--muted); }
+/* A local branch whose upstream was deleted on the remote: grey border and fill instead of its
+   line's colour, the text kept readable. */
+.pill.gone { --c: var(--muted); color: var(--fg); }
+.pill.head.gone { color: var(--fg); background: color-mix(in srgb, var(--muted) 35%, transparent); }
 .pill .sync { display: inline-flex; opacity: 0.85; }
 .pill .sync .ic { width: 12px; }
 
@@ -182,6 +192,8 @@ body.narrow .btn span { display: none; }
 .menu .item, .popup .item { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
 .menu .item span, .popup .item span { overflow: hidden; text-overflow: ellipsis; }
 .menu .item:hover, .menu .item.hot, .popup .item:hover, .popup .item.hot { background: var(--menu-sel); color: var(--vscode-menu-selectionForeground, inherit); }
+/* A long menu in a short view (the bottom panel) scrolls rather than running off the screen. */
+.menu { max-height: calc(100vh - 4px); overflow-y: auto; }
 .menu .item.disabled { opacity: 0.4; pointer-events: none; }
 /* The menu and its items take the focus for screen readers; .hot already shows the item. */
 .menu:focus, .menu .item:focus { outline: none; }
@@ -217,6 +229,16 @@ body.narrow .btn span { display: none; }
 .mini.primary:hover { background: var(--vscode-button-hoverBackground, var(--accent)); }
 .mini.danger:hover { border-color: var(--deleted); color: var(--deleted); }
 .mini:disabled { opacity: 0.45; cursor: default; }
+
+/* The commit form, in the list under the uncommitted-changes row, like a comment on a line of code. */
+.commitbox { position: absolute; right: 8px; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--bg-raised); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); }
+.commitbox input, .commitbox textarea { user-select: text; font: inherit; color: var(--fg); background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 4px; padding: 4px 6px; outline: none; }
+.commitbox textarea { resize: vertical; min-height: 44px; }
+.commitbox input:focus, .commitbox textarea:focus { border-color: var(--accent); }
+.commitbox input::placeholder, .commitbox textarea::placeholder { color: var(--muted); }
+.cb-head, .cb-actions { display: flex; align-items: center; gap: 6px; }
+.cb-title { font-weight: 600; }
+.cb-head .iconbtn { width: 20px; height: 20px; }
 body.narrow .cf-why { display: none; }
 
 /* ----------------------------------------------------- activity-bar mode */

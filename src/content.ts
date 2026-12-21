@@ -33,9 +33,21 @@ export interface Change {
 export function revUri(root: string, ref: string, file: string, change?: Change, layer?: Layer): vscode.Uri {
   if (ref === WORKTREE) return vscode.Uri.file(path.join(root, file));
   const q: Query = { root, ref, file, ...(change ? { change } : {}), ...(layer ? { layer } : {}) };
-  // The working copy's own path, as VS Code's Git does: the editor picks the language from it, and
-  // a diff against the working copy (or between two versions) shows one file, not a rename.
-  return vscode.Uri.file(path.join(root, file)).with({ scheme: SCHEME, query: JSON.stringify(q) });
+  // The working copy's own path, as VS Code's Git does (a staged version's differs, see ownPath): the
+  // editor picks the language from it, and a diff against the working copy (or between two
+  // versions) shows one file, not a rename.
+  return vscode.Uri.file(ownPath(root, file, layer)).with({ scheme: SCHEME, query: JSON.stringify(q) });
+}
+
+/**
+ * A version's path: the working copy's, or for the staged changes "[staged] <name>" in a folder
+ * named after the repository's, beside it. VS Code orders the review tab's files by path: the
+ * staged ones come after all the others, and the name, which a narrow tab never cuts, says staged.
+ * (A language known by the whole file name, a Dockerfile, isn't recognised there: the extension is.)
+ */
+function ownPath(root: string, file: string, layer?: unknown): string {
+  if (layer !== 'staged') return path.join(root, file);
+  return path.join(`${path.resolve(root)} (staged)`, path.dirname(file), `[staged] ${path.basename(file)}`);
 }
 
 /** A file version's repository, revision, file and raw query, read from a URI GitMetro made. */
@@ -71,8 +83,9 @@ export function readRevision(uri: vscode.Uri): Revision | undefined {
   if (!q || typeof q.root !== 'string' || typeof q.ref !== 'string' || (q.ref !== INDEX && !isSafeRev(q.ref))) return undefined;
   const file = q.file === undefined ? uri.path.slice(1) : q.file;
   if (!isRepoPath(file)) return undefined;
-  const own = vscode.Uri.file(path.join(q.root, file));
-  if (q.file !== undefined && (driveCase(uri.path) !== driveCase(own.path) || uri.authority !== own.authority)) return undefined;
+  // A staged version made by an earlier build, as a restored tab keeps it, has the working copy's path.
+  const owns = [ownPath(q.root, file, q.layer), ...(q.layer === 'staged' ? [path.join(q.root, file)] : [])].map((p) => vscode.Uri.file(p));
+  if (q.file !== undefined && !owns.some((own) => driveCase(uri.path) === driveCase(own.path) && uri.authority === own.authority)) return undefined;
   // A repository's top folder: git reads the file from the top, so a folder inside the repository
   // as the root would show another file than the one named.
   if (!existsSync(path.join(q.root, '.git'))) return undefined;

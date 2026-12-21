@@ -104,6 +104,8 @@ const H = `(() => {
     authors: () => rows().map((r) => r.querySelector('.meta .author')?.textContent.trim()),
     selected: () => rows().filter((r) => r.classList.contains('sel')).map(subj),
     async select(text, o) { fire(await findRow(text), 'mousedown', o); await frame(); return true; },
+    // Enter in the list: the selection opens in the review tab.
+    async reviewSelection() { document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await frame(); return true; },
     // Right-click alone, as a user does: the log selects the row itself. (Selecting first would
     // re-render the rows and leave us holding a detached element.)
     async rowMenu(text, label) { fire(await findRow(text), 'contextmenu'); await menu(label); return true; },
@@ -114,7 +116,7 @@ const H = `(() => {
     chipText: (which) => document.querySelector('[data-f="' + which + '"]')?.textContent.trim(),
     jumps: () => [...document.querySelectorAll('.row .jump')].map((j) => j.getAttribute('data-jump')),
     async jump(i) { fire(document.querySelectorAll('.row .jump')[i], 'mousedown'); await frame(); return true; },
-    async refClick(name, type = 'click') { fire(ref(name), type); await frame(); return true; },
+    async refClick(name, type = 'click', o) { fire(ref(name), type, o); await frame(); return true; },
     async refMenu(name, label) { fire(ref(name), 'contextmenu'); await menu(label); return true; },
     refs: () => [...document.querySelectorAll('#refTree .node.ref')].map((n) => n.getAttribute('title')),
     async openSection(id) { const s = document.querySelector('.section[data-id="' + id + '"]'); if (s && s.querySelector('.tw .ic path')?.getAttribute('d')?.startsWith('m6 4')) s.click(); await frame(); return true; },
@@ -227,8 +229,12 @@ try {
     for (const r of ['main', 'feature/offline-sync', 'origin/feature/sharing', 'v1.0.1']) ok(refs.includes(r), `missing ${r} in ${refs.join(', ')}`);
   });
 
-  await check('selecting a commit opens its changes in the review tab, beside the log', async () => {
+  await check('a double click on a commit opens its changes in the review tab, beside the log; a click only selects it', async () => {
     await gm(log, `select('Drag images into a note')`);
+    await sleep(800);
+    ok(!(await vs.editorTabs()).some((t) => t.startsWith(reviewTitle(':/Drag images into a note'))), 'a single click opened the review');
+    // The second press of a double click, as the browser sends it.
+    await gm(log, `select('Drag images into a note', { detail: 2 })`);
     await reviewOpen(reviewTitle(':/Drag images into a note'));
     // The editor renders empty lines before the content arrives: wait for the text itself.
     await waitFor(async () => (await diffText()).includes('// Drag images into a note'), { what: 'diff contents' });
@@ -237,6 +243,7 @@ try {
 
   await check('a merge commit is reviewed against its first parent', async () => {
     await gm(log, `select("Merge branch 'release/1.0' back into main")`);
+    await gm(log, 'reviewSelection()');
     // The newest such merge on any branch: the first match in the log.
     const m = git('log', '-1', '--date-order', '--branches', '--remotes', '--format=%H', '--grep', "Merge branch 'release/1.0' back into main");
     await reviewOpen(reviewTitle(m));
@@ -246,6 +253,7 @@ try {
     await gm(log, `select('Remember the last opened note')`);
     await gm(log, `select('Keyboard shortcut to pin a note', { ctrlKey: true })`);
     await waitFor(async () => (await gm(log, 'selected()')).length === 2, { what: 'two selected' });
+    await gm(log, 'reviewSelection()');
     await reviewOpen('2 commits:');
   });
 
@@ -318,7 +326,8 @@ try {
   });
 
   await check('double-clicking a branch shows only that branch', async () => {
-    await gm(side, `refClick('feature/tags', 'dblclick')`);
+    // The second click of a double click, as the browser sends it (no dblclick: the tree re-renders between clicks).
+    await gm(side, `refClick('feature/tags', 'click', { detail: 2 })`);
     await waitFor(async () => (await gm(log, 'total()')) === count('feature/tags'), { what: 'branch-only log' });
     ok((await gm(log, `chipText('branch')`)).includes('feature/tags'), 'branch chip not set');
     await gm(log, `clearChip('branch')`);

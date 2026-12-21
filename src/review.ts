@@ -90,12 +90,13 @@ export class ReviewTab implements vscode.Disposable {
 
   /**
    * Shows the open review again with new files (a file was staged): where it is, in the same
-   * layout. Only if nothing else was asked for or shown since `mark`: that one wins.
+   * layout. Only if nothing else was asked for or shown since `mark`: that one wins. `refocus`:
+   * puts the keyboard back where it was (a commit made in the log), instead of in the tab.
    */
-  refresh(resources: ReviewResource[], since: ReviewMark): Promise<void> {
+  refresh(resources: ReviewResource[], since: ReviewMark, refocus?: () => void): Promise<void> {
     const last = this.shown;
     if (!last || last !== since.shown || this.issued !== since.issued || !this.find()) return Promise.resolve();
-    return this.open({ ...last, ticket: this.reserve(), resources, logColumn: undefined, focus: true, keepLayout: true, refocus: () => {} });
+    return this.open({ ...last, ticket: this.reserve(), resources, logColumn: undefined, focus: !refocus, keepLayout: true, refocus: refocus ?? (() => {}) });
   }
 
   /** Whether the open review tab shows this file version (or working copy). */

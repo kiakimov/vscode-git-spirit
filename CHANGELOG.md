@@ -6,11 +6,18 @@
   `kiakimov.gitmetro`. Uninstall `heyliam.gitmetro` before installing this one.
   VS Code keeps workspace state per extension ID, so pin your branches again and pick the
   repository again if you use several. `gitmetro.*` settings stay as they are.
-- The commit inspector is gone. A selected commit opens in a review tab beside the log: VS
-  Code's multi-file diff editor with every changed file, a file list, collapse and expand
-  all, side-by-side or inline diffs, and Open File. Selecting another commit updates the same
-  tab; `Enter` moves the keyboard into it. Files start collapsed. A merge commit shows its
+- The commit inspector is gone. A commit double-clicked (or selected, then `Enter`) opens in a
+  review tab beside the log: VS Code's multi-file diff editor with every changed file, a file
+  list, collapse and expand all, side-by-side or inline diffs, and Open File. Selecting a
+  commit alone, by mouse or keyboard, leaves the tab as it is; opening another commit shows
+  it in the same tab. Files start collapsed. A merge commit shows its
   changes against the first parent. Diff Against Working Tree and branch comparisons open there too.
+- The review tab's toolbar has a collapse/expand toggle: it collapses every file, or expands them
+  all once they are collapsed (VS Code's own pair of buttons, when not hidden, does the same).
+- The review tab's toolbar has a wrap button: long lines wrap, so the tab needs less sideways
+  scrolling. It toggles the user setting `diffEditor.wordWrap`, which every diff follows (VS Code
+  has no option for one tab). A workspace's own value is left alone, with a message saying so;
+  language or folder settings still win.
 - Inside the review tab, the editor's context menu shows the file's history, opens that
   version, restores it to the working tree, or (on the right side) cherry-picks the file's
   change. The "In branches" list went with the inspector; images show as binary files.
@@ -21,14 +28,51 @@
 - The toolbar fits on one line: one Filter button takes the place of the Branch, Author, Date
   and Path chips, and only the filters set show as chips. Clear All Filters clears them at once
   and keeps a search still being typed.
+- In the branch list, a click shows the branch with its tip selected, without opening the
+  review tab; a double click or `Enter` opens the tip there too. The current branch card
+  selects HEAD on a click and reviews it on a double click. Double clicks in the list now work: the list redraws between the two clicks,
+  which used to swallow them; that also opens a worktree on a double click. Clicking one branch
+  after another no longer says the tip is hidden by the filters, and the tip is scrolled to
+  where the filtered log shows it.
+- A local branch's menu force pushes (with lease) any branch, not only the current one.
+- Right-clicking a branch or tag label in the log opens that ref's menu, the one the branch
+  list shows (delete, rename, merge, push and the rest); the rest of the row keeps the commit's
+  menu.
+- A local branch whose upstream was deleted on the remote is greyed out: its name in the branch
+  list and on the current branch card, and its label in the log (the hint says why). The card
+  strikes out the upstream's name.
+- More in the branch menus: Copy Branch Name (Copy Tag Name), Tag Tip…, Merge (No
+  Fast-Forward) and Squash Merge besides Merge, Pull (Merge) and Pull (Rebase) for the current
+  branch besides Pull (Fast-Forward), Fetch Branch for a remote branch, What's New on the
+  upstream (what a pull would bring as of the last fetch, in the review tab), and Open on
+  Remote and Create Pull Request on GitHub, GitLab or Bitbucket. A long menu scrolls in a
+  short view.
+- Security: a remote can publish a branch or tag named like a git option (`--upload-pack=…`).
+  Branch and tag actions now give git full ref names and refspecs (`refs/heads/…`), and take a
+  remote branch's remote from the configured remotes, so such a name never reaches git as an
+  option. Merges and rebases name the branch in full, so a tag of the same name isn't merged
+  instead. A pull of the current branch checks it is still current and uses its configured
+  upstream. GitLab and Bitbucket links are chosen by the host name only.
+- The log's toolbar pulls (fast-forward) and pushes the current branch, and creates a branch at
+  the selected commit (or HEAD). A commit's menu switches to a branch on it, or to a remote
+  branch with no local one yet (tracking it), above Check Out Commit (Detached). For a remote
+  branch whose local branch tracks it from behind, Switch to … and Pull (Fast-Forward) switches
+  to the local branch and brings it up to the remote one.
 - Menus take the keyboard focus and tell screen readers what they hold and which options are
   on; closing one puts the focus back where it was. Tab closes a menu, and the first ↑ goes
   to its last item.
 - Buttons show hover hints again. Electron on macOS rarely shows native title tooltips in
   webviews, so GitMetro draws its own. Fetch says it fetches this repository from its remotes.
 - Files not committed yet show as a row at the top ("1 staged file, 7 unstaged files", and the
-  branch); selecting it reviews what is staged, then what is not, untracked files included.
-- A review that just follows the selection opens at most 300 files; `Enter` opens any number.
+  branch); a double click or `Enter` reviews what is not staged (untracked files included), and
+  below it what is. A staged file shows as `[staged] <name>`, in `<repository> (staged)`;
+  a file with both kinds of change shows in both.
+- Commit Staged (N)… in that row's menu opens a form in the log, under the row, like a comment on
+  a line of code: a summary, a description and Commit (`Cmd+Enter` / `Ctrl+Enter`). It is not a
+  dialog, so you can go and copy something meanwhile; closed, it keeps the message, for each
+  repository. It commits what is staged and only that, with the repository's hooks.
+- A commit shown in the review tab without the keyboard moving there (a branch's tip
+  double-clicked in the branch list) opens at most 300 files; `Enter` in the log opens any number.
 - Restore This Version replaces the working copy only: what is staged stays.
 - The current branch and repository in the side bar line up with the rest: the current-branch
   card's padding and border no longer leak onto them.
@@ -42,9 +86,11 @@
 - A file version's URI must name the file it shows: one naming another file in its query, or
   leaving the repository with `..\`, is refused.
 - File versions carry the working copy's path, so a diff against the working copy shows one
-  file, not a rename with the name struck through.
+  file, not a rename with the name struck through. Staged versions in the review of
+  uncommitted changes are the exception: `<repository> (staged)/…/[staged] <name>`, so they sort
+  last and read as staged.
 - A blue dot marks a repository with files not committed yet: by its name in the repository
-  list and on its log tab's icon.
+  list and on its log tab's icon. The log toolbar's repository list puts [?] after its name.
 - The current-branch card is a line shorter: the upstream ("tracks origin/…") sits in small
   type on the branch's own line.
 - In a narrow list, the conflict buttons wrap under the file name instead of hiding it.

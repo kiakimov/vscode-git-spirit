@@ -162,7 +162,10 @@ export type ToHost =
   | { type: 'pickDate' }
   | { type: 'conflict'; action: 'open' | 'ours' | 'theirs' | 'resolved'; path: string }
   | { type: 'operation'; action: 'continue' | 'skip' | 'abort' }
-  | { type: 'openLog'; reveal?: string; filter?: LogFilter }
+  /** Commit what is staged in this repository (the one the view shows), with this message. */
+  | { type: 'commit'; root: string; message: string }
+  /** `review: false` selects the revealed commit without opening it in the review tab. */
+  | { type: 'openLog'; reveal?: string; filter?: LogFilter; review?: boolean }
   | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string };
 
 // extension -> webview
@@ -175,8 +178,11 @@ export type ToView =
   /** The uncommitted-files counts changed, and nothing else needed reloading. */
   | { type: 'local'; local: { staged: number; unstaged: number } }
   | { type: 'busy'; busy: boolean }
+  /** The commit asked for is made (`ok`), or not: refused, failed or cancelled. */
+  | { type: 'committed'; ok: boolean }
   | { type: 'error'; message: string }
-  | { type: 'reveal'; hash: string }
+  /** `review: false`: select the commit only; the review tab stays as it is. */
+  | { type: 'reveal'; hash: string; review?: boolean }
   | { type: 'setFilter'; filter: LogFilter }
   /** Another view of the same repository changed the filter: show it, don't send it back. */
   | { type: 'filterSync'; filter: LogFilter }
