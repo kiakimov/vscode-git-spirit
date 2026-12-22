@@ -60,6 +60,15 @@ export interface Ref {
 
 export type Palette = 'metro' | 'atom';
 
+/** What each commit row of the log shows: one choice for every log tab of the workspace. */
+export interface LogViewOptions {
+  showHash: boolean;
+  /** Author and date on a small line under each commit subject. */
+  showMeta: boolean;
+  /** The commit's description, when it has one, on a small line under its subject. */
+  showBody: boolean;
+}
+
 export type OperationKind = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'am' | 'conflicts';
 
 export interface Conflict {
@@ -202,7 +211,9 @@ export type ToHost =
   /** Open this repository's page on its remote's website. */
   | { type: 'openRemote'; root: string }
   /** Open a GitHub Actions run the side bar lists in the browser: its failed job's log when it failed. */
-  | { type: 'openRun'; id: number };
+  | { type: 'openRun'; id: number }
+  /** The View menu changed what commit rows show: every log tab of the workspace follows. */
+  | { type: 'setViewOptions'; view: LogViewOptions };
 
 // extension -> webview
 export type ToView =
@@ -212,8 +223,8 @@ export type ToView =
    * `underRepos`: under each repository of the Repositories section, when it is shown.
    */
   | { type: 'actions'; groups: ActionGroup[]; underRepos: boolean }
-  /** `varro`: Varro is installed, so the repository menu offers a new chat there. */
-  | { type: 'settings'; palette: Palette; varro: boolean }
+  /** `varro`: Varro is installed, so the repository menu offers a new chat there. `view`: what commit rows show. */
+  | { type: 'settings'; palette: Palette; varro: boolean; view: LogViewOptions }
   | { type: 'state'; state: RepoState }
   | { type: 'log'; rows: LogRow[]; append: boolean; hasMore: boolean; filtered: boolean }
   | { type: 'fileCounts'; counts: Record<string, number> }

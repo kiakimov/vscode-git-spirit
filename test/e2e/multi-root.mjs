@@ -154,6 +154,24 @@ try {
     ok(after === before, `app log changed: ${before} -> ${after}`);
   });
 
+  await check("the View menu of one log tab changes the other repository's log tab too", async () => {
+    const metaLines = async (ctx) => vs.eval(`document.querySelectorAll('#viewport .row .meta').length`, ctx);
+    const toggleMeta = async () => {
+      await vs.showLogTab('app');
+      const appLog = await logOf('Tests for the offline queue');
+      await vs.eval(`document.getElementById('tView').click()`, appLog);
+      await vs.eval(`[...document.querySelectorAll('.menu .item')].find((i) => i.textContent.includes('Author and Date')).click()`, appLog);
+      await vs.showLogTab('docs');
+      return logOf('Docs tweak');
+    };
+    await vs.showLogTab('docs');
+    ok((await metaLines(await logOf('Docs tweak'))) > 0, 'docs shows author and date by default');
+    let docsLog = await toggleMeta();
+    await waitFor(async () => (await metaLines(docsLog)) === 0, { what: 'docs hides author and date' });
+    docsLog = await toggleMeta();
+    await waitFor(async () => (await metaLines(docsLog)) > 0, { what: 'docs shows author and date again' });
+  });
+
   // GITMETRO_E2E_OUT keeps the screenshot after a passing run (the profile is removed).
   const shot = path.join(process.env.GITMETRO_E2E_OUT ?? root, 'multi-root.png');
   await vs.screenshot(shot);

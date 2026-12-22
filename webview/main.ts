@@ -1,4 +1,4 @@
-import type { ActionGroup, ActionRun, LogFilter, LogRow, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
+import type { ActionGroup, ActionRun, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
 import { icons } from './icons';
 import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker } from './ui';
 
@@ -7,11 +7,6 @@ const api = acquireVsCodeApi();
 const post = (m: ToHost) => api.postMessage(m);
 
 interface UiState {
-  showHash: boolean;
-  /** Author and date on a small line under each commit subject. */
-  showMeta: boolean;
-  /** The commit's description, when it has one, on a small line under its subject. */
-  showBody: boolean;
   collapsed: string[];
   filter: LogFilter;
   /** Commit messages being written, by repository root: kept while the form is closed. */
@@ -22,21 +17,20 @@ interface UiState {
 
 const saved = api.getState() as Partial<UiState> | undefined;
 const ui: UiState = {
-  showHash: false,
-  showMeta: true,
-  showBody: true,
   collapsed: ['s:tags'],
   filter: {},
   ...(saved ?? {}),
 };
 const save = () => api.setState(ui);
+/** What commit rows show: one choice for every log tab of the workspace, which the host keeps and sends. */
+let view: LogViewOptions = { showHash: false, showMeta: true, showBody: false };
 
 /** 'sidebar': the side bar view, branches only. Otherwise a log tab: the log only. */
 const SIDEBAR = document.body.dataset.mode === 'sidebar';
 document.body.classList.toggle('mode-sidebar', SIDEBAR);
 
 /** Commit row height: the subject, plus a small line each for the description and for the author and date. */
-const rowH = () => 26 + (ui.showBody ? 14 : 0) + (ui.showMeta ? 14 : 0);
+const rowH = () => 26 + (view.showBody ? 14 : 0) + (view.showMeta ? 14 : 0);
 const LANE_W = 16;
 // Line colours. 'metro': saturated, readable on light and dark alike.
 // 'atom': Atom's One Dark syntax colours, or One Light in a light theme.
@@ -171,7 +165,7 @@ let committing: string | null = null;
 let commitH = 0;
 
 function layout(): void {
-  $('hHash').hidden = !ui.showHash;
+  $('hHash').hidden = !view.showHash;
   document.body.style.setProperty('--row', `${rowH()}px`);
   if (!SIDEBAR) document.body.classList.toggle('narrow', list.clientWidth < 640);
 }
@@ -945,23 +939,32 @@ textFilter.addEventListener('keydown', (e) => {
 $('tRegex').addEventListener('click', () => applyFilter({ ...filter, regex: !filter.regex }, !!filter.text));
 $('tCase').addEventListener('click', () => applyFilter({ ...filter, matchCase: !filter.matchCase }, !!filter.text));
 
-const toggleUi = (key: 'showHash' | 'showMeta' | 'showBody') => () => {
-  // The row height can change: keep the same commit at the top of the list.
-  const top = list.scrollTop / rowH();
-  ui[key] = !ui[key];
-  save();
+/** Shows what `next` asks for in the commit rows; from this tab's View menu or from another tab's. */
+function applyView(next: LogViewOptions): void {
+  if (next.showHash === view.showHash && next.showMeta === view.showMeta && next.showBody === view.showBody) return;
+  // The row height can change: keep the same commit at the top of the list. The commit form's
+  // height doesn't change with it: count from below the uncommitted-changes row and the form.
+  const above = () => localRows() * rowH() + formH();
+  const scrolled = list.scrollTop;
+  const top = scrolled > above() ? (scrolled - above()) / rowH() : -1;
+  view = { showHash: next.showHash, showMeta: next.showMeta, showBody: next.showBody };
   layout();
   // Size the list first, or the browser clamps the restored position to the old height.
   spacer.style.height = spacerHeight();
-  list.scrollTop = top * rowH();
+  list.scrollTop = top < 0 ? scrolled : above() + top * rowH();
   renderRows();
+}
+
+const toggleView = (key: keyof LogViewOptions) => () => {
+  applyView({ ...view, [key]: !view[key] });
+  post({ type: 'setViewOptions', view });
 };
 $('tView').addEventListener('click', () => {
   const r = $('tView').getBoundingClientRect();
   showMenu(r.left, r.bottom + 2, [
-    { label: 'Commit Descriptions', run: toggleUi('showBody'), checked: ui.showBody },
-    { label: 'Author and Date', run: toggleUi('showMeta'), checked: ui.showMeta },
-    { label: 'Hash Column', run: toggleUi('showHash'), checked: ui.showHash },
+    { label: 'Commit Descriptions', run: toggleView('showBody'), checked: view.showBody },
+    { label: 'Author and Date', run: toggleView('showMeta'), checked: view.showMeta },
+    { label: 'Hash Column', run: toggleView('showHash'), checked: view.showHash },
   ]);
 });
 /** The current branch of the repository shown; none while HEAD is detached or its state is on the way. */
@@ -1031,7 +1034,8 @@ function graphSvg(r: LogRow, isHead: boolean, fromLocal = false): string {
   (g.down ?? []).forEach((s) => tail(s.to, s.color, true));
   (g.up ?? []).forEach((s) => tail(s.to, s.color, false));
   const c = line(g.color);
-  if (isHead) out += `<circle cx="${cx}" cy="${cy}" r="9" fill="${c}" opacity=".22"/><circle cx="${cx}" cy="${cy}" r="5.2" fill="${c}"/><circle cx="${cx}" cy="${cy}" r="2" fill="var(--bg)"/>`;
+  // The glow reaches halfway across the gap to a straight line in the next lane.
+  if (isHead) out += `<circle cx="${cx}" cy="${cy}" r="12" fill="${c}" opacity=".22"/><circle cx="${cx}" cy="${cy}" r="5.2" fill="${c}"/><circle cx="${cx}" cy="${cy}" r="2" fill="var(--bg)"/>`;
   else if (r.parents.length > 1) out += `<circle cx="${cx}" cy="${cy}" r="5" fill="var(--bg)" stroke="var(--fg)" stroke-width="2"/>`;
   else out += `<circle cx="${cx}" cy="${cy}" r="4.3" fill="var(--bg)" stroke="${c}" stroke-width="2.4"/>`;
   return `<svg class="g" width="${w}" height="${H}">${out}</svg>`;
@@ -1071,18 +1075,27 @@ function highlight(text: string): string {
   return out + esc(text.slice(last));
 }
 
-/** Ref pills in the commit's line colour. A local branch level with its upstream shows as one pill. */
+/**
+ * Ref pills in the commit's line colour. A local branch level with its upstream shows as one pill.
+ * `max` limits the branch pills only: every tag shows.
+ */
 function pills(hash: string, c: string, max = 2): string {
   const refs = refsByHash.get(hash) ?? [];
   const detached = state && !state.branch && state.head === hash;
   if (!refs.length && !detached) return '';
   const merged = new Set<string>();
   const out: string[] = [];
-  if (detached) out.push(`<span class="pill head" style="--c:${c};--head-text:${textOn(c)}">HEAD</span>`);
+  // Branch names in the order of `out`, for the hint of the "+N" pill.
+  const names: string[] = [];
+  const tags: string[] = [];
+  if (detached) {
+    out.push(`<span class="pill head" style="--c:${c};--head-text:${textOn(c)}">HEAD</span>`);
+    names.push('HEAD');
+  }
   for (const r of refs) {
     if (merged.has(r.full)) continue;
     if (r.kind === 'tag') {
-      out.push(`<span class="pill tag" data-ref="${esc(r.full)}" data-tip="${esc(`tag ${r.name}\nRight-click for tag actions`)}">${icons.tag}<span>${esc(r.name)}</span></span>`);
+      tags.push(`<span class="pill tag" data-ref="${esc(r.full)}" data-tip="${esc(`tag ${r.name}\nRight-click for tag actions`)}">${icons.tag}<span>${esc(r.name)}</span></span>`);
       continue;
     }
     if (r.kind === 'local' && r.upstream) {
@@ -1099,10 +1112,11 @@ function pills(hash: string, c: string, max = 2): string {
     out.push(
       `<span class="pill ${r.current ? 'head' : r.kind}${gone ? ' gone' : ''}" data-ref="${esc(r.full)}" ${look}><span>${name}</span>${synced ? `<span class="sync" title="Level with ${esc(r.upstream!)}">${icons.cloud}</span>` : ''}</span>`,
     );
+    names.push(r.name);
   }
   const shown = out.slice(0, max);
-  if (out.length > max) shown.push(`<span class="pill more" title="${esc(refs.map((r) => r.name).join('\n'))}">+${out.length - max}</span>`);
-  return `<span class="pills">${shown.join('')}</span>`;
+  if (out.length > max) shown.push(`<span class="pill more" data-tip="${esc(names.slice(max).join('\n'))}">+${out.length - max}</span>`);
+  return `<span class="pills">${[...shown, ...tags].join('')}</span>`;
 }
 
 /**
@@ -1135,8 +1149,8 @@ function localRowHtml(): string {
     `<div class="row local${localSelected ? ' sel' : ''}" data-local role="option" aria-selected="${localSelected}" id="row-local">${svg}` +
     `<span class="msg"><span class="top"><span class="subject">${esc(text)}</span></span>` +
     // The row sits at the top even when another branch is newer than HEAD: say whose changes they are.
-    (ui.showMeta ? `<span class="meta"><span class="author">Uncommitted changes on ${esc(state!.branch || 'detached HEAD')}</span></span>` : '') +
-    `</span>${ui.showHash ? '<span class="hash"></span>' : ''}</div>`
+    (view.showMeta ? `<span class="meta"><span class="author">Uncommitted changes on ${esc(state!.branch || 'detached HEAD')}</span></span>` : '') +
+    `</span>${view.showHash ? '<span class="hash"></span>' : ''}</div>`
   );
 }
 
@@ -1188,12 +1202,12 @@ function drawRows(): void {
     if (selected.has(r.hash)) cls.push('sel');
     if (r.parents.length > 1) cls.push('merge');
     if (r.hash === head) cls.push('head');
-    const meta = ui.showMeta
+    const meta = view.showMeta
       ? `<span class="meta"><span class="author" title="${esc(r.author)} <${esc(r.email)}>">${esc(r.author)}</span>` +
         `<span class="date" title="${esc(fullDate(r.authorTime))}">${esc(formatDate(r.authorTime))}</span></span>`
       : '';
     // Rows keep one height; a row without a description centres its other lines. The hint shows all of it.
-    const desc = ui.showBody && r.description ? `<span class="desc" data-tip="${esc(r.description)}">${esc(r.description.replace(/\s+/g, ' '))}</span>` : '';
+    const desc = view.showBody && r.description ? `<span class="desc" data-tip="${esc(r.description)}">${esc(r.description.replace(/\s+/g, ' '))}</span>` : '';
     const n = fileCounts.get(r.hash);
     // A screen reader gets the words, not a bare number after the subject.
     const changed = n === undefined ? '' : `${n} file${n === 1 ? '' : 's'} changed`;
@@ -1202,7 +1216,7 @@ function drawRows(): void {
       `<div class="${cls.join(' ')}" data-i="${i}" role="option" aria-selected="${selected.has(r.hash)}" id="row-${i}">` +
       `${graphSvg(r, r.hash === head, top > 0 && i === 0 && r.hash === head)}` +
       `<span class="msg"><span class="top">${pills(r.hash, line(r.graph.color), maxPills)}<span class="subject">${highlight(r.subject)}</span>${count}</span>${desc}${meta}</span>` +
-      (ui.showHash ? `<span class="hash">${short(r.hash)}</span>` : '') +
+      (view.showHash ? `<span class="hash">${short(r.hash)}</span>` : '') +
       `</div>`;
   }
   if (hasMore && last === rows.length) html += `<div class="more">Loading more…</div>`;
@@ -1327,9 +1341,9 @@ commitBox.addEventListener('submit', (e) => {
 commitBox.addEventListener('click', (e) => {
   if ((e.target as Element).closest('[data-cb="close"]')) closeCommitBox();
 });
-// Keys typed here are the form's: not the list's arrows, Enter or copy, around it.
+// The list around the form leaves its keys alone (see the list's keydown). They still reach the
+// window: VS Code's webview listens there and runs Copy, Paste, Cut, Undo and Select All for it.
 commitBox.addEventListener('keydown', (e) => {
-  e.stopPropagation();
   // Enter and Escape while an input method composes a character are the input method's.
   if (e.isComposing) return;
   if (e.key === 'Escape') {
@@ -1611,6 +1625,8 @@ function goChild(): void {
 }
 
 list.addEventListener('keydown', (e) => {
+  // Keys typed in the commit form are the form's: not the list's arrows, Enter or copy.
+  if (commitBox.contains(e.target as Node)) return;
   const page = Math.max(1, Math.floor(list.clientHeight / rowH()) - 1);
   const c = cursor;
   switch (e.key) {
@@ -1776,6 +1792,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       varro = m.varro;
       palette = m.palette;
       applyPalette();
+      applyView(m.view);
       renderRows();
       renderSidebar();
       return;

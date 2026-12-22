@@ -57,7 +57,9 @@ const page = (q) => `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="/webview.css"></head><body class="vscode-${q.get('theme') === 'light' ? 'light' : 'dark'}" data-mode="${modeOf(q)}"><div id="app"></div>
 <script>
 const q = new URLSearchParams(${JSON.stringify(q.toString())});
-let st = q.get('hash') ? { showHash: true } : null;
+let st = null;
+// ?palette= and ?hash=1 override what the host sends: the palette always, the hash column once.
+let hashShown = false;
 const deliver = (msgs) => msgs.forEach((m) => window.postMessage(m, '*'));
 let chain = Promise.resolve();
 window.acquireVsCodeApi = () => ({ getState: () => st, setState: (s) => (st = s), postMessage: (m) => {
@@ -66,9 +68,15 @@ window.acquireVsCodeApi = () => ({ getState: () => st, setState: (s) => (st = s)
 // Scripted interactions for screenshots.
 let logs = 0;
 window.addEventListener('message', (e) => {
+  if (e.data.type === 'settings') {
+    const palette = q.get('palette') || e.data.palette;
+    const showHash = e.data.view.showHash || (!!q.get('hash') && !hashShown);
+    hashShown = hashShown || showHash;
+    if (palette !== e.data.palette || showHash !== e.data.view.showHash) window.postMessage({ ...e.data, palette, view: { ...e.data.view, showHash } }, '*');
+    return;
+  }
   if (e.data.type !== 'log') return;
   logs++;
-  if (logs === 1 && q.get('palette')) window.postMessage({ type: 'settings', palette: q.get('palette') }, '*');
   if (logs === 1 && q.get('text')) return setTimeout(() => window.postMessage({ type: 'setFilter', filter: { text: q.get('text') } }, '*'), 50);
   if (logs !== (q.get('text') ? 2 : 1)) return;
   setTimeout(() => {

@@ -97,6 +97,30 @@ test('ready loads repo, refs and the log', async () => {
   assert.equal(log.rows.length, +g('rev-list', '--count', '--branches', '--remotes', '--tags', 'HEAD'));
 });
 
+test('what commit rows show is one choice for every view, kept for the workspace', async () => {
+  await send({ type: 'ready' });
+  eq(last('settings').view, { showHash: false, showMeta: true, showBody: false }, 'author and date only, by default');
+  await withLogTab(async (sent) => {
+    const view = { showHash: true, showMeta: false, showBody: true };
+    msgs = [];
+    sent.length = 0;
+    await provider.onMessage({ type: 'setViewOptions', view }, webview);
+    eq(last('settings').view, view, 'the view that changed it');
+    eq(lastIn(sent, 'settings').view, view, 'and the log tab');
+    eq(store.get('gitmetro.logView'), view, 'kept in the workspace state');
+    // What a webview sends is untrusted: anything but three booleans changes nothing.
+    sent.length = 0;
+    await provider.onMessage({ type: 'setViewOptions', view: { showHash: 'yes', showMeta: true, showBody: true } }, webview);
+    await provider.onMessage({ type: 'setViewOptions', view: null }, webview);
+    eq(lastIn(sent, 'settings'), undefined, 'nothing sent');
+    eq(store.get('gitmetro.logView'), view, 'nothing kept');
+    msgs = [];
+    await provider.onMessage({ type: 'ready' }, webview);
+    eq(last('settings').view, view, 'a view that loads later starts with it');
+  });
+  store.delete('gitmetro.logView');
+});
+
 test('reviewing a merge shows its changes against the first parent', async () => {
   const merge = g('rev-list', '--merges', 'HEAD').split('\n').find((m) => g('diff', '--name-only', `${m}^1`, m));
   const [p1] = g('show', '-s', '--format=%P', merge).split(' ');

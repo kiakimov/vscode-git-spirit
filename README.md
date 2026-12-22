@@ -35,9 +35,11 @@ machine.
 - Old branches don't take up columns forever. An edge that runs a long way folds into a
   short dashed tail; click it to jump to the other end.
 - Branch and tag labels sit on the commit in the line's colour. A local branch that
-  matches its upstream shows as one label with a ☁ mark.
-- Under its subject, a commit shows its description and its author and time on small lines;
-  the View menu in the toolbar hides either. A badge says how many files it changed.
+  matches its upstream shows as one label with a ☁ mark. Every tag shows; branches that
+  don't fit fold into `+N`, which names them on hover.
+- Under its subject, a commit shows its author and time on a small line. The View menu in the
+  toolbar shows or hides that line, the commit's description and the hash column, in every log
+  tab of the workspace at once. A badge says how many files it changed.
 - Files not committed yet get a row of their own at the top: how many are staged and unstaged,
   and on which branch. Double-click it (or select it and press `Enter`) to review them: what
   is not staged (untracked files too) at the top, what is staged below it. A staged file shows

@@ -6,12 +6,15 @@ import { openWebPage } from './browser';
 import { ReviewComments } from './comments';
 import { Change, isRepoPath, Layer, readRevision, SCHEME, WORKTREE } from './content';
 import { assertRev, Git, INDEX, isSafeRev, readableGitError, setGitTrace } from './git';
-import type { LogFilter, Palette, RepoSummary, ToHost, ToView } from './protocol';
+import type { LogFilter, LogViewOptions, Palette, RepoSummary, ToHost, ToView } from './protocol';
 import { ReviewTab } from './review';
 import { Config, mapLimit, RepoSession, ReviewOpener, SessionHost } from './session';
 import { VarroSink } from './varro';
 
 const REPO_KEY = 'gitmetro.repo';
+/** What commit rows show, shared by every log tab of the workspace. */
+const LOG_VIEW_KEY = 'gitmetro.logView';
+const DEFAULT_LOG_VIEW: LogViewOptions = { showHash: false, showMeta: true, showBody: false };
 /** Repositories starting at once in the background: each runs several git commands. */
 const SESSION_STARTS = 4;
 /** Repositories fetching at once in Fetch All. */
@@ -216,7 +219,19 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   private settings(): ToView {
-    return { type: 'settings', palette: this.config().palette, varro: this.varro.available() };
+    const view = { ...DEFAULT_LOG_VIEW, ...this.ctx.workspaceState.get<Partial<LogViewOptions>>(LOG_VIEW_KEY) };
+    return { type: 'settings', palette: this.config().palette, varro: this.varro.available(), view };
+  }
+
+  /** One log tab's View menu changed what commit rows show: every view follows. */
+  private async setViewOptions(view: unknown): Promise<void> {
+    const v = view as Partial<Record<keyof LogViewOptions, unknown>> | null;
+    if (!v || typeof v !== 'object') return;
+    const { showHash, showMeta, showBody } = v;
+    if (typeof showHash !== 'boolean' || typeof showMeta !== 'boolean' || typeof showBody !== 'boolean') return;
+    await this.ctx.workspaceState.update(LOG_VIEW_KEY, { showHash, showMeta, showBody } satisfies LogViewOptions);
+    const msg = this.settings();
+    for (const o of this.views.values()) o.webview.postMessage(msg);
   }
 
   private actionsMessage(): ToView {
@@ -758,6 +773,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (m.type === 'varroChat') return this.newVarroChat(norm(m.root));
     if (m.type === 'openRemote') return this.openRemote(norm(m.root));
     if (m.type === 'fetchAll') return this.fetchAll();
+    if (m.type === 'setViewOptions') return this.setViewOptions(m.view);
     // Only a run the monitor listed opens, and only at the address GitHub gave for it.
     if (m.type === 'openRun') return Number.isSafeInteger(m.id) ? this.actions.openRun(m.id) : undefined;
 

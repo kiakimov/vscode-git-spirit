@@ -18,6 +18,13 @@
 - Ticks in menus (the log's View menu, the filters) take the menu's text colour: themes with a
   transparent focus border hid them.
 - The side bar view is titled just **Git**, whichever repository it shows.
+- A commit shows all its tags: only branch labels that don't fit fold into `+N`.
+- The log's View menu is one choice for every log tab of the workspace: change it in one
+  repository's tab and the others follow. Commits show their author and date by default; their
+  descriptions and the hash column are off until turned on.
+- HEAD's glow is larger, still clear of the neighbouring lines.
+- The commit form takes Copy, Cut, Paste, Undo and Select All again, and so do keyboard tools
+  that use them (layout switchers such as RuSwitcher).
 - The side bar's toolbar no longer has a Create Branch button: the branch and commit menus,
   and the log's toolbar, create branches.
 - With several repositories, `gitmetro.githubActions.showUnderRepositories` lists each
