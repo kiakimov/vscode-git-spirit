@@ -187,6 +187,8 @@ export type ToHost =
   | { type: 'fetch' }
   /** Fetch every repository GitMetro found, not only the one shown. */
   | { type: 'fetchAll' }
+  /** Reload everything, as the Reload command does: the repositories, their logs and the GitHub Actions runs. */
+  | { type: 'reloadAll' }
   | { type: 'loadMore' }
   | { type: 'setRepo'; root: string; openLog?: boolean }
   | { type: 'setFilter'; filter: LogFilter }

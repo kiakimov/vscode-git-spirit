@@ -774,6 +774,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (m.type === 'varroChat') return this.newVarroChat(norm(m.root));
     if (m.type === 'openRemote') return this.openRemote(norm(m.root));
     if (m.type === 'fetchAll') return this.fetchAll();
+    if (m.type === 'reloadAll') return this.reload();
     if (m.type === 'setViewOptions') return this.setViewOptions(m.view);
     // Only a run the monitor listed opens, and only at the address GitHub gave for it.
     if (m.type === 'openRun') return Number.isSafeInteger(m.id) ? this.actions.openRun(m.id) : undefined;

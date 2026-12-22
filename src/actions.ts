@@ -309,6 +309,11 @@ export class ActionsMonitor implements vscode.Disposable {
     try {
       const res = await this.get(`/repos/${w.key}/actions/runs?per_page=100`, token, w.etag);
       if (gen !== this.gen || res.status === 304 || !this.usable(res)) return [];
+      if (res.status >= 500 || res.status === 408) {
+        // A passing failure of GitHub: what is listed stays, and the repository is asked again on schedule.
+        this.host.log.warn(`GitHub Actions ${w.key}: GitHub answered ${res.status}; asking again later.`);
+        return [];
+      }
       if (!res.ok) {
         // What it listed can't be brought up to date: a run shown as under way would blink for good.
         w.skipped = true;

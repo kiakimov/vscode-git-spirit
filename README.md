@@ -106,7 +106,10 @@ lists every conflicted file:
 
 - The current branch shows its commits to push ↑ and to pull ↓. **Fetch All** (in the
   side bar's toolbar) fetches every repository in the workspace, a few at a time, under one progress
-  notification. The log toolbar's Fetch fetches only its own repository.
+  notification. The log toolbar's Fetch fetches only its own repository. **Reload**, the last
+  button of the side bar's toolbar, looks for repositories again, reloads the logs shown and asks
+  GitHub for the Actions runs of every GitHub repository again, unless GitHub's rate limit says to
+  wait (as the `GitMetro: Reload` command does).
 - **Pinned**, **Branches**, **Remotes** and **Tags**, with `feature/…`-style folders
   and a filter box.
 - Click a branch to show only its history, its tip selected. Double-click it, or press `Enter`,
@@ -154,6 +157,12 @@ run of its branch and workflow, is listed again.
 
 GitMetro can notify you when a run fails (on by default) or succeeds, optionally only for the
 runs you started.
+
+GitMetro asks GitHub about each repository every 15 seconds while one of its runs is under way,
+otherwise every minute. It asks while the side bar is on screen in the focused window, and all
+the time when a notification is turned on. When GitHub fails for a moment (an error 5xx or a timeout), the runs listed stay and GitMetro asks
+again at its next turn. A repository GitHub refuses (no access, Actions off) is not asked again
+until **Reload**.
 
 ### Blame, file history and line history
 

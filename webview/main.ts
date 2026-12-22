@@ -123,6 +123,7 @@ app.innerHTML = `
     <button class="iconbtn" id="sActions" hidden>${icons.actions}</button>
     <button class="iconbtn" id="sFetchAll" title="Fetch all repositories from their remotes" aria-label="Fetch All">${icons.fetch}</button>
     <button class="iconbtn" id="sCollapse" title="Collapse all">${icons.collapse}</button>
+    <button class="iconbtn" id="sReload" title="Reload the repositories and the GitHub Actions runs" aria-label="Reload">${icons.refresh}</button>
   </div>
   <div class="tree" id="refTree" tabindex="0" role="tree" aria-label="Branches and tags"></div>
 </aside>
@@ -765,6 +766,7 @@ function refMenu(r: Ref): MenuItem[] {
 }
 
 $('sFetchAll').addEventListener('click', () => post({ type: 'fetchAll' }));
+$('sReload').addEventListener('click', () => post({ type: 'reloadAll' }));
 
 /** The GitHub Actions toggle: there only while GitHub repositories are watched; pressed while their runs show. */
 function renderActionsButton(): void {

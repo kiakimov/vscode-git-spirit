@@ -1855,16 +1855,20 @@ test('GitHub Actions: rate limit and a refused sign-in stop the round; a restart
   let mode = 'ok';
   let hung = [];
   let requests = [];
+  // Each repository's If-None-Match on its latest request.
+  const sentEtag = {};
   const answer = (key) =>
     key === 'acme/r2' && mode === 'broken'
       ? new Response('not json')
-      : Response.json({ workflow_runs: [{ id: requests.length + 1000, name: 'CI', workflow_id: 1, head_branch: 'main', status: 'in_progress', conclusion: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), html_url: `https://github.com/${key}/actions/runs/1` }] });
-  globalThis.fetch = (url) => {
+      : Response.json({ workflow_runs: [{ id: requests.length + 1000, name: 'CI', workflow_id: 1, head_branch: 'main', status: 'in_progress', conclusion: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), html_url: `https://github.com/${key}/actions/runs/1` }] }, { headers: { etag: `"${key}-${requests.length}"` } });
+  globalThis.fetch = (url, init) => {
     const key = url.match(/repos\/([^/]+\/[^/]+)\/actions/)[1];
     requests.push(key);
+    sentEtag[key] = init?.headers?.['If-None-Match'];
     if (mode === '429') return Promise.resolve(new Response('{}', { status: 429, headers: { 'retry-after': '1' } }));
     if (mode === '401') return Promise.resolve(new Response('{}', { status: 401 }));
     if (mode === '404' && key === 'acme/r3') return Promise.resolve(new Response('{}', { status: 404 }));
+    if ((mode === '503' || mode === '408') && key === 'acme/r3') return Promise.resolve(new Response('{}', { status: Number(mode) }));
     if (mode === 'hang') return new Promise((resolve) => hung.push(() => resolve(answer(key))));
     return Promise.resolve(answer(key));
   };
@@ -1922,12 +1926,61 @@ test('GitHub Actions: rate limit and a refused sign-in stop the round; a restart
     eq(rejections, []);
     ok(provider.actions.groups.length === 5 && provider.actions.groups.every((gr) => gr.runs.length), 'the broken answer keeps what was listed');
 
-    // GitHub refuses one repository: its runs, one under way among them, are no longer listed.
+    // The repositories' next turn, without a Reload: the clock moved past every interval, further each turn.
+    let skew = 0;
+    const nextTurn = async (asked) => {
+      const now = Date.now;
+      skew += 61_000;
+      Date.now = () => now() + skew;
+      try {
+        requests = [];
+        provider.actions.kick();
+        await until(() => requests.length === asked, 'asked on schedule');
+        await settle();
+      } finally {
+        Date.now = now;
+      }
+    };
+    const r3Runs = () => provider.actions.groups.find((gr) => gr.key === 'acme/r3')?.runs.length;
+
+    // GitHub fails for a moment (an error, a timeout): what is listed stays, and the repository is asked again on schedule.
+    const warnings = [];
+    const warn = provider.log.warn;
+    provider.log.warn = (m) => warnings.push(m);
+    try {
+      for (const status of ['503', '408']) {
+        mode = 'ok';
+        await nextTurn(5);
+        const etag = `"acme/r3-${requests.indexOf('acme/r3') + 1}"`;
+        warnings.length = 0;
+        mode = status;
+        await nextTurn(5);
+        ok(r3Runs(), `${status}: the failing repository keeps what was listed`);
+        eq(warnings.filter((m) => m.includes('acme/r3')), [`GitHub Actions acme/r3: GitHub answered ${status}; asking again later.`]);
+        mode = 'ok';
+        await nextTurn(5);
+        ok(requests.includes('acme/r3'), `${status}: the failing repository asked again with no Reload`);
+        eq(sentEtag['acme/r3'], etag, `${status}: asked with the ETag of its last answer`);
+      }
+    } finally {
+      provider.log.warn = warn;
+    }
+
+    // GitHub refuses one repository: its runs, one under way among them, are no longer listed, nor is it asked.
     mode = '404';
     requests = [];
     provider.actions.refresh();
     await until(() => requests.length === 5, 'asked again');
-    await until(() => provider.actions.groups.find((gr) => gr.key === 'acme/r3')?.runs.length === 0, 'the refused repository lists nothing');
+    await until(() => r3Runs() === 0, 'the refused repository lists nothing');
+    mode = 'ok';
+    await nextTurn(4);
+    ok(!requests.includes('acme/r3'), 'the refused repository not asked again');
+
+    // The side bar's Reload asks it again.
+    requests = [];
+    await send({ type: 'reloadAll' });
+    await until(() => requests.includes('acme/r3'), "the side bar's Reload asks the refused repository");
+    await until(() => r3Runs(), 'listed again');
 
     // A remote replaced, then Reload: the new repository is asked, never the old one.
     mode = 'ok';

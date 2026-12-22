@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- GitHub Actions: an error of GitHub (5xx, timeout) no longer stops watching a repository until
+  Reload; its runs stay listed and it is asked again at its next turn. **Reload** is now the last
+  button of the side bar's toolbar too.
+
 - A GitHub Actions run in the side bar shows a × on hover (and when selected): click it, or
   press `Delete`, to hide that run now instead of waiting for it to age out. It stays hidden
   in the workspace; a re-run of it, or a newer run of its branch and workflow, shows again.
