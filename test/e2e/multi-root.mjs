@@ -71,17 +71,21 @@ try {
   let side;
 
   await check('the side bar lists both repositories', async () => {
-    await vs.eval(`document.querySelector('.activitybar .action-label[aria-label^="GitMetro"]').click()`);
+    await vs.eval(`document.querySelector('.activitybar .action-label[aria-label^="Git"]:not([aria-label^="GitMetro"])').click()`);
     side = await vs.webview('sidebar');
     const repos = await waitFor(async () => {
       const r = await vs.eval(`[...document.querySelectorAll('#refTree .node.repo .name')].map((n) => n.textContent)`, side);
       return r.length === 2 && r;
     }, { what: 'two repositories' });
     ok(repos.includes('app') && repos.includes('docs'), `listed: ${repos}`);
+    // Only the repositories and branches: the user picks what to open.
+    await new Promise((r) => setTimeout(r, 1500));
+    ok(!(await vs.logTabs()).some((t) => t === 'app' || t === 'docs'), 'a log tab opened by itself');
   });
 
   await check('clicking a repository opens its own log tab, next to the first', async () => {
-    await waitFor(async () => (await vs.logTabs()).some((t) => t === 'app' || t === 'docs'), { what: 'first log tab' });
+    await vs.eval(`[...document.querySelectorAll('#refTree .node.repo')].find((n) => n.querySelector('.name').textContent === 'app').click()`, side);
+    await waitFor(async () => (await vs.logTabs()).includes('app'), { what: 'app log tab' });
     await vs.eval(`[...document.querySelectorAll('#refTree .node.repo')].find((n) => n.querySelector('.name').textContent === 'docs').click()`, side);
     await waitFor(async () => (await vs.logTabs()).includes('docs'), { what: 'docs log tab' });
     const tabs = (await vs.logTabs()).filter((t) => t === 'app' || t === 'docs');

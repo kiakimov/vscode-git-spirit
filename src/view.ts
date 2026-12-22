@@ -575,9 +575,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
         const title = root ? this.tabTitle(root) : initial;
         if (view.title !== title) view.title = title;
       };
-      // The activity bar is too narrow for the log: showing the side bar brings up the log tab.
+      // The activity bar is too narrow for the log: showing the side bar can bring up the log tab
+      // too, when the user asks for it (gitmetro.openLogFromSidebar). By default it shows only the
+      // repositories and branches, and the user picks what to open.
       const openLog = () => {
-        if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', true)) void this.openInEditor(undefined, true, true);
+        if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', false)) void this.openInEditor(undefined, true, true);
       };
       openLog();
       const sub = view.onDidChangeVisibility(openLog);

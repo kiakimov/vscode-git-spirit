@@ -177,9 +177,11 @@ One Light in light themes.
    `gitmetro-<version>.vsix` with **Extensions: Install from VSIX…**, or run
    `code --install-extension gitmetro-<version>.vsix`. Uninstall `heyliam.gitmetro` first.
 2. Open a folder that is a Git repository.
-3. Click the **GitMetro** icon in the Activity Bar. Your branches open in the side bar
-   and the log opens next to them as an editor tab, with the window to itself. Click a
-   branch to show only its history in the log; double-click it to review its last commit.
+3. Click the **Git** icon in the Activity Bar. Your branches open in the side bar. Click a
+   branch to open the log as an editor tab with only its history; double-click it to review its
+   last commit. ↗ in the side bar's title bar opens the whole log. With several repositories,
+   the side bar lists them too: click one to open its log. To open the log whenever the side bar
+   is shown, turn on `gitmetro.openLogFromSidebar`.
 
 You can also open it from **GitMetro** in the status bar, or from the **GitMetro** tab in
 the bottom panel (give the panel some height, or use ↗ in its title bar to move it to an
@@ -207,7 +209,7 @@ in Editor** and **GitMetro: Open Git Log**. To bind a key, assign one to
 | `gitmetro.gitPath` | `git` | Path to the git executable |
 | `gitmetro.palette` | `metro` | Line colours: `metro` (saturated) or `atom` (One Dark, One Light in light themes) |
 | `gitmetro.statusBar` | `true` | Show the GitMetro button in the status bar |
-| `gitmetro.openLogFromSidebar` | `true` | Open the log tab when the Activity Bar view is shown |
+| `gitmetro.openLogFromSidebar` | `false` | Open the log tab when the Activity Bar view is shown |
 
 ## Requirements
 

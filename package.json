@@ -72,7 +72,7 @@
       "activitybar": [
         {
           "id": "gitmetro-sidebar",
-          "title": "GitMetro",
+          "title": "Git",
           "icon": "media/view-icon.svg"
         }
       ]
@@ -558,7 +558,7 @@
         },
         "gitmetro.openLogFromSidebar": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "description": "Open the log in an editor tab when the GitMetro sidebar is shown."
         },
         "gitmetro.palette": {

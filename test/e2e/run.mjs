@@ -36,6 +36,8 @@ const settings = {
   'telemetry.telemetryLevel': 'off',
   'chat.disableAIFeatures': true,
   'window.dialogStyle': 'custom',
+  // The walk-through starts from the log tab beside the branches; multi-root.mjs covers the default.
+  'gitmetro.openLogFromSidebar': true,
 };
 const vs = new VSCode(root);
 vs.install(vsix, settings);
@@ -208,7 +210,7 @@ try {
   });
 
   await check('activity bar icon opens branches in the side bar and the log in an editor tab', async () => {
-    await vs.eval(`document.querySelector('.activitybar .action-label[aria-label^="GitMetro"]').click()`);
+    await vs.eval(`document.querySelector('.activitybar .action-label[aria-label^="Git"]:not([aria-label^="GitMetro"])').click()`);
     side = await vs.webview('sidebar');
     ctxMode.set(side, 'sidebar');
     log = logCtx = await vs.webview('log');

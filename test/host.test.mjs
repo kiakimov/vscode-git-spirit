@@ -726,21 +726,39 @@ test('diffs work when the workspace is opened through a symlink', async () => {
   vscode.workspace.workspaceFolders = saved;
 });
 
-test('activity bar: showing the sidebar opens the log tab; clicking a branch reveals it there, a double click reviews it', async () => {
+test('activity bar: showing the sidebar shows only the branches; a click on a branch opens the log tab at its tip, a double click reviews it', async () => {
+  const sideView = () => {
+    const webview = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) };
+    return { viewType: 'gitmetro.branches', title: 'Branches', webview, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) };
+  };
+  // Asked for in the settings: the log tab comes up with the side bar, as before.
   globalThis.__panel = undefined;
-  const side = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) };
-  const view = { viewType: 'gitmetro.branches', title: 'Branches', webview: side, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) };
+  globalThis.__config = { openLogFromSidebar: true };
+  try {
+    provider.resolveWebviewView(sideView());
+    await new Promise((r) => setTimeout(r, 50));
+  } finally {
+    delete globalThis.__config;
+  }
+  ok(globalThis.__panel, 'log tab opened with the sidebar when asked for');
+  globalThis.__panel.dispose();
+
+  globalThis.__panel = undefined;
+  const view = sideView();
+  const side = view.webview;
   provider.resolveWebviewView(view);
   assert.match(side.html, /data-mode="sidebar"/);
   await new Promise((r) => setTimeout(r, 50));
-  const panel = globalThis.__panel;
-  assert.ok(panel, 'log tab opened with the sidebar');
+  eq(globalThis.__panel, undefined, 'by default no log tab: the user picks what to open');
   await provider.onMessage({ type: 'ready' }, side);
+  eq(globalThis.__panel, undefined, 'not once the view is loaded either');
   const titled = (root) => `${path.basename(root)} [${execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim()}]`;
   eq(view.title, titled(repo), 'titled as the log tab: the repository as it is named, and its branch');
   const tip = g('rev-parse', 'HEAD~1');
-  // A click selects the tip without opening the review tab, also when the tab is still loading.
+  // A click opens the log tab and selects the tip without opening the review tab, also while the tab is still loading.
   await provider.onMessage({ type: 'openLog', reveal: tip, review: false }, side);
+  const panel = globalThis.__panel;
+  ok(panel, 'the click opened the log tab');
   await provider.onMessage({ type: 'ready' }, panel.webview); // the new tab's webview finishing its load
   const reveals = () => panel.webview.sent.filter((m) => m.type === 'reveal').map((m) => [m.hash, m.review]);
   assert.deepEqual(reveals(), [[tip, false]]);
