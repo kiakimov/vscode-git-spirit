@@ -80,23 +80,11 @@ button { font: inherit; color: inherit; }
 @keyframes slide { from { left: -35%; } to { left: 100%; } }
 
 /* ------------------------------------------------------------- sidebar */
-/* The current-branch card. Not .current: that also marks the current branch and repository in the tree. */
-#current { flex: none; margin: 8px 8px 2px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
-.cur-main { display: flex; align-items: baseline; gap: 8px; cursor: pointer; min-width: 0; margin-bottom: 8px; }
-/* The branch keeps its name readable; the upstream after it gives way first. */
-.cur-name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
-.cur-track { flex: 1 1 0; min-width: 0; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cur-track b { font-weight: 500; color: var(--fg); }
-.cur-main .badges { align-self: center; }
-/* Uncommitted changes in a repository: a dot in place of its mark, as an active session is marked in the OpenCode chats. */
-.node .muted-ic:has(.dirty) { width: 14px; justify-content: center; }
-.node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-blue, #75beff); }
-.cur-actions { display: flex; gap: 6px; }
-.btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; border: 1px solid var(--border); border-radius: var(--radius); background: none; cursor: pointer; color: var(--fg); font-size: 12px; min-width: 0; }
-.btn .ic { width: 14px; }
-.btn:hover { background: var(--hover); border-color: var(--muted); }
-.btn:disabled { opacity: 0.4; cursor: default; background: none; border-color: var(--border); }
-body.narrow .btn span { display: none; }
+/* The repository the views show: a blue dot in place of its mark, as a working session is marked in the OpenCode chats. */
+.node .muted-ic:has(.active-dot, .dirty) { width: 14px; justify-content: center; }
+.node .active-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-blue, #75beff); }
+/* Uncommitted changes in another repository: an orange dot in place of its mark, as a session with a question is marked in the OpenCode chats. */
+.node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-orange, #d18616); box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-charts-orange, #d18616) 40%, transparent); }
 
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); background: var(--bg); }
 .dot.on, .current .dot { background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
@@ -112,7 +100,7 @@ body.narrow .btn span { display: none; }
 .node .tw, .section .tw { width: 14px; flex: none; color: var(--muted); display: flex; }
 .node .tw .ic, .section .tw .ic { width: 14px; }
 .node .name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.node.ref.gone .name, .cur-name.gone { color: var(--muted); }
+.node.ref.gone .name { color: var(--muted); }
 /* Selected, it takes the selection's colours like the rest of the row. */
 .node.ref.gone.sel .name { color: inherit; }
 .node.current .name { font-weight: 600; }
@@ -244,16 +232,8 @@ body.narrow .cf-why { display: none; }
 /* ----------------------------------------------------- activity-bar mode */
 body.mode-sidebar #split1, body.mode-sidebar .log { display: none !important; }
 body.mode-sidebar .sidebar { flex: 1; width: auto !important; background: transparent; }
-body.mode-sidebar #current { margin: 8px 10px 4px; }
-.btn.wide { width: 100%; margin-bottom: 6px; height: 28px; }
-.btn.primary { background: var(--vscode-button-background, var(--accent)); color: var(--vscode-button-foreground, #fff); border-color: transparent; font-weight: 600; }
-.btn.primary:hover { background: var(--vscode-button-hoverBackground, var(--accent)); border-color: transparent; }
-#current { container-type: inline-size; }
-@container (max-width: 230px) { .cur-actions .btn span { display: none; } }
 
 /* -------------------------------------------------------- repositories */
-.cur-repo { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cur-repo .ic { width: 12px; height: 12px; }
 .node.repo .name { font-weight: 500; }
 .node.repo.current .name { font-weight: 700; }
 .node.repo .repo-branch { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
@@ -271,4 +251,3 @@ body.mode-sidebar #current { margin: 8px 10px 4px; }
 .pill.head { color: var(--head-text, #fff); }
 .op-note { padding: 0 12px 6px 38px; }
 .op-text { flex: 1 1 260px; }
-.cur-repo .ellip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

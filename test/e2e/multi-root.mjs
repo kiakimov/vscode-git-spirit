@@ -117,26 +117,26 @@ try {
     ok((await subjects(appLog)).length > 20, 'app log too short');
   });
 
-  const cardRepo = () => vs.eval(`document.querySelector('.cur-repo')?.textContent`, side);
+  const shownRepo = () => vs.eval(`document.querySelector('#refTree .node.repo.current .name')?.textContent`, side);
   const sideRefs = () => vs.eval(`[...document.querySelectorAll('#refTree .node.ref')].map((n) => n.getAttribute('title'))`, side);
 
   await check('the side bar follows the log tab in front', async () => {
     await vs.showTab('app');
-    await waitFor(async () => (await cardRepo()) === 'app', { what: 'side bar on app' });
+    await waitFor(async () => (await shownRepo()) === 'app', { what: 'side bar on app' });
     ok((await sideRefs()).includes('feature/offline-sync'), 'app branches listed');
     await vs.showTab('docs');
-    await waitFor(async () => (await cardRepo()) === 'docs', { what: 'side bar on docs' });
+    await waitFor(async () => (await shownRepo()) === 'docs', { what: 'side bar on docs' });
     const refs = await sideRefs();
     ok(refs.includes('main') && !refs.includes('feature/offline-sync'), `refs: ${refs}`);
   });
 
   await check('picking a repository in a log tab moves the side bar too', async () => {
     await vs.showTab('app');
-    await waitFor(async () => (await cardRepo()) === 'app', { what: 'side bar on app' });
+    await waitFor(async () => (await shownRepo()) === 'app', { what: 'side bar on app' });
     const appLog = await logOf('Tests for the offline queue');
     const docsRoot = await vs.eval(`[...document.getElementById('repoSelect').options].find((o) => o.textContent === 'docs' || o.textContent === 'docs [?]').value`, appLog);
     await vs.eval(`(() => { const s = document.getElementById('repoSelect'); s.value = ${JSON.stringify(docsRoot)}; s.dispatchEvent(new Event('change')); })()`, appLog);
-    await waitFor(async () => (await cardRepo()) === 'docs', { what: 'side bar moved to docs' });
+    await waitFor(async () => (await shownRepo()) === 'docs', { what: 'side bar moved to docs' });
   });
 
   await check('a commit made in one repository refreshes its log, and only its log', async () => {

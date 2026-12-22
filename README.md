@@ -102,13 +102,13 @@ lists every conflicted file:
 
 ### Branches at a glance
 
-- The **current branch card** shows its upstream, commits to push ↑ and to pull ↓, and
-  Pull / Push / Fetch buttons.
+- The current branch shows its commits to push ↑ and to pull ↓. **Fetch All** (next to
+  Create branch) fetches every repository in the workspace, a few at a time, under one progress
+  notification. The log toolbar's Fetch fetches only its own repository.
 - **Pinned**, **Branches**, **Remotes** and **Tags**, with `feature/…`-style folders
   and a filter box.
 - Click a branch to show only its history, its tip selected. Double-click it, or press `Enter`,
-  to open the tip in the review tab too. Click the current branch card to select HEAD in the
-  log; double-click it to review HEAD.
+  to open the tip in the review tab too.
 - Right-click to switch, branch, merge (also without a fast-forward, or squashed), rebase,
   pull (fast-forward, merge or rebase), push, force push (with lease), fetch one remote
   branch, rename, tag its tip, copy its name or delete it. See *what's new since* your branch,
@@ -119,8 +119,9 @@ lists every conflicted file:
 ### Several repositories at once
 
 In a multi-root workspace, the side bar lists every repository with its branch, ↑↓ and any
-conflicts, like the Source Control view. A blue dot marks a repository with files not committed
-yet, by its name and on its log tab's icon; the log's repository list puts [?] after its name. Each repository gets its own log tab, so you can keep
+conflicts, like the Source Control view. A blue dot in place of its mark shows the repository
+the views show, and the Activity Bar view is titled with its name. An orange dot in place of
+the mark shows another repository with files not committed yet; its log tab's icon shows it too; the log's repository list puts [?] after its name. Each repository gets its own log tab, so you can keep
 two open side by side, each with its own filters.
 
 ### Blame, file history and line history

@@ -120,7 +120,6 @@ const H = `(() => {
     async refMenu(name, label) { fire(ref(name), 'contextmenu'); await menu(label); return true; },
     refs: () => [...document.querySelectorAll('#refTree .node.ref')].map((n) => n.getAttribute('title')),
     async openSection(id) { const s = document.querySelector('.section[data-id="' + id + '"]'); if (s && s.querySelector('.tw .ic path')?.getAttribute('d')?.startsWith('m6 4')) s.click(); await frame(); return true; },
-    async cardAction(act) { document.querySelector('[data-act="' + act + '"]').click(); await frame(); return true; },
     banner: () => { const b = document.getElementById('opbar'); return b.hidden ? null : { text: b.querySelector('.op-text')?.textContent.replace(/\\s+/g, ' ').trim(), files: [...b.querySelectorAll('.cf')].map((c) => c.dataset.path), canContinue: !b.querySelector('[data-op="continue"]')?.disabled }; },
     async conflict(file, action) { document.querySelector('.cf[data-path="' + file + '"] [data-cf="' + action + '"]').click(); await frame(); return true; },
     async op(action) { document.querySelector('[data-op="' + action + '"]').click(); await frame(); return true; },
@@ -475,8 +474,8 @@ try {
     await waitFor(() => git('rev-parse', 'HEAD') === before && !existsSync(path.join(repo, '.git', 'MERGE_HEAD')), { what: 'merge aborted' });
   });
 
-  await check('push from the current-branch card', async () => {
-    await gm(side, `cardAction('push')`);
+  await check("push from the current branch's menu", async () => {
+    await gm(side, `refMenu('feature/offline-sync', 'Push')`);
     await waitFor(() => git('rev-parse', 'origin/feature/offline-sync') === git('rev-parse', 'HEAD'), { what: 'upstream updated' });
   });
 

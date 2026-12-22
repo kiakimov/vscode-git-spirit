@@ -12,6 +12,8 @@ import { VarroSink } from './varro';
 const REPO_KEY = 'gitmetro.repo';
 /** Repositories starting at once in the background: each runs several git commands. */
 const SESSION_STARTS = 4;
+/** Repositories fetching at once in Fetch All. */
+const FETCH_ALL_PARALLEL = 4;
 
 /** One spelling per repository: on Windows the git extension says c:\\ where git says C:\\. */
 function norm(p: string): string {
@@ -62,6 +64,8 @@ interface View {
   focus?: () => void;
   /** A log tab's editor group, so the review tab opens to its right. */
   column?: () => vscode.ViewColumn | undefined;
+  /** The activity-bar view names the repository it shows in its title. */
+  showRepo?: (root: string | undefined) => void;
 }
 
 /**
@@ -115,6 +119,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return this.repos.length;
   }
   private gitMissingShown = false;
+  /** Fetch All runs: a second click waits for it rather than fetching everything twice. */
+  private fetchingAll = false;
   /** View → Output → GitMetro: what refreshed and why, and every git command that failed. */
   readonly log = vscode.window.createOutputChannel('GitMetro', { log: true });
   /** One review tab for every view: the changes of the commits last selected in any of them. */
@@ -228,6 +234,59 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return (await vscode.window.showQuickPick(items, { placeHolder: 'Start a Varro chat in which repository?' }))?.root;
   }
 
+  /**
+   * Fetches every repository GitMetro found, a few at a time, under one progress notification;
+   * failures are told once, together, at the end.
+   */
+  private async fetchAll(): Promise<void> {
+    if (this.fetchingAll) {
+      vscode.window.setStatusBarMessage('GitMetro: Fetch All is still running', 3000);
+      return;
+    }
+    if (!this.repos.length) await this.discover();
+    const roots = [...this.repos];
+    if (!roots.length) return;
+    this.fetchingAll = true;
+    const failed: { root: string; message: string }[] = [];
+    let fetched = 0;
+    let cancelled = false;
+    try {
+      const title = `Fetching ${roots.length} ${roots.length === 1 ? 'repository' : 'repositories'}`;
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, async (progress, token) => {
+        const abort = new AbortController();
+        token.onCancellationRequested(() => abort.abort());
+        let done = 0;
+        await mapLimit(roots, FETCH_ALL_PARALLEL, async (root) => {
+          try {
+            // A repository dropped from the workspace while it waited its turn is not fetched, nor
+            // given a new session.
+            if (!abort.signal.aborted && this.repos.includes(root)) {
+              const session = await this.session(root);
+              if (this.sessions.get(root) === session && !abort.signal.aborted && (await session.fetchForAll(abort.signal))) fetched++;
+            }
+          } catch (e) {
+            if (e instanceof Error && e.name === 'AbortError') cancelled = true;
+            else {
+              const message = e instanceof Error ? e.message : String(e);
+              this.log.error(`Fetch ${root}: ${message}`);
+              failed.push({ root, message });
+            }
+          }
+          progress.report({ message: `${++done} of ${roots.length}`, increment: 100 / roots.length });
+        });
+        cancelled ||= abort.signal.aborted;
+      });
+    } finally {
+      this.fetchingAll = false;
+    }
+    if (failed.some((f) => /spawn .*ENOENT/.test(f.message))) return this.gitMissing();
+    if (failed.length) {
+      const names = failed.map((f) => path.basename(f.root)).join(', ');
+      void vscode.window.showErrorMessage(`Fetch failed in ${names}: ${readableGitError(failed[0].message)}`, 'Show Log').then((b) => b && this.log.show());
+    }
+    vscode.window.setStatusBarMessage(`GitMetro: fetched ${fetched} of ${roots.length} ${roots.length === 1 ? 'repository' : 'repositories'}${cancelled ? ' (cancelled)' : ''}`, 5000);
+  }
+
   private configChanged(e: vscode.ConfigurationChangeEvent): void {
     if (e.affectsConfiguration('gitmetro.palette')) {
       for (const v of this.views.values()) v.webview.postMessage(this.settings());
@@ -299,7 +358,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   /**
-   * A log tab's icon, on no background: GitMetro's mark, or the repository list's blue dot while the
+   * A log tab's icon, on no background: GitMetro's mark, or the repository list's orange dot while the
    * repository has files not committed yet. One for light themes, one for dark.
    */
   private tabIcon(root: string): { light: vscode.Uri; dark: vscode.Uri } {
@@ -457,6 +516,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
     if (gen !== v.bindGen) return;
     if (!root) {
+      v.showRepo?.(undefined);
       v.session = undefined;
       v.waiting = true;
       v.webview.postMessage({ type: 'empty', message: this.scanning ? 'Looking for Git repositories…' : 'No Git repository in this workspace.' } satisfies ToView);
@@ -465,6 +525,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const session = await this.session(root);
     if (gen !== v.bindGen) return; // a later bind (setRepo) won
     v.session = session;
+    // Named only once its actions go to that repository.
+    v.showRepo?.(root);
     v.waiting = false;
     if (v.pendingFilter) {
       session.filter = v.pendingFilter;
@@ -490,6 +552,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const v = this.attach(view.webview, () => view.visible, view.onDidChangeVisibility, view.onDidDispose, sidebar ? 'sidebar' : 'full');
     v.focus = () => view.show(false);
     if (sidebar) {
+      const initial = view.title;
+      v.showRepo = (root) => (view.title = root ? path.basename(root) : initial);
       // The activity bar is too narrow for the log: showing the side bar brings up the log tab.
       const openLog = () => {
         if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', true)) void this.openInEditor(undefined, true, true);
@@ -641,6 +705,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (lines && !(Number.isInteger(lines.start) && Number.isInteger(lines.end) && lines.start > 0)) return;
     if ((m.type === 'setRepo' || m.type === 'varroChat') && !this.repos.includes(norm(m.root))) return;
     if (m.type === 'varroChat') return this.newVarroChat(norm(m.root));
+    if (m.type === 'fetchAll') return this.fetchAll();
 
     const v = (from && this.views.get(from)) ?? [...this.views.values()][0];
     if (!v) return;

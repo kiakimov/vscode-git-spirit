@@ -82,20 +82,24 @@
 - With Varro installed, Varro: New Chat Here starts a Varro chat in a repository: last in a
   repository's menu in the repository list, and last in the log tab's "…" menu (with several log
   tabs in view, it asks which repository).
+- The current-branch card is gone, from the Activity Bar view and the log tab's branches. Its
+  Fetch is now Fetch All, next to Create branch: it fetches every repository in the workspace, a
+  few at a time, under one progress notification, and tells all failures at once. Open Git Log
+  stays in the view's title bar; Pull and Push in the log toolbar and the current branch's menu.
+- The Activity Bar view is titled with the name of the repository it shows.
 - A log tab's title has the branch: `rsm-billing [main]`.
 - A new icon: VS Code's Source Control mark with the line in blue and the branch in red. The
   activity bar, the status bar and the side bar show the same mark in one colour. The log
-  tab shows it on no background, or a blue dot while the repository has uncommitted files.
+  tab shows it on no background, or an orange dot while the repository has uncommitted files.
 - A file version's URI must name the file it shows: one naming another file in its query, or
   leaving the repository with `..\`, is refused.
 - File versions carry the working copy's path, so a diff against the working copy shows one
   file, not a rename with the name struck through. Staged versions in the review of
   uncommitted changes are the exception: `<repository> (staged)/…/[staged] <name>`, so they sort
   last and read as staged.
-- A blue dot marks a repository with files not committed yet: by its name in the repository
-  list and on its log tab's icon. The log toolbar's repository list puts [?] after its name.
-- The current-branch card is a line shorter: the upstream ("tracks origin/…") sits in small
-  type on the branch's own line.
+- In the repository list, a dot takes the mark's place: blue for the repository the views show,
+  orange for another one with files not committed yet. A log tab's icon is the orange dot while
+  its repository has uncommitted files. The log toolbar's repository list puts [?] after its name.
 - In a narrow list, the conflict buttons wrap under the file name instead of hiding it.
 - A log tab is titled with just the repository's folder name, without "GitMetro"; the tab
   icon still marks it.

@@ -146,6 +146,8 @@ export type ToHost =
   | { type: 'ready' }
   | { type: 'refresh' }
   | { type: 'fetch' }
+  /** Fetch every repository GitMetro found, not only the one shown. */
+  | { type: 'fetchAll' }
   | { type: 'loadMore' }
   | { type: 'setRepo'; root: string; openLog?: boolean }
   | { type: 'setFilter'; filter: LogFilter }

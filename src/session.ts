@@ -28,6 +28,14 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
   return out;
 }
 
+/**
+ * Network commands can hang on a remote that never answers: git and ssh give up on a dead
+ * connection rather than wait forever.
+ */
+function networkEnv(extra?: Record<string, string>): Record<string, string> {
+  return { GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes -o ConnectTimeout=20', GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '60', ...extra };
+}
+
 /** The most files a review opens just because a commit was selected; more takes Enter. */
 const MAX_FOLLOWED_FILES = 300;
 
@@ -642,10 +650,9 @@ export class RepoSession implements vscode.Disposable {
     }
     this.busy = title;
     this.log.debug(`${title}: started`);
-    // Network commands can hang on a remote that never answers: let the user cancel, and make
-    // git and ssh give up on a dead connection rather than wait forever.
+    // Network commands can hang on a remote that never answers: let the user cancel them too.
     const network = ['fetch', 'pull', 'push'].includes(args[0]);
-    const env = network ? { GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes -o ConnectTimeout=20', GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '60', ...opts.env } : opts.env;
+    const env = network ? networkEnv(opts.env) : opts.env;
     try {
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: network }, (_p, token) => {
         const abort = new AbortController();
@@ -949,6 +956,27 @@ export class RepoSession implements vscode.Disposable {
   private async defaultRemote(): Promise<string | undefined> {
     const remotes = await this.git.remotes();
     return remotes.includes('origin') ? 'origin' : remotes[0];
+  }
+
+  /**
+   * This repository's part of Fetch All, which shows one progress and one summary for all of
+   * them: no notification of its own. Skips a repository with no remote, or one that runs another
+   * command. Throws git's error.
+   */
+  async fetchForAll(signal: AbortSignal): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = 'Fetch';
+    let ran = false;
+    try {
+      if (!(await this.defaultRemote())) return false;
+      ran = true;
+      await this.git.run(['fetch', '--all', '--prune'], { env: networkEnv(), signal });
+      return true;
+    } finally {
+      this.busy = undefined;
+      // Even a failed fetch may have brought some remotes up to date.
+      if (ran) await this.reload().catch((e) => this.fail(e));
+    }
   }
 
   private async needRemote(): Promise<string | undefined> {

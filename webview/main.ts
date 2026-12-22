@@ -121,10 +121,10 @@ let sideSel = '';
 const app = document.getElementById('app')!;
 app.innerHTML = `
 <aside class="pane sidebar" id="sidebar">
-  <div class="current" id="current"></div>
   <div class="bar">
     <div class="search grow">${icons.search}<input id="refSearch" placeholder="Filter branches and tags" spellcheck="false"></div>
     <button class="iconbtn" id="sNew" title="Create branch">${icons.plus}</button>
+    <button class="iconbtn" id="sFetchAll" title="Fetch all repositories from their remotes" aria-label="Fetch All">${icons.fetch}</button>
     <button class="iconbtn" id="sCollapse" title="Collapse all">${icons.collapse}</button>
   </div>
   <div class="tree" id="refTree" tabindex="0" role="tree" aria-label="Branches and tags"></div>
@@ -331,47 +331,6 @@ function trackBadges(r: Ref): string {
   return `<span class="badges" title="${r.ahead ?? 0} to push, ${r.behind ?? 0} to pull (${esc(r.upstream ?? '')})">${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}</span>`;
 }
 
-function renderCurrent(): void {
-  const el = $('current');
-  if (!state) {
-    el.innerHTML = '';
-    return;
-  }
-  const cur = state.refs.find((r) => r.current);
-  const name = state.branch || `detached at ${short(state.head)}`;
-  const repoName = repos.length > 1 ? repos.find((r) => r.root === currentRepo)?.name : undefined;
-  // The upstream sits on the branch's own line, in small type: the card stays a line shorter.
-  el.innerHTML = `
-    ${repoName ? `<div class="cur-repo">${icons.mark}<span class="ellip" title="${esc(repoName)}">${esc(repoName)}</span></div>` : ''}
-    <div class="cur-main" data-reveal="${esc(state.head)}" data-tip="${esc(`${name}${cur?.upstream ? (cur.gone ? ` — its upstream ${cur.upstream} was deleted on the remote` : ` — tracks ${cur.upstream}`) : ''}\nClick to show it in the log, double-click to review it`)}">
-      <span class="cur-name${cur?.gone ? ' gone' : ''}">${esc(name)}</span>
-      <span class="cur-track">${cur?.upstream ? (cur.gone ? `tracks <s>${esc(cur.upstream)}</s>` : `tracks <b>${esc(cur.upstream)}</b>`) : state.branch ? 'no upstream' : ''}</span>
-      ${cur ? trackBadges(cur) : ''}
-    </div>
-    ${SIDEBAR ? `<button class="btn primary wide" data-act="openLog" title="Open the commit graph in an editor tab">${icons.mark}<span>Open Git Log</span></button>` : ''}
-    <div class="cur-actions">
-      <button class="btn" data-act="update" ${cur?.upstream ? '' : 'disabled'} title="Pull (Fast-Forward)" aria-label="Pull">${icons.pull}<span>Pull</span></button>
-      <button class="btn" data-act="push" ${cur ? '' : 'disabled'} title="Push" aria-label="Push">${icons.push}<span>Push</span></button>
-      <button class="btn" data-act="fetch" title="Fetch this repository from its remotes" aria-label="Fetch">${icons.fetch}<span>Fetch</span></button>
-    </div>`;
-}
-
-$('current').addEventListener('click', (e) => {
-  const t = e.target as HTMLElement;
-  const btn = t.closest<HTMLButtonElement>('[data-act]');
-  const cur = currentBranch();
-  if (btn) {
-    if (btn.dataset.act === 'openLog') post({ type: 'openLog' });
-    else if (btn.dataset.act === 'fetch') post({ type: 'fetch' });
-    else if (cur) post({ type: 'refAction', action: btn.dataset.act!, ref: cur.full });
-    return;
-  }
-  // A click selects the current branch's tip; the second click of a double click reviews it.
-  // (e.detail, not dblclick: a re-render between the clicks would swallow the dblclick event.)
-  const rev = t.closest<HTMLElement>('[data-reveal]');
-  if (rev) showCommit(rev.dataset.reveal!, e.detail === 2);
-});
-
 /** In the log: select the commit. In the sidebar: bring up the log tab at that commit. `review`: open it in the review tab too. */
 function showCommit(hash: string, review = true): void {
   if (SIDEBAR) post({ type: 'openLog', reveal: hash, review });
@@ -401,7 +360,6 @@ function showOnly(full: string): void {
 function renderSidebar(): void {
   // Hidden (a log tab beside the activity-bar branches): built when it is shown.
   if (!SIDEBAR && !ui.showSidebar) return;
-  renderCurrent();
   const searching = !!refSearch.value.trim();
   const collapsed = new Set(ui.collapsed);
   sideFlat = [];
@@ -434,8 +392,13 @@ function renderSidebar(): void {
         const op = r.operation ? `<span class="badge warn" title="${esc(r.operation)} in progress${r.conflicts ? `, ${r.conflicts} conflict${r.conflicts === 1 ? '' : 's'}` : ''}">${r.conflicts ? `⚠${r.conflicts}` : r.operation}</span>` : '';
         const track = r.ahead || r.behind ? `${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}` : '';
         return `<div ${item} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw"></span>${
-          // The dot takes the mark's place, so the names stay in one column.
-          r.dirty ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>' : `<span class="muted-ic">${icons.mark}</span>`
+          // A dot takes the mark's place, so the names stay in one column: blue for the repository
+          // shown (whatever its files), orange for another one with files not committed yet.
+          cur
+            ? '<span class="muted-ic"><span class="active-dot" role="img" aria-label="Shown repository" data-tip="Shown repository"></span></span>'
+            : r.dirty
+              ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
+              : `<span class="muted-ic">${icons.mark}</span>`
         }<span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}</span></div>`;
       }
       if (n.kind === 'worktree') {
@@ -720,6 +683,7 @@ $('sNew').addEventListener('click', () => {
   const r = sideNode(sideSel)?.node.ref;
   post({ type: 'refAction', action: 'newBranch', ref: r?.full ?? state?.refs.find((x) => x.current)?.full ?? 'HEAD' });
 });
+$('sFetchAll').addEventListener('click', () => post({ type: 'fetchAll' }));
 $('sCollapse').addEventListener('click', () => {
   const ids: string[] = [];
   const walk = (ns: SNode[]) =>
@@ -1689,7 +1653,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       if (m.current !== currentRepo) {
         currentRepo = m.current;
         // A highlighted repository row follows the repository now shown, so the list never
-        // highlights one repository while the current-branch card shows another.
+        // highlights one repository while the blue dot marks another.
         if (sideSel.startsWith('r:')) sideSel = 'r:' + currentRepo;
         // The commit form belongs to the repository it was opened for; its message stays as a draft.
         // Hidden now, not at the next redraw: nothing typed or sent may land in this repository.
@@ -1807,7 +1771,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       rows = [];
       emptyMessage = m.message;
       renderRows();
-      if (SIDEBAR && !state) $('current').innerHTML = `<div class="hint-empty">${esc(m.message)}</div>`;
+      if (SIDEBAR && !state) refTree.innerHTML = `<div class="hint-empty">${esc(m.message)}</div>`;
       return;
     case 'error':
       toast(m.message);

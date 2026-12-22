@@ -594,6 +594,32 @@ test('with Varro installed, a repository in the list and a log tab in view start
   eq(vlog.slice(from), [['info', 'GitMetro: Varro is not installed.']]);
 });
 
+test('Fetch All fetches every repository with a remote under one progress; a second click waits for it', async () => {
+  const second = path.join(tmp, 'second'); // no remote
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
+  try {
+    await send({ type: 'ready' });
+    const count = last('repos').repos.length;
+    ok(count >= 2, 'both repositories found');
+    const tracking = g('for-each-ref', '--format=%(refname)', 'refs/remotes/origin').split('\n').find((r) => !r.endsWith('/HEAD'));
+    g('update-ref', '-d', tracking);
+    const from = vlog.length;
+    const first = provider.onMessage({ type: 'fetchAll' });
+    const again = provider.onMessage({ type: 'fetchAll' });
+    await Promise.all([first, again]);
+    ok(g('for-each-ref', '--format=%(refname)', tracking) === tracking, 'the remote branch is back');
+    const seen = vlog.slice(from);
+    eq(seen.filter((l) => l[0] === 'progress'), [['progress', `Fetching ${count} repositories`]], 'one progress for all');
+    ok(seen.some((l) => l[0] === 'status' && l[1] === 'GitMetro: Fetch All is still running'), 'the second click waits');
+    ok(seen.some((l) => l[0] === 'status' && l[1] === `GitMetro: fetched 1 of ${count} repositories`), 'the one without a remote is skipped');
+    eq(seen.filter((l) => l[0] === 'info' || l[0] === 'error'), [], 'no message about the repository without a remote');
+  } finally {
+    vscode.workspace.workspaceFolders = saved;
+  }
+  await send({ type: 'ready' });
+});
+
 test('diffs work when the workspace is opened through a symlink', async () => {
   const link = path.join(tmp, 'link');
   try {
@@ -612,12 +638,14 @@ test('diffs work when the workspace is opened through a symlink', async () => {
 test('activity bar: showing the sidebar opens the log tab; clicking a branch reveals it there, a double click reviews it', async () => {
   globalThis.__panel = undefined;
   const side = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) };
-  provider.resolveWebviewView({ viewType: 'gitmetro.branches', webview: side, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
+  const view = { viewType: 'gitmetro.branches', title: 'Branches', webview: side, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) };
+  provider.resolveWebviewView(view);
   assert.match(side.html, /data-mode="sidebar"/);
   await new Promise((r) => setTimeout(r, 50));
   const panel = globalThis.__panel;
   assert.ok(panel, 'log tab opened with the sidebar');
   await provider.onMessage({ type: 'ready' }, side);
+  eq(view.title, path.basename(repo), 'the view is titled with the repository it shows');
   const tip = g('rev-parse', 'HEAD~1');
   // A click selects the tip without opening the review tab, also when the tab is still loading.
   await provider.onMessage({ type: 'openLog', reveal: tip, review: false }, side);
