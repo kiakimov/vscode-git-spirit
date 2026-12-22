@@ -26,7 +26,7 @@ export interface ReviewRequest {
   ticket: number;
   title: string;
   resources: ReviewResource[];
-  /** The log tab's editor group: the review opens in the group to its right. None: the log is a side or panel view. */
+  /** The log tab's editor group: the review opens in the group to its right. None: asked for from the side bar view. */
   logColumn?: vscode.ViewColumn;
   /** Move the keyboard to the review tab; otherwise it goes back to the log. */
   focus: boolean;

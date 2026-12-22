@@ -31,17 +31,35 @@ const ctx = {
   workspaceState: { get: (k) => store.get(k), update: (k, v) => (store.set(k, v), Promise.resolve()) },
 };
 activate(ctx);
-const provider = globalThis.__providers['gitmetro.log'];
+const provider = globalThis.__providers['gitmetro.branches'];
 const content = globalThis.__providers['gitmetro'];
 let msgs = [];
+// The side bar view: most tests talk to the host through it (send() without a view goes to the first one).
 const webview = { options: {}, html: '', cspSource: 'vscode-resource:', asWebviewUri: (u) => u, postMessage: (m) => msgs.push(m), onDidReceiveMessage: () => ({ dispose() {} }) };
-provider.resolveWebviewView({ webview, visible: true, show() {}, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
+provider.resolveWebviewView({ viewType: 'gitmetro.branches', title: 'Branches', webview, visible: true, show() {}, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
 /** The title and files GitMetro last showed in the review tab. */
 const reviewed = () => globalThis.__changes;
 const query = (u) => JSON.parse(u.query);
 /** The right side of a file in the review tab: a version, and the change that led to it. */
 const changeUri = (ref, file, base, renamedFrom) =>
   vscode.Uri.from({ scheme: 'gitmetro', path: '/' + file, query: JSON.stringify({ root: repo, ref, change: { base, ...(renamedFrom ? { renamedFrom } : {}) } }) });
+
+/**
+ * Runs `fn` with `repo`'s log tab open and loaded, as the user opens it: what only a shown log
+ * needs (the exact uncommitted-file counts) is kept up to date then. `fn` gets what the tab was
+ * sent. Closes the tab if it opened it.
+ */
+async function withLogTab(fn) {
+  const opened = !provider.editors.has(repo);
+  const tab = await globalThis.__commands['gitmetro.openEditor'](repo);
+  try {
+    await provider.onMessage({ type: 'ready' }, tab.webview);
+    await fn(tab.webview.sent);
+  } finally {
+    if (opened) provider.editors.get(repo)?.dispose();
+  }
+}
+const lastIn = (sent, type) => [...sent].reverse().find((m) => m.type === type);
 
 const send = async (m) => {
   msgs = [];
@@ -493,12 +511,13 @@ test('the log also opens as an editor tab; views of the same repository share it
   await globalThis.__commands['gitmetro.openEditor']();
   const panel = globalThis.__panel;
   assert.match(panel.webview.html, /Content-Security-Policy/);
+  assert.match(panel.webview.html, /data-mode="log"/, 'a log tab shows the log only');
   await provider.onMessage({ type: 'ready' }, panel.webview);
   assert.deepEqual(panel.webview.sent.find((m) => m.type === 'filterSync')?.filter, { authors: ['Nobody Atall'] }, 'a view that opens later joins the current filter, without sending it back');
   assert.ok(panel.webview.sent.some((m) => m.type === 'log'), 'editor tab receives the log');
   msgs = [];
   await provider.onMessage({ type: 'setFilter', filter: {} }, panel.webview);
-  assert.ok(msgs.some((m) => m.type === 'log'), 'panel view gets the log too');
+  assert.ok(msgs.some((m) => m.type === 'log'), 'the side bar view gets the log too (its branch dots take the log\'s colours)');
   panel.dispose();
 });
 
@@ -539,12 +558,23 @@ test('several repositories: one session each, a log tab per repository', async (
   eq(g('rev-parse', 'HEAD'), before);
   await send({ type: 'setRepo', root: repo });
   // Picking a repository in a log tab moves the side bar along with it.
+  tab1.webview.sent = [];
   await provider.onMessage({ type: 'setRepo', root: second }, tab1.webview);
   eq(last('repos').current, second);
+  // That repository has its own tab: tab 1 stays on its own, and its list says so again.
+  eq(tab1.webview.sent.filter((m) => m.type === 'repos').pop()?.current, repo, "tab 1's repository list back on its own");
+  await send({ type: 'setRepo', root: repo });
+  // A filtered tab switching to a repository with no filter: the old chips go.
+  tab2.dispose();
+  await provider.onMessage({ type: 'setFilter', filter: { authors: ['Nobody Atall'] } }, tab1.webview);
+  tab1.webview.sent = [];
+  await provider.onMessage({ type: 'setRepo', root: second }, tab1.webview);
+  eq(tab1.webview.sent.find((m) => m.type === 'filterSync')?.filter, {}, "second's filter, none, replaces the first one's");
+  await provider.onMessage({ type: 'setRepo', root: repo }, tab1.webview);
+  await provider.onMessage({ type: 'setFilter', filter: {} }, tab1.webview);
   await send({ type: 'setRepo', root: repo });
   vscode.workspace.workspaceFolders = saved;
   tab1.dispose();
-  tab2.dispose();
 });
 
 test('with Varro installed, a repository in the list and a log tab in view start a Varro chat there', async () => {
@@ -726,7 +756,7 @@ test('diffs work when the workspace is opened through a symlink', async () => {
   vscode.workspace.workspaceFolders = saved;
 });
 
-test('activity bar: showing the sidebar shows only the branches; a click on a branch opens the log tab at its tip, a double click reviews it', async () => {
+test('side bar view: showing it shows only the branches; a click on a branch opens the log tab at its tip, a double click reviews it', async () => {
   const sideView = () => {
     const webview = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) };
     // Closed at the end, so the view leaves the provider and later tests don't post to it.
@@ -804,7 +834,7 @@ test('activity bar: showing the sidebar shows only the branches; a click on a br
   view.dispose();
 });
 
-test('the review tab opens right of the log tab; from the panel, in the active editor group', async () => {
+test('the review tab opens right of the log tab; from the side bar view, in the active editor group', async () => {
   await globalThis.__commands['gitmetro.openEditor']();
   const panel = globalThis.__panel;
   panel.viewColumn = 1;
@@ -901,7 +931,7 @@ test('of two reviews under way, only the one asked for last opens, whichever git
   ok(titles[0].startsWith(hs[0].slice(0, 8) + ' '), titles[0]);
 });
 
-test('uncommitted files: counted in the state, reviewed as git keeps them', async () => {
+test('uncommitted files: counted in the state, reviewed as git keeps them', () => withLogTab(async (tabSent) => {
   const [a, b, c] = g('ls-files').split('\n');
   try {
     appendFileSync(path.join(repo, a), 'staged\n');
@@ -915,7 +945,7 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
     g('add', c);
     writeFileSync(path.join(repo, c), original);
     await send({ type: 'refresh' });
-    eq(last('state').state.local, { staged: 2, unstaged: 3 });
+    eq(lastIn(tabSent, 'state').state.local, { staged: 2, unstaged: 3 }, 'the log tab shows the counts');
     await send({ type: 'reviewLocal', focus: true });
     const { title, resources } = reviewed();
     eq(title, 'Uncommitted changes');
@@ -942,8 +972,8 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', asyn
     rmSync(path.join(repo, 'brand-new.txt'), { force: true });
   }
   await send({ type: 'refresh' });
-  eq(last('state').state.local, { staged: 0, unstaged: 0 });
-});
+  eq(lastIn(tabSent, 'state').state.local, { staged: 0, unstaged: 0 });
+}));
 
 test('commit what is staged with the message written in the log; what is not staged stays', async () => {
   const [a, b] = g('ls-files').split('\n');
@@ -1180,22 +1210,22 @@ test('review comments on uncommitted changes go to the Varro chat draft, and lea
   }
 });
 
-test('an edit seen by VS Code Git recounts the uncommitted files only, and says so only when they moved', async () => {
+test('an edit seen by VS Code Git recounts the uncommitted files only, and says so only when they moved', () => withLogTab(async (tabSent) => {
   await send({ type: 'refresh' });
   const session = provider.sessions.get(repo);
   try {
-    msgs = [];
+    tabSent.length = 0;
     await session.refreshLocal();
-    eq(msgs.filter((m) => m.type === 'local' || m.type === 'state').length, 0, 'nothing changed: nothing sent');
+    eq(tabSent.filter((m) => m.type === 'local' || m.type === 'state').length, 0, 'nothing changed: nothing sent');
     appendFileSync(path.join(repo, 'README.md'), 'edited\n');
     await session.refreshLocal();
-    eq(msgs.map((m) => m.type).filter((t) => t === 'local' || t === 'state' || t === 'log'), ['local'], 'the counts only, not the whole state');
-    eq(last('local').local.unstaged, 1);
+    eq(tabSent.map((m) => m.type).filter((t) => t === 'local' || t === 'state' || t === 'log'), ['local'], 'the counts only, not the whole state');
+    eq(lastIn(tabSent, 'local').local.unstaged, 1);
   } finally {
     g('checkout', '--', 'README.md');
     await send({ type: 'refresh' });
   }
-});
+}));
 
 test('a repository with uncommitted files gets a dot in the list and on its log tab', async () => {
   await globalThis.__commands['gitmetro.openEditor'](repo);

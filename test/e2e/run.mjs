@@ -136,7 +136,7 @@ const gm = async (ctx, call) => {
   } catch (e) {
     if (!/Session with given id not found|Cannot find context/.test(e.message)) throw e;
     // The webview was recreated (tab closed and reopened): find it again by its mode.
-    const fresh = await vs.webview(ctxMode.get(ctx) ?? ['log', 'full']);
+    const fresh = await vs.webview(ctxMode.get(ctx) ?? 'log');
     Object.assign(ctx, fresh);
     return vs.eval(`${H}.${call}`, ctx);
   }
@@ -209,13 +209,20 @@ try {
     ok(item.includes('codicon-source-control'), `status bar icon is not the Source Control mark: ${item.slice(0, 200)}`);
   });
 
-  await check('activity bar icon opens branches in the side bar and the log in an editor tab', async () => {
-    await vs.eval(`${VSCode.activityIcon}.click()`);
+  await check('the Git view opens branches in the side bar and the log in an editor tab', async () => {
+    await vs.showSideView();
     side = await vs.webview('sidebar');
     ctxMode.set(side, 'sidebar');
     log = logCtx = await vs.webview('log');
-    ctxMode.set(log, ['log', 'full']);
+    ctxMode.set(log, 'log');
     ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro editor tab');
+    // Each shows its own half only: the log tab has no branch column, the side bar no log.
+    const shown = (ctx) => vs.eval(`['.sidebar', '.log'].map((s) => getComputedStyle(document.querySelector(s)).display !== 'none')`, ctx);
+    eq(await shown(side), [true, false], 'side bar view: branches only');
+    eq(await shown(log), [false, true], 'log tab: the log only');
+    // The Git view starts in the Secondary Side Bar (a new profile has no layout of its own).
+    // Webviews float above the workbench, so look for the view's title or tab, not its iframe.
+    ok(await vs.eval(`[...document.querySelectorAll('.part.auxiliarybar .title-label h2, .part.auxiliarybar .action-label')].some((e) => /^Git\\b/.test(e.getAttribute('aria-label') || e.textContent || ''))`), 'the Git view is not in the Secondary Side Bar');
   });
 
   await check('log lists every commit, newest first', async () => {
@@ -343,8 +350,8 @@ try {
     await vs.key('Enter');
     await waitFor(async () => (await vs.editorTabs()).includes('queue.ts') && !(await vs.quickInputVisible()), { what: 'file opened' });
     await vs.command('GitMetro: Show File History in GitMetro');
-    log = logCtx = await vs.webview(['log', 'full']);
-    ctxMode.set(log, ['log', 'full']);
+    log = logCtx = await vs.webview('log');
+    ctxMode.set(log, 'log');
     const expected = git('log', '--format=%H', '--full-history', '--simplify-merges', '--branches', '--remotes', '--tags', 'HEAD', '--', 'src/sync/queue.ts').split('\n').length;
     await waitFor(async () => (await gm(log, 'total()')) === expected, { what: `${expected} commits touching the file` });
     await gm(log, `clearChip('paths')`);
@@ -507,13 +514,15 @@ try {
     // The exported patch and the aborted merge editor are unsaved: don't keep either.
     for (let i = 0; i < 4; i++) if (!(await vs.dialogButton("Don't Save", 2500).catch(() => false))) break;
     await vs.eval(`[...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('GitMetro')).querySelector('a, .statusbar-item-label').click()`);
-    await vs.webview(['full', 'log']);
+    await vs.webview('log');
     ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro tab');
   });
 
-  await check('bottom panel view renders', async () => {
+  await check('Open Git Log opens the log tab', async () => {
+    await vs.closeTab((await vs.editorTabs()).find((t) => t.replace(/ \[[^\]]*\]$/, '') === LOG_TAB));
     await vs.command('GitMetro: Open Git Log');
-    await waitFor(() => vs.eval(`[...document.querySelectorAll('.panel .composite-bar .action-label')].some((a) => (a.getAttribute('aria-label') || '').startsWith('GitMetro'))`), { what: 'panel tab' });
+    await vs.webview('log');
+    ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro tab');
   });
 
   await check('blame annotations show who wrote each line', async () => {
@@ -530,11 +539,10 @@ try {
   });
 
   await check('history of the line under the cursor', async () => {
-    await vs.command('View: Hide Panel'); // only the log tab may answer below
     await vs.showTab('queue.ts');
     await vs.command('GitMetro: Show History for Selection in GitMetro');
-    log = logCtx = await vs.webview(['log', 'full']);
-    ctxMode.set(log, ['log', 'full']);
+    log = logCtx = await vs.webview('log');
+    ctxMode.set(log, 'log');
     const expected = git('log', '-L1,1:src/sync/queue.ts', '--no-patch', '--format=%H', 'HEAD').split('\n').filter(Boolean).length;
     await waitFor(async () => (await gm(log, 'total()')) === expected && (await gm(log, `chipText('paths')`)).includes('queue.ts:1'), { what: `${expected} commits for line 1` });
     await gm(log, `clearChip('paths')`);

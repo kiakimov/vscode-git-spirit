@@ -2,7 +2,8 @@
 // webview in a browser, bridged over HTTP. For screenshots and UI work without VS Code.
 //
 //   npm run preview -- <repo> [port]
-//   open http://localhost:7799/?theme=light&select=merge&text=sync
+//   open http://localhost:7799/?theme=light&select=merge&text=sync    (the log tab)
+//   open http://localhost:7799/?mode=sidebar                           (the side bar view)
 import http from 'http';
 import path from 'path';
 import { readFileSync } from 'fs';
@@ -25,15 +26,26 @@ activate({
   extensionUri: vscode.Uri.file(root),
   workspaceState: { get: (k) => store.get(k), update: (k, v) => (store.set(k, v), Promise.resolve()) },
 });
-const provider = globalThis.__providers['gitmetro.log'];
-let queue = [];
-provider.resolveWebviewView({
-  webview: { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, postMessage: (m) => queue.push(m), onDidReceiveMessage: () => ({ dispose() {} }) },
+// Both GitMetro views, as VS Code makes them: the side bar view and the repository's log tab.
+// What the host posts to each waits for the next request of a page of that view.
+const queues = { sidebar: [], log: [] };
+const sidebar = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, postMessage: (m) => queues.sidebar.push(m), onDidReceiveMessage: () => ({ dispose() {} }) };
+globalThis.__providers['gitmetro.branches'].resolveWebviewView({
+  viewType: 'gitmetro.branches',
+  title: 'Branches',
+  webview: sidebar,
   visible: true,
   show() {},
   onDidChangeVisibility: () => ({ dispose() {} }),
   onDidDispose: () => ({ dispose() {} }),
 });
+// No path: GitMetro finds the repository as it does for a workspace folder (a symlink, a subfolder).
+const tab = await globalThis.__commands['gitmetro.openEditor']();
+if (!tab) throw new Error(`No Git repository at ${repo}`);
+tab.webview.postMessage = (m) => queues.log.push(m);
+const views = { sidebar, log: tab.webview };
+const provider = globalThis.__providers['gitmetro.branches'];
+const modeOf = (q) => (q.get('mode') === 'sidebar' ? 'sidebar' : 'log');
 
 const THEMES = {
   dark: `--vscode-font-family:-apple-system,"Segoe UI",Ubuntu,sans-serif;--vscode-font-size:13px;--vscode-foreground:#cccccc;--vscode-panel-background:#181818;--vscode-sideBar-background:#1f1f1f;--vscode-panel-border:#2b2b2b;--vscode-list-activeSelectionBackground:#04395e;--vscode-list-inactiveSelectionBackground:#37373d;--vscode-list-hoverBackground:#2a2d2e;--vscode-input-background:#313131;--vscode-input-border:#3c3c3c;--vscode-focusBorder:#0078d4;--vscode-descriptionForeground:#9d9d9d;--vscode-menu-background:#1f1f1f;--vscode-button-background:#0078d4;--vscode-button-foreground:#fff;--vscode-editor-font-family:"Cascadia Code",Menlo,monospace;`,
@@ -42,14 +54,14 @@ const THEMES = {
 
 const page = (q) => `<!doctype html><html><head><meta charset="utf-8">
 <style>:root{${THEMES[q.get('theme') === 'light' ? 'light' : 'dark']}}</style>
-<link rel="stylesheet" href="/webview.css"></head><body class="vscode-${q.get('theme') === 'light' ? 'light' : 'dark'}"><div id="app"></div>
+<link rel="stylesheet" href="/webview.css"></head><body class="vscode-${q.get('theme') === 'light' ? 'light' : 'dark'}" data-mode="${modeOf(q)}"><div id="app"></div>
 <script>
 const q = new URLSearchParams(${JSON.stringify(q.toString())});
 let st = q.get('hash') ? { showHash: true } : null;
 const deliver = (msgs) => msgs.forEach((m) => window.postMessage(m, '*'));
 let chain = Promise.resolve();
 window.acquireVsCodeApi = () => ({ getState: () => st, setState: (s) => (st = s), postMessage: (m) => {
-  chain = chain.then(() => fetch('/msg', { method: 'POST', body: JSON.stringify(m) }).then((r) => r.json()).then(deliver));
+  chain = chain.then(() => fetch('/msg?mode=${modeOf(q)}', { method: 'POST', body: JSON.stringify(m) }).then((r) => r.json()).then(deliver));
 }});
 // Scripted interactions for screenshots.
 let logs = 0;
@@ -75,7 +87,11 @@ http
   .createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     try {
-      if (url.pathname === '/') return res.end(page(url.searchParams));
+      if (url.pathname === '/') {
+        // A new page asks for everything again: what waited for an earlier one is stale.
+        queues[modeOf(url.searchParams)] = [];
+        return res.end(page(url.searchParams));
+      }
       if (url.pathname === '/webview.js') return res.end(readFileSync(path.join(root, 'dist/webview.js')));
       if (url.pathname === '/webview.css') {
         res.setHeader('content-type', 'text/css');
@@ -92,9 +108,10 @@ http
         }
         let body = '';
         for await (const c of req) body += c;
-        await provider.onMessage(JSON.parse(body));
-        const out = queue;
-        queue = [];
+        const mode = modeOf(url.searchParams);
+        await provider.onMessage(JSON.parse(body), views[mode]);
+        const out = queues[mode];
+        queues[mode] = [];
         res.setHeader('content-type', 'application/json');
         return res.end(JSON.stringify(out));
       }

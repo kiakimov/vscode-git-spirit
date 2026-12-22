@@ -46,7 +46,7 @@ GITMETRO_TEST_REPO=/path/to/repo npm test
 ## End-to-end tests
 
 `test/e2e/run.mjs` installs the packaged extension into a throwaway VS Code profile, opens
-a generated demo repository, and clicks through GitMetro as a user would: the activity bar,
+a generated demo repository, and clicks through GitMetro as a user would: the side bar view,
 selecting commits and merges (the review tab), filters, hover hints, branch actions, cherry-pick,
 revert, reset, conflicts and the merge editor, push and auto-refresh. VS Code runs headless, so it
 doesn't take over your screen. Linux only (it uses Chromium's headless mode), Node 22+, with
@@ -71,11 +71,11 @@ other VS Code windows first.
 ## The icon
 
 GitMetro's mark is VS Code's Source Control mark everywhere. The status bar shows the built-in
-`$(source-control)` icon, and the side bar the same drawing (`webview/icons.ts`). The activity bar and panel
+`$(source-control)` icon, and the side bar the same drawing (`webview/icons.ts`). The side bar view's
 icon (`media/view-icon.svg`, one colour as VS Code draws it), the store icon (`media/icon.svg`, rendered with `rsvg-convert -w 256 -h 256 media/icon.svg -o media/icon.png`)
 and the log tab icon (`media/tab.svg`) are VS Code's Source Control mark, the `source-control` codicon
 ([vscode-codicons](https://github.com/microsoft/vscode-codicons), CC BY 4.0); the last two with the line in
-blue and the branch in red. `media/tab-dirty-*.svg` is the blue dot a log tab shows while its repository has uncommitted files.
+blue and the branch in red. `media/tab-dirty-*.svg` is the orange dot a log tab shows while its repository has uncommitted files.
 
 ## Working on the UI in a browser
 
@@ -85,7 +85,8 @@ iterate on the UI with browser devtools:
 ```bash
 npm run demo -- /tmp/demo              # or /tmp/demo --conflict
 npm run preview -- /tmp/demo           # builds, then serves the UI
-# http://localhost:7799/?theme=light&select=merge&text=sync
+# http://localhost:7799/?theme=light&select=merge&text=sync    the log tab
+# http://localhost:7799/?mode=sidebar                           the side bar view
 # headless screenshot: google-chrome --headless=new --virtual-time-budget=8000 --screenshot=out.png <url>
 ```
 

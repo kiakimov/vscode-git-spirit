@@ -146,14 +146,14 @@ export class VSCode {
     return r.result.value;
   }
 
-  /** The GitMetro webview in a given mode ('full' | 'log' | 'sidebar'), once its UI has rendered. */
+  /** The GitMetro webview in a given mode ('log' | 'sidebar'), once its UI has rendered. */
   async webview(mode, timeout = 15000) {
     return waitFor(
       async () => {
         for (const ctx of this.contexts.values()) {
           try {
-            const m = await this.eval(`document.getElementById('app') && document.querySelector('#app .pane') ? (document.body.dataset.mode || 'full') : null`, ctx);
-            if (m === mode || (Array.isArray(mode) && mode.includes(m))) return ctx;
+            const m = await this.eval(`document.getElementById('app') && document.querySelector('#app .pane') ? document.body.dataset.mode : null`, ctx);
+            if (m === mode) return ctx;
           } catch {
             /* context went away */
           }
@@ -211,8 +211,13 @@ export class VSCode {
     return `[...document.querySelectorAll('.tabs-container .tab')].find((t) => (${TAB_LABEL})(t) === ${JSON.stringify(label)})`;
   }
 
-  /** GitMetro's Activity Bar icon, as a page expression: its container is called "Git" (a keybinding may follow). */
-  static activityIcon = `[...document.querySelectorAll('.activitybar .action-label')].find((a) => /^Git( \\(|$)/.test(a.getAttribute('aria-label') || ''))`;
+  /**
+   * Shows GitMetro's side bar view. Its container, "Git", starts in the Secondary Side Bar, which a
+   * new profile may keep closed: its focus command opens it wherever it is.
+   */
+  async showSideView() {
+    await this.command('Git: Focus on Branches View');
+  }
 
   /** A GitMetro log tab by its repository's name, whatever branch its title shows, as a page expression. */
   static logTab(repo) {

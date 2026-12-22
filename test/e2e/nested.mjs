@@ -47,15 +47,12 @@ const ok = (v, what) => {
 
 try {
   await vs.launch(projects);
-  await check('the status bar button and the activity bar icon stay for a folder of repositories', async () => {
+  await check('the side bar view stays for a folder of repositories, and lists every nested repository', async () => {
     // The status bar button only shows once GitMetro has found repositories: past that point
-    // the icon must still be there (before, it vanished once activation found none).
+    // the view must still be there (before, it vanished once activation found none).
     await waitFor(() => vs.eval(`[...document.querySelectorAll('.statusbar-item')].some((e) => e.textContent.includes('GitMetro'))`), { timeout: 30000, what: 'status bar button' });
     await new Promise((r) => setTimeout(r, 1500));
-    ok(await vs.eval(`!!${VSCode.activityIcon}`), 'activity bar icon gone');
-  });
-  await check('the side bar lists every nested repository', async () => {
-    await vs.eval(`${VSCode.activityIcon}.click()`);
+    await vs.showSideView();
     const side = await vs.webview('sidebar');
     const names = await waitFor(async () => {
       const r = await vs.eval(`[...document.querySelectorAll('#refTree .node.repo .name')].map((n) => n.textContent)`, side);

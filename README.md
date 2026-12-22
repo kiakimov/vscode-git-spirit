@@ -119,8 +119,9 @@ lists every conflicted file:
 ### Several repositories at once
 
 In a multi-root workspace, the side bar lists every repository with its branch, ↑↓ and any
-conflicts, like the Source Control view. A blue dot in place of its mark shows the repository
-the views show, and the Activity Bar view is titled as its log tab, `<repository> [<branch>]`. An orange dot in place of
+conflicts, like the Source Control view. A dot in place of its mark shows the repository the
+views show: yellow while it has files not committed yet, blue once everything is committed. The
+side bar view is titled as its log tab, `<repository> [<branch>]`. An orange dot in place of
 the mark shows another repository with files not committed yet; its log tab's icon shows it too; the log's repository list puts [?] after its name. Each repository gets its own log tab, so you can keep
 two open side by side, each with its own filters.
 
@@ -177,17 +178,19 @@ One Light in light themes.
    `gitmetro-<version>.vsix` with **Extensions: Install from VSIX…**, or run
    `code --install-extension gitmetro-<version>.vsix`. Uninstall `heyliam.gitmetro` first.
 2. Open a folder that is a Git repository.
-3. Click the **Git** icon in the Activity Bar. Your branches open in the side bar. Click a
-   branch to open the log as an editor tab with only its history; double-click it to review its
-   last commit. ↗ in the side bar's title bar opens the whole log. With several repositories,
-   the side bar lists them too: click one to open its log. To open the log whenever the side bar
-   is shown, turn on `gitmetro.openLogFromSidebar`.
+3. Click **Git** in the Secondary Side Bar, on the right (**View: Toggle Secondary Side Bar
+   Visibility** opens it). Your branches show there. Click a branch to open the log as an editor tab
+   with only its history; double-click it to review its last commit. ↗ in the view's title bar
+   opens the whole log. With several repositories, the view lists them too: click one to open
+   its log. To open the log whenever the view is shown, turn on `gitmetro.openLogFromSidebar`.
 
-You can also open it from **GitMetro** in the status bar, or from the **GitMetro** tab in
-the bottom panel (give the panel some height, or use ↗ in its title bar to move it to an
-editor tab). Commands: **GitMetro: Open Git Log
-in Editor** and **GitMetro: Open Git Log**. To bind a key, assign one to
-`gitmetro.openEditor` in Keyboard Shortcuts.
+Drag **Git** to the Activity Bar to keep the branches on the left, or use **Move To** in its
+context menu; VS Code remembers where you put it. In the Secondary Side Bar, the same menu's
+**Show Icons** / **Show Labels** switches between the name and the icon. The log is always an
+editor tab, with the window to itself.
+
+You can also open the log from **GitMetro** in the status bar, or with **GitMetro: Open Git
+Log**. To bind a key, assign one to `gitmetro.openEditor` in Keyboard Shortcuts.
 
 ## Keyboard
 
@@ -209,11 +212,11 @@ in Editor** and **GitMetro: Open Git Log**. To bind a key, assign one to
 | `gitmetro.gitPath` | `git` | Path to the git executable |
 | `gitmetro.palette` | `metro` | Line colours: `metro` (saturated) or `atom` (One Dark, One Light in light themes) |
 | `gitmetro.statusBar` | `true` | Show the GitMetro button in the status bar |
-| `gitmetro.openLogFromSidebar` | `false` | Open the log tab when the Activity Bar view is shown |
+| `gitmetro.openLogFromSidebar` | `false` | Open the log tab when the side bar view is shown |
 
 ## Requirements
 
-- VS Code 1.90 or newer, or a compatible editor that installs from Open VSX
+- VS Code 1.106 or newer, or a compatible editor that installs from Open VSX
 - Git 2.24 or newer on your `PATH`
 
 ## Privacy and security

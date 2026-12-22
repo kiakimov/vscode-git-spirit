@@ -241,23 +241,3 @@ document.addEventListener('mouseover', (e) => {
 for (const type of ['mousedown', 'keydown', 'wheel'] as const) document.addEventListener(type, hideTip, true);
 document.documentElement.addEventListener('mouseleave', hideTip);
 window.addEventListener('blur', hideTip);
-
-// --------------------------------------------------------------- splitters
-
-/** A vertical splitter: dragging it right by d pixels makes the width `get()` was d larger. */
-export function splitter(node: HTMLElement, get: () => number, set: (v: number) => void): void {
-  node.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    const start = e.clientX;
-    const initial = get();
-    node.classList.add('drag');
-    const move = (ev: MouseEvent) => set(initial + ev.clientX - start);
-    const up = () => {
-      node.classList.remove('drag');
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
-    };
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
-  });
-}

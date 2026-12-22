@@ -21,7 +21,8 @@ function norm(p: string): string {
   return process.platform === 'win32' && /^[a-z]:/.test(r) ? r[0].toUpperCase() + r.slice(1) : r;
 }
 
-type Mode = 'full' | 'sidebar' | 'log';
+/** 'sidebar': the side bar view, branches only; 'log': a log tab, the log only. */
+type Mode = 'sidebar' | 'log';
 
 /** Compares tab icons, which are a URI or a light and a dark one. */
 function iconKey(icon: vscode.WebviewPanel['iconPath']): string {
@@ -44,7 +45,7 @@ function notACommitVersion(action: 'restore' | 'cherry-pick'): void {
   vscode.window.showInformationMessage(`GitMetro can only ${action} a file version from a commit: this side is the working copy or what is staged.`);
 }
 
-/** A GitMetro webview: the activity-bar view, the bottom-panel view, or a log tab. */
+/** A GitMetro webview: the side bar view or a log tab. */
 interface View {
   webview: vscode.Webview;
   mode: Mode;
@@ -64,13 +65,13 @@ interface View {
   focus?: () => void;
   /** A log tab's editor group, so the review tab opens to its right. */
   column?: () => vscode.ViewColumn | undefined;
-  /** The activity-bar view names the repository it shows, and its branch, in its title. */
+  /** The side bar view names the repository it shows, and its branch, in its title. */
   showRepo?: (root: string | undefined) => void;
 }
 
 /**
  * Owns the views and the repositories. Each repository in the workspace gets a RepoSession;
- * each view shows one of them. The side bar and the panel follow the "active" repository,
+ * each view shows one of them. The side bar follows the "active" repository,
  * a log tab stays on the repository it was opened for, so several repositories can be open
  * side by side.
  */
@@ -541,6 +542,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
     const session = await this.session(root);
     if (gen !== v.bindGen) return; // a later bind (setRepo) won
+    const switched = !!v.session && v.session !== session;
     v.session = session;
     // Named only once its actions go to that repository.
     v.showRepo?.(root);
@@ -553,8 +555,9 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
     this.postRepos(v);
     // filterSync, not setFilter: the view shows the filter without sending it back, which would
-    // load the log a second time right after the reload below.
-    if (Object.keys(v.session.filter).length) v.webview.postMessage({ type: 'filterSync', filter: v.session.filter } satisfies ToView);
+    // load the log a second time right after the reload below. Another repository's filter, even
+    // none, replaces the chips of the one shown before.
+    if (switched || Object.keys(v.session.filter).length) v.webview.postMessage({ type: 'filterSync', filter: v.session.filter } satisfies ToView);
     await v.session.reload();
     if (v.pendingReveal) {
       v.webview.postMessage({ type: 'reveal', ...v.pendingReveal } satisfies ToView);
@@ -564,27 +567,25 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   // --------------------------------------------------------------- views
 
+  /** The side bar view (gitmetro.branches): the repositories and branches. */
   resolveWebviewView(view: vscode.WebviewView): void {
-    const sidebar = view.viewType === 'gitmetro.branches';
-    const v = this.attach(view.webview, () => view.visible, view.onDidChangeVisibility, view.onDidDispose, sidebar ? 'sidebar' : 'full');
+    const v = this.attach(view.webview, () => view.visible, view.onDidChangeVisibility, view.onDidDispose, 'sidebar');
     v.focus = () => view.show(false);
-    if (sidebar) {
-      const initial = view.title;
-      // Titled as the repository's log tab is: 'rsm-billing [main]'.
-      v.showRepo = (root) => {
-        const title = root ? this.tabTitle(root) : initial;
-        if (view.title !== title) view.title = title;
-      };
-      // The activity bar is too narrow for the log: showing the side bar can bring up the log tab
-      // too, when the user asks for it (gitmetro.openLogFromSidebar). By default it shows only the
-      // repositories and branches, and the user picks what to open.
-      const openLog = () => {
-        if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', false)) void this.openInEditor(undefined, true, true);
-      };
-      openLog();
-      const sub = view.onDidChangeVisibility(openLog);
-      view.onDidDispose(() => sub.dispose());
-    }
+    const initial = view.title;
+    // Titled as the repository's log tab is: 'rsm-billing [main]'.
+    v.showRepo = (root) => {
+      const title = root ? this.tabTitle(root) : initial;
+      if (view.title !== title) view.title = title;
+    };
+    // The side bar is too narrow for the log: showing it can bring up the log tab too, when the
+    // user asks for it (gitmetro.openLogFromSidebar). By default it shows only the repositories
+    // and branches, and the user picks what to open.
+    const openLog = () => {
+      if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', false)) void this.openInEditor(undefined, true);
+    };
+    openLog();
+    const sub = view.onDidChangeVisibility(openLog);
+    view.onDidDispose(() => sub.dispose());
   }
 
   /** A log tab's title: the repository's folder name and its branch, 'rsm-billing [main]'; the GitMetro icon marks the tab. */
@@ -596,10 +597,9 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   /**
    * Opens (or brings forward) the log tab for a repository: the given one, the one holding
-   * the active editor's file, or the active one. `besideSidebar`: the branches are already
-   * in the activity bar, so the tab starts without its own.
+   * the active editor's file, or the active one.
    */
-  async openInEditor(root?: string, preserveFocus = false, besideSidebar = false): Promise<View | undefined> {
+  async openInEditor(root?: string, preserveFocus = false): Promise<View | undefined> {
     if (!this.repos.length) await this.discover();
     let target: string | undefined = (root && norm(root)) || this.repoOfActiveEditor() || this.active || this.repos[0];
     if (target && !this.repos.includes(target) && !(await this.allowed(target))) target = undefined;
@@ -622,12 +622,12 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.editors.set(target, panel);
     panel.onDidDispose(() => this.forgetEditor(panel));
     this.followWhenActive(panel);
-    return this.attachPanel(panel, besideSidebar ? 'log' : 'full', target);
+    return this.attachPanel(panel, target);
   }
 
   /** Attaches a log tab; the review tab opens next to it and gives the keyboard back to it. */
-  private attachPanel(panel: vscode.WebviewPanel, mode: Mode, root: string): View {
-    const v = this.attach(panel.webview, () => panel.visible, panel.onDidChangeViewState, panel.onDidDispose, mode, root);
+  private attachPanel(panel: vscode.WebviewPanel, root: string): View {
+    const v = this.attach(panel.webview, () => panel.visible, panel.onDidChangeViewState, panel.onDidDispose, 'log', root);
     v.focus = () => panel.reveal(panel.viewColumn, false);
     v.column = () => panel.viewColumn;
     return v;
@@ -644,7 +644,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return !!top && norm(top) === root;
   }
 
-  /** The side bar and panel show the repository of the log tab in front, like VS Code's views follow the editor. */
+  /** The side bar shows the repository of the log tab in front, like VS Code's views follow the editor. */
   private async follow(root: string): Promise<void> {
     if (!this.repos.includes(root)) return;
     if (this.active !== root) {
@@ -756,6 +756,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
             panel.title = this.tabTitle(root);
             panel.iconPath = this.tabIcon(root);
           } else if (panel) {
+            // That repository has its own tab: go there, and this tab's list shows its own again.
+            this.postRepos(v);
             this.editors.get(root)!.reveal();
             await this.follow(root);
             return;
@@ -805,7 +807,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   /** Opens a repository's log tab and hands it a filter or a commit to show (`review`: in the review tab too). */
   private async openLogFor(root: string, filter?: LogFilter, reveal?: string, preserveFocus = false, review = true): Promise<void> {
     const existed = this.editors.has(root);
-    const tab = await this.openInEditor(root, preserveFocus, true);
+    const tab = await this.openInEditor(root, preserveFocus);
     if (!tab) return;
     if (existed && tab.session) {
       // A reveal still waiting for the tab's first load is older than this one: drop it, or it
@@ -1041,6 +1043,6 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.editors.set(target, panel);
     panel.onDidDispose(() => this.forgetEditor(panel));
     this.followWhenActive(panel);
-    this.attachPanel(panel, 'log', target);
+    this.attachPanel(panel, target);
   }
 }

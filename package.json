@@ -1,7 +1,7 @@
 {
   "name": "gitmetro",
   "displayName": "GitMetro — Git Log, Commit Graph & Change Review",
-  "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more in one Git panel.",
+  "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more, with your branches in the side bar.",
   "version": "1.0.0",
   "publisher": "kiakimov",
   "license": "MIT",
@@ -20,7 +20,7 @@
   "homepage": "https://github.com/kiakimov/vscode-gitmetro#readme",
   "pricing": "Free",
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "SCM Providers",
@@ -51,7 +51,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:gitmetro.editor"
+    "onWebviewPanel:gitmetro.editor",
+    "onCommand:gitmetro.show"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -62,14 +63,7 @@
   },
   "contributes": {
     "viewsContainers": {
-      "panel": [
-        {
-          "id": "gitmetro",
-          "title": "GitMetro",
-          "icon": "media/view-icon.svg"
-        }
-      ],
-      "activitybar": [
+      "secondarySidebar": [
         {
           "id": "gitmetro-sidebar",
           "title": "Git",
@@ -78,14 +72,6 @@
       ]
     },
     "views": {
-      "gitmetro": [
-        {
-          "type": "webview",
-          "id": "gitmetro.log",
-          "name": "Log",
-          "when": "!gitmetro.noRepo"
-        }
-      ],
       "gitmetro-sidebar": [
         {
           "type": "webview",
@@ -97,13 +83,8 @@
     },
     "commands": [
       {
-        "command": "gitmetro.show",
-        "title": "Open Git Log",
-        "category": "GitMetro"
-      },
-      {
         "command": "gitmetro.openEditor",
-        "title": "Open Git Log in Editor",
+        "title": "Open Git Log",
         "category": "GitMetro",
         "icon": "$(link-external)"
       },
@@ -241,16 +222,6 @@
     ],
     "menus": {
       "view/title": [
-        {
-          "command": "gitmetro.openEditor",
-          "when": "view == gitmetro.log",
-          "group": "navigation@1"
-        },
-        {
-          "command": "gitmetro.refresh",
-          "when": "view == gitmetro.log",
-          "group": "navigation@2"
-        },
         {
           "command": "gitmetro.openEditor",
           "when": "view == gitmetro.branches",
@@ -559,7 +530,7 @@
         "gitmetro.openLogFromSidebar": {
           "type": "boolean",
           "default": false,
-          "description": "Open the log in an editor tab when the GitMetro sidebar is shown."
+          "description": "Open the log in an editor tab when the Git side bar view is shown."
         },
         "gitmetro.palette": {
           "type": "string",
@@ -590,7 +561,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
-    "@types/vscode": "^1.90.0",
+    "@types/vscode": "1.106.0",
     "@vscode/vsce": "^4.0.0",
     "esbuild": "^0.28.2",
     "ovsx": "^1.3.0",

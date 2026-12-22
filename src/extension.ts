@@ -10,13 +10,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
   provider.onIndexChanged = (root) => content.indexChanged(root);
   ctx.subscriptions.push(
     provider,
-    // The side bar and panel views are rebuilt from the host's state when shown again, so they
-    // don't keep a renderer process alive while hidden. Log tabs do (scroll and selection).
-    vscode.window.registerWebviewViewProvider('gitmetro.log', provider),
+    // The side bar view is rebuilt from the host's state when shown again, so it doesn't keep a
+    // renderer process alive while hidden. Log tabs do (scroll and selection).
     vscode.window.registerWebviewViewProvider('gitmetro.branches', provider),
     content,
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, content),
-    vscode.commands.registerCommand('gitmetro.show', () => vscode.commands.executeCommand('gitmetro.log.focus')),
+    // gitmetro.show opened the bottom panel, which is gone: kept so keybindings to it open the log tab.
+    vscode.commands.registerCommand('gitmetro.show', () => provider.openInEditor()),
     vscode.commands.registerCommand('gitmetro.openEditor', (root?: unknown) => provider.openInEditor(typeof root === 'string' ? root : undefined)),
     vscode.commands.registerCommand('gitmetro.refresh', () => provider.reload()),
     // The log tab's "…" menu passes no repository: the chat starts in the tab's own.
@@ -58,7 +58,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   void provider.discover();
 
-  // A way in that doesn't depend on finding the panel tab.
+  // A way in that doesn't depend on finding the side bar view.
   const item = vscode.window.createStatusBarItem('gitmetro.status', vscode.StatusBarAlignment.Left, -100);
   item.name = 'GitMetro';
   // VS Code's own Source Control icon: GitMetro's mark everywhere.

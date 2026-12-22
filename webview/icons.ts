@@ -15,7 +15,6 @@ export const icons = {
   push: svg('<path d="M8 13.5v-9M4.5 8 8 4.5 11.5 8M3 2.5h10"/>'),
   plus: svg('<path d="M8 3v10M3 8h10"/>'),
   collapse: svg('<path d="m4.5 2.5 3.5 3.5 3.5-3.5M4.5 13.5 8 10l3.5 3.5"/>'),
-  panelLeft: svg('<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/>'),
   close: svg('<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>'),
   folder: svg('<path d="M1.8 4.2c0-.6.4-1 1-1h3l1.4 1.5h6c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z"/>'),
   pin: svg('<path d="M9.8 2.2 13.8 6.2 11.6 7.1 9 9.7l-.3 3-5.4-5.4 3-.3 2.6-2.6z"/><path d="m5.8 10.2-3.3 3.3"/>'),

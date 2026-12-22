@@ -11,18 +11,6 @@ import { ReviewCommentInput, ReviewCommentSink } from './varro';
 export const COMMENT_CONTROLLER_ID = 'gitmetro.comments';
 /** Flat Review comments on working files itself; GitMetro then leaves them to it. */
 const FLAT_REVIEW_ID = 'kiakimov.flat-review';
-/** VS Code 1.97 and later take comments on a whole file (a thread with no range); before, only on lines. */
-const FILE_COMMENTS = (() => {
-  const [major, minor] = vscode.version.split('.').map(Number);
-  return major > 1 || minor >= 97;
-})();
-
-/** What a commenting range provider returns since VS Code 1.97 (GitMetro builds against 1.90). */
-interface CommentingRanges {
-  enableFileComments: boolean;
-  ranges: vscode.Range[];
-}
-
 /** An untracked file larger than this is quoted by no line: the agent can read it itself. */
 const MAX_NEW_FILE = 4 * 1024 * 1024;
 
@@ -103,11 +91,7 @@ export class ReviewComments implements vscode.Disposable {
   /** Each repository's uncommitted files, read once for all its diffs until it changes. */
   private readonly states = new Map<string, Promise<Map<string, FileState>>>();
   private readonly rangeProvider: vscode.CommentingRangeProvider = {
-    // Older VS Code takes the lines only.
-    provideCommentingRanges: async (document) => {
-      const r = await this.commentingRanges(document);
-      return FILE_COMMENTS ? (r as unknown as vscode.Range[]) : r.ranges;
-    },
+    provideCommentingRanges: (document) => this.commentingRanges(document),
   };
   private sinkSubscription: vscode.Disposable;
   private readonly subscriptions: vscode.Disposable[];
@@ -182,7 +166,7 @@ export class ReviewComments implements vscode.Disposable {
   }
 
   /** The hunks of a document's diff, with their context lines, take comments, and so does the whole file. */
-  async commentingRanges(document: vscode.TextDocument): Promise<CommentingRanges> {
+  async commentingRanges(document: vscode.TextDocument): Promise<vscode.CommentingRanges> {
     const target = this.sink.available() ? this.target(document.uri) : undefined;
     const read = target && (await this.currentDiff(target).catch(() => undefined));
     if (!target || typeof read !== 'object') return { enableFileComments: false, ranges: [] };
@@ -222,8 +206,8 @@ export class ReviewComments implements vscode.Disposable {
           ? revUri(root, INDEX, file, undefined, 'unstaged')
           : vscode.Uri.file(path.join(root, file));
     const thread = this.controller.createCommentThread(uri, new vscode.Range(0, 0, 0, 0), []);
-    // Before VS Code 1.97 a thread has a range: it stays at the top of the file.
-    if (FILE_COMMENTS) (thread as { range?: vscode.Range }).range = undefined;
+    // On the whole file, not on a line.
+    thread.range = undefined;
     await this.add({ thread, text }, { root, file, layer: chosen, side: fileSide(change) }, true);
     if (!this.all().some((c) => c.thread === thread)) thread.dispose();
   }
@@ -444,10 +428,9 @@ function isInside(root: string, file: string): boolean {
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-/** Turns a file's bytes into text as the editor does: in its encoding setting, where VS Code can tell (1.100+). */
+/** Turns a file's bytes into text as the editor does: in its encoding setting. */
 async function decode(bytes: Uint8Array, file: string): Promise<string> {
-  const workspace = vscode.workspace as { decode?: (content: Uint8Array, options: { uri: vscode.Uri }) => Thenable<string> };
-  return workspace.decode ? workspace.decode(bytes, { uri: vscode.Uri.file(file) }) : Buffer.from(bytes).toString('utf8');
+  return vscode.workspace.decode(bytes, { uri: vscode.Uri.file(file) });
 }
 
 /**

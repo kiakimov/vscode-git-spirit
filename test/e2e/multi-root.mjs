@@ -71,7 +71,7 @@ try {
   let side;
 
   await check('the side bar lists both repositories', async () => {
-    await vs.eval(`${VSCode.activityIcon}.click()`);
+    await vs.showSideView();
     side = await vs.webview('sidebar');
     const repos = await waitFor(async () => {
       const r = await vs.eval(`[...document.querySelectorAll('#refTree .node.repo .name')].map((n) => n.textContent)`, side);

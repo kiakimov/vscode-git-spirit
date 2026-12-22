@@ -41,11 +41,7 @@ button { font: inherit; color: inherit; }
 .grow { flex: 1; }
 
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.sidebar { flex: none; background: var(--bg-raised); }
-.log { flex: 1; }
-.splitter { flex: none; width: 1px; background: var(--border); cursor: col-resize; position: relative; }
-.splitter::after { content: ''; position: absolute; inset: 0 -3px; }
-.splitter:hover, .splitter.drag { background: var(--accent); }
+.sidebar, .log { flex: 1; }
 
 .bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px; }
 .toolbar { border-bottom: 1px solid var(--border); }
@@ -83,6 +79,8 @@ button { font: inherit; color: inherit; }
 /* The repository the views show: a blue dot in place of its mark, as a working session is marked in the OpenCode chats. */
 .node .muted-ic:has(.active-dot, .dirty) { width: 14px; justify-content: center; }
 .node .active-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-blue, #75beff); }
+/* The repository the views show, with files not committed yet: yellow; blue again once all is committed. */
+.node .active-dot.dirty-active { background: var(--vscode-charts-yellow, #cca700); }
 /* Uncommitted changes in another repository: an orange dot in place of its mark, as a session with a question is marked in the OpenCode chats. */
 .node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-orange, #d18616); box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-charts-orange, #d18616) 40%, transparent); }
 
@@ -180,7 +178,7 @@ button { font: inherit; color: inherit; }
 .menu .item, .popup .item { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
 .menu .item span, .popup .item span { overflow: hidden; text-overflow: ellipsis; }
 .menu .item:hover, .menu .item.hot, .popup .item:hover, .popup .item.hot { background: var(--menu-sel); color: var(--vscode-menu-selectionForeground, inherit); }
-/* A long menu in a short view (the bottom panel) scrolls rather than running off the screen. */
+/* A long menu in a short view scrolls rather than running off the screen. */
 .menu { max-height: calc(100vh - 4px); overflow-y: auto; }
 .menu .item.disabled { opacity: 0.4; pointer-events: none; }
 /* The menu and its items take the focus for screen readers; .hot already shows the item. */
@@ -229,9 +227,9 @@ button { font: inherit; color: inherit; }
 .cb-head .iconbtn { width: 20px; height: 20px; }
 body.narrow .cf-why { display: none; }
 
-/* ----------------------------------------------------- activity-bar mode */
-body.mode-sidebar #split1, body.mode-sidebar .log { display: none !important; }
-body.mode-sidebar .sidebar { flex: 1; width: auto !important; background: transparent; }
+/* --------------------------------------------------------- side bar mode */
+/* One pane a view: the side bar view shows the branches, a log tab the log. */
+body.mode-sidebar .log, body:not(.mode-sidebar) .sidebar { display: none !important; }
 
 /* -------------------------------------------------------- repositories */
 .node.repo .name { font-weight: 500; }

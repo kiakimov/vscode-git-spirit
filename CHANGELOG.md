@@ -79,17 +79,24 @@
 - With Varro installed, Varro: New Chat Here starts a Varro chat in a repository: last in a
   repository's menu in the repository list, and last in the log tab's "…" menu (with several log
   tabs in view, it asks which repository).
-- The current-branch card is gone, from the Activity Bar view and the log tab's branches. Its
+- The current-branch card is gone from the Git view. Its
   Fetch is now Fetch All, next to Create branch: it fetches every repository in the workspace, a
   few at a time, under one progress notification, and tells all failures at once. Open Git Log
   stays in the view's title bar; Pull and Push in the log toolbar and the current branch's menu.
-- The Activity Bar view is titled as the log tab of the repository it shows: `rsm-billing [main]`.
+- The Git view is titled as the log tab of the repository it shows: `rsm-billing [main]`.
   Its container is called Git, so the title reads `Git: rsm-billing [main]`.
-- Showing the Activity Bar view no longer opens the log tab: it shows the repositories and
+- Showing the Git view no longer opens the log tab: it shows the repositories and
   branches, and you pick what to open. `gitmetro.openLogFromSidebar` turns the old way back on.
+- The Git view starts in the Secondary Side Bar, beside the log; drag it to the Activity Bar to
+  keep it on the left. A window whose layout VS Code already saved keeps the view where it was
+  until **View: Reset View Locations**. Needs VS Code 1.106 or later.
+- The bottom panel's GitMetro view is gone: the log is an editor tab, the branches are in the
+  Git view. A log tab shows only the log: its branch column and Toggle Branches are gone too.
+  **GitMetro: Open Git Log** opens the log tab (it took the place of Open Git Log in Editor);
+  a keybinding to `gitmetro.show` still works.
 - A log tab's title has the branch: `rsm-billing [main]`.
 - A new icon: VS Code's Source Control mark with the line in blue and the branch in red. The
-  activity bar, the status bar and the side bar show the same mark in one colour. The log
+  Git view's icon, the status bar and the branch list show the same mark in one colour. The log
   tab shows it on no background, or an orange dot while the repository has uncommitted files.
 - A file version's URI must name the file it shows: one naming another file in its query, or
   leaving the repository with `..\`, is refused.
@@ -97,8 +104,9 @@
   file, not a rename with the name struck through. Staged versions in the review of
   uncommitted changes are the exception: `<repository> (staged)/…/[staged] <name>`, so they sort
   last and read as staged.
-- In the repository list, a dot takes the mark's place: blue for the repository the views show,
-  orange for another one with files not committed yet. A log tab's icon is the orange dot while
+- In the repository list, a dot takes the mark's place. The repository the views show: yellow
+  while it has files not committed yet, blue once everything is committed. Another repository:
+  orange with files not committed yet. A log tab's icon is the orange dot while
   its repository has uncommitted files. The log toolbar's repository list puts [?] after its name.
 - In a narrow list, the conflict buttons wrap under the file name instead of hiding it.
 - A log tab is titled with just the repository's folder name, without "GitMetro"; the tab

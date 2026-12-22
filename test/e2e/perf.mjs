@@ -148,7 +148,7 @@ async function run(vs, label, withExtension, steps) {
     results[name].hostHeapMB = await hostHeap().catch((e) => String(e));
   };
   const heap = async (name) => {
-    const ctx = await vs.webview(['log', 'full'], 5000).catch(() => undefined);
+    const ctx = await vs.webview('log', 5000).catch(() => undefined);
     if (!ctx) return;
     await vs.send('HeapProfiler.collectGarbage', {}, ctx.sessionId).catch(() => {});
     const h = await vs.send('Runtime.getHeapUsage', {}, ctx.sessionId).catch(() => undefined);
@@ -184,13 +184,13 @@ async function run(vs, label, withExtension, steps) {
 
 generate();
 console.log(`repository: ${COMMITS} commits, ${execFileSync('git', ['branch'], { cwd: repo, encoding: 'utf8' }).split('\n').length - 1} branches`);
-const log = async (vs) => vs.webview(['log', 'full'], 30000);
+const log = async (vs) => vs.webview('log', 30000);
 const rows = () => `document.querySelectorAll('.row').length`;
 const steps = [
   [
     'open log',
     async (vs) => {
-      await vs.command('GitMetro: Open Git Log in Editor');
+      await vs.command('GitMetro: Open Git Log');
       const ctx = await log(vs);
       await waitFor(async () => (await vs.eval(rows(), ctx)) > 10, { timeout: 30000, what: 'rows' });
     },

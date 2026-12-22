@@ -1,14 +1,12 @@
 import type { LogFilter, LogRow, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
 import { icons } from './icons';
-import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker, splitter } from './ui';
+import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker } from './ui';
 
 declare function acquireVsCodeApi(): { postMessage(m: unknown): void; getState(): unknown; setState(s: unknown): void };
 const api = acquireVsCodeApi();
 const post = (m: ToHost) => api.postMessage(m);
 
 interface UiState {
-  sidebarW: number;
-  showSidebar: boolean;
   showHash: boolean;
   /** Author and date on a small line under each commit subject. */
   showMeta: boolean;
@@ -22,9 +20,6 @@ interface UiState {
 
 const saved = api.getState() as Partial<UiState> | undefined;
 const ui: UiState = {
-  sidebarW: 250,
-  // Opened next to the activity-bar branches: no second branch column unless asked for.
-  showSidebar: document.body.dataset.mode !== 'log',
   showHash: false,
   showMeta: true,
   showBody: true,
@@ -34,7 +29,7 @@ const ui: UiState = {
 };
 const save = () => api.setState(ui);
 
-/** 'sidebar': the narrow activity-bar view, branches only; the log opens in an editor tab. */
+/** 'sidebar': the side bar view, branches only. Otherwise a log tab: the log only. */
 const SIDEBAR = document.body.dataset.mode === 'sidebar';
 document.body.classList.toggle('mode-sidebar', SIDEBAR);
 
@@ -131,10 +126,8 @@ app.innerHTML = `
   </div>
   <div class="tree" id="refTree" tabindex="0" role="tree" aria-label="Branches and tags"></div>
 </aside>
-<div class="splitter" id="split1"></div>
 <main class="pane log">
   <div class="bar toolbar">
-    <button class="iconbtn" id="tSidebar" title="Toggle branches">${icons.panelLeft}</button>
     <div class="search query">${icons.search}<input id="textFilter" placeholder="Search messages or hash" spellcheck="false">
       <button class="toggle" id="tCase" title="Match case" aria-pressed="false">Aa</button><button class="toggle" id="tRegex" title="Regular expression" aria-pressed="false">.*</button></div>
     <button class="iconbtn" id="tFilter" title="Filter by branch, author, date or path" aria-haspopup="menu">${icons.filter}</button>
@@ -156,7 +149,6 @@ app.innerHTML = `
 </main>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const sidebar = $('sidebar');
 const refTree = $('refTree');
 const refSearch = $<HTMLInputElement>('refSearch');
 const list = $('list');
@@ -173,23 +165,10 @@ let committing: string | null = null;
 let commitH = 0;
 
 function layout(): void {
-  // The saved width is a preference; in a narrow view the branches take at most 30% of it.
-  const W = window.innerWidth;
-  const side = Math.min(ui.sidebarW, Math.max(140, W * 0.3));
-  sidebar.style.width = `${side}px`;
-  sidebar.hidden = !ui.showSidebar;
-  $('split1').hidden = !ui.showSidebar;
-  $('tSidebar').classList.toggle('on', ui.showSidebar);
   $('hHash').hidden = !ui.showHash;
   document.body.style.setProperty('--row', `${rowH()}px`);
   if (!SIDEBAR) document.body.classList.toggle('narrow', list.clientWidth < 640);
 }
-
-splitter($('split1'), () => sidebar.getBoundingClientRect().width, (v) => {
-  ui.sidebarW = Math.max(160, Math.min(v, 560));
-  layout();
-  save();
-});
 
 // ---------------------------------------------------------------- helpers
 
@@ -333,24 +312,19 @@ function trackBadges(r: Ref): string {
   return `<span class="badges" title="${r.ahead ?? 0} to push, ${r.behind ?? 0} to pull (${esc(r.upstream ?? '')})">${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}</span>`;
 }
 
-/** In the log: select the commit. In the sidebar: bring up the log tab at that commit. `review`: open it in the review tab too. */
+/** Brings up the log tab at that commit. `review`: open it in the review tab too. */
 function showCommit(hash: string, review = true): void {
-  if (SIDEBAR) post({ type: 'openLog', reveal: hash, review });
-  else revealCommit(hash, review);
+  post({ type: 'openLog', reveal: hash, review });
 }
 
 /**
- * The log shows only that branch's history (so a local branch behind its upstream doesn't show
+ * The log tab shows only that branch's history (so a local branch behind its upstream doesn't show
  * the commits it hasn't pulled), with its tip selected; `review`: open the tip in the review tab too.
  */
 function showBranch(r: Ref, review = true): void {
   // Already filtered to it (the first click of a double click): no second reload of the same log.
   const same = filter.branches?.length === 1 && filter.branches[0] === r.full;
-  if (SIDEBAR) post({ type: 'openLog', filter: same ? undefined : { ...filter, branches: [r.full] }, reveal: r.hash, review });
-  else {
-    if (!same) applyFilter({ ...filter, branches: [r.full] });
-    revealCommit(r.hash, review);
-  }
+  post({ type: 'openLog', filter: same ? undefined : { ...filter, branches: [r.full] }, reveal: r.hash, review });
 }
 
 /** Restrict the log to one ref, wherever the log is. */
@@ -360,8 +334,8 @@ function showOnly(full: string): void {
 }
 
 function renderSidebar(): void {
-  // Hidden (a log tab beside the activity-bar branches): built when it is shown.
-  if (!SIDEBAR && !ui.showSidebar) return;
+  // A log tab has no branch list.
+  if (!SIDEBAR) return;
   const searching = !!refSearch.value.trim();
   const collapsed = new Set(ui.collapsed);
   sideFlat = [];
@@ -394,10 +368,13 @@ function renderSidebar(): void {
         const op = r.operation ? `<span class="badge warn" title="${esc(r.operation)} in progress${r.conflicts ? `, ${r.conflicts} conflict${r.conflicts === 1 ? '' : 's'}` : ''}">${r.conflicts ? `⚠${r.conflicts}` : r.operation}</span>` : '';
         const track = r.ahead || r.behind ? `${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}` : '';
         return `<div ${item} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw"></span>${
-          // A dot takes the mark's place, so the names stay in one column: blue for the repository
-          // shown (whatever its files), orange for another one with files not committed yet.
+          // A dot takes the mark's place, so the names stay in one column. The repository shown:
+          // yellow with files not committed yet, blue with everything committed. Another one:
+          // orange with files not committed yet.
           cur
-            ? '<span class="muted-ic"><span class="active-dot" role="img" aria-label="Shown repository" data-tip="Shown repository"></span></span>'
+            ? r.dirty
+              ? '<span class="muted-ic"><span class="active-dot dirty-active" role="img" aria-label="Shown repository, uncommitted changes" data-tip="Shown repository, uncommitted changes"></span></span>'
+              : '<span class="muted-ic"><span class="active-dot" role="img" aria-label="Shown repository" data-tip="Shown repository"></span></span>'
             : r.dirty
               ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
               : `<span class="muted-ic">${icons.mark}</span>`
@@ -484,8 +461,8 @@ refTree.addEventListener('click', (e) => {
     return;
   }
   if (f.node.kind === 'repo') {
-    // In the activity bar: show its branches here and bring up its log tab.
-    if (f.node.repo!.root !== currentRepo || SIDEBAR) post({ type: 'setRepo', root: f.node.repo!.root, openLog: SIDEBAR });
+    // Show its branches here and bring up its log tab.
+    post({ type: 'setRepo', root: f.node.repo!.root, openLog: true });
     sideSel = f.node.id;
     return;
   }
@@ -864,19 +841,17 @@ textFilter.addEventListener('keydown', (e) => {
 $('tRegex').addEventListener('click', () => applyFilter({ ...filter, regex: !filter.regex }, !!filter.text));
 $('tCase').addEventListener('click', () => applyFilter({ ...filter, matchCase: !filter.matchCase }, !!filter.text));
 
-const toggleUi = (key: 'showSidebar' | 'showHash' | 'showMeta' | 'showBody') => () => {
+const toggleUi = (key: 'showHash' | 'showMeta' | 'showBody') => () => {
   // The row height can change: keep the same commit at the top of the list.
   const top = list.scrollTop / rowH();
   ui[key] = !ui[key];
   save();
   layout();
-  if (key === 'showSidebar' && ui.showSidebar) renderSidebar();
   // Size the list first, or the browser clamps the restored position to the old height.
   spacer.style.height = spacerHeight();
   list.scrollTop = top * rowH();
   renderRows();
 };
-$('tSidebar').addEventListener('click', toggleUi('showSidebar'));
 $('tView').addEventListener('click', () => {
   const r = $('tView').getBoundingClientRect();
   showMenu(r.left, r.bottom + 2, [

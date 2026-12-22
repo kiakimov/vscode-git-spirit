@@ -26,7 +26,7 @@ class EventEmitter {
 module.exports = {
   Uri,
   EventEmitter,
-  version: '1.105.0',
+  version: '1.106.0',
   CommentMode: { Editing: 0, Preview: 1 },
   CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
   // The review comments' controller, with the threads it made (globalThis.__commentController).
@@ -49,6 +49,8 @@ module.exports = {
   ViewColumn: { Active: -1, Beside: -2 },
   workspace: {
     workspaceFolders: globalThis.__folders,
+    // UTF-8 only: VS Code also honours files.encoding.
+    decode: (bytes) => Promise.resolve(Buffer.from(bytes).toString('utf8')),
     // globalThis.__config: settings a test wants, keyed without the 'gitmetro.' prefix (others in full).
     // update() writes there too and logs ['config', key, value, target].
     getConfiguration: (section) => {
