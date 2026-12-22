@@ -1,4 +1,4 @@
-import type { LogFilter, LogRow, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
+import type { ActionGroup, ActionRun, LogFilter, LogRow, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
 import { icons } from './icons';
 import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker } from './ui';
 
@@ -16,6 +16,8 @@ interface UiState {
   filter: LogFilter;
   /** Commit messages being written, by repository root: kept while the form is closed. */
   commitDrafts?: Record<string, { summary: string; body: string }>;
+  /** The side bar hides the GitHub Actions runs for now: this view's own choice, not a setting. */
+  hideActions?: boolean;
 }
 
 const saved = api.getState() as Partial<UiState> | undefined;
@@ -73,6 +75,10 @@ new MutationObserver(() => {
 
 let state: RepoState | null = null;
 let repos: RepoSummary[] = [];
+/** The GitHub Actions runs the side bar lists, by GitHub repository. */
+let actionGroups: ActionGroup[] = [];
+/** The runs go under their repositories in the Repositories section (several repositories only). */
+let actionsUnderRepos = false;
 let currentRepo = '';
 let rows: LogRow[] = [];
 let indexOf = new Map<string, number>();
@@ -120,7 +126,7 @@ app.innerHTML = `
 <aside class="pane sidebar" id="sidebar">
   <div class="bar">
     <div class="search grow">${icons.search}<input id="refSearch" placeholder="Filter branches and tags" spellcheck="false"></div>
-    <button class="iconbtn" id="sNew" title="Create branch">${icons.plus}</button>
+    <button class="iconbtn" id="sActions" hidden>${icons.actions}</button>
     <button class="iconbtn" id="sFetchAll" title="Fetch all repositories from their remotes" aria-label="Fetch All">${icons.fetch}</button>
     <button class="iconbtn" id="sCollapse" title="Collapse all">${icons.collapse}</button>
   </div>
@@ -228,10 +234,13 @@ function indexRefs(): void {
 interface SNode {
   id: string;
   label: string;
-  kind: 'section' | 'folder' | 'ref' | 'repo' | 'worktree';
+  kind: 'section' | 'folder' | 'ref' | 'repo' | 'worktree' | 'actionRepo' | 'run';
   ref?: Ref;
   repo?: RepoSummary;
   worktree?: Worktree;
+  run?: ActionRun;
+  /** A repository's GitHub Actions runs: its node shows the most urgent of their states. */
+  runs?: ActionRun[];
   count?: number;
   children: SNode[];
 }
@@ -266,11 +275,28 @@ function buildSidebar(): SNode[] {
   const q = refSearch.value.trim().toLowerCase();
   const refs = state.refs.filter((r) => !q || r.name.toLowerCase().includes(q));
   const out: SNode[] = [];
+  // The latest run of each branch and workflow, those the search matches. `under`: the node it is
+  // listed under, as a worktree's repository lists the same runs as its main one.
+  const runNode = (run: ActionRun, under = ''): SNode => ({ id: `run:${under}${run.id}`, label: run.branch, kind: 'run', run, children: [] });
+  const groups = (ui.hideActions ? [] : actionGroups).map((g) => ({ ...g, runs: g.runs.filter((run) => !q || [run.branch, run.workflow, g.key].some((s) => s.toLowerCase().includes(q))) }));
   // Several repositories in the workspace: list them all, like the Source Control view.
-  if (repos.length > 1) {
-    const shown = repos.filter((r) => !q || r.name.toLowerCase().includes(q));
-    if (shown.length)
-      out.push({ id: 's:repos', label: 'Repositories', kind: 'section', count: repos.length, children: shown.map((r) => ({ id: 'r:' + r.root, label: r.name, kind: 'repo' as const, repo: r, children: [] })) });
+  const multi = repos.length > 1;
+  const underRepos = multi && actionsUnderRepos;
+  if (multi) {
+    const runsOf = (root: string) => groups.find((g) => g.roots.includes(root))?.runs ?? [];
+    const shown = repos.filter((r) => !q || r.name.toLowerCase().includes(q) || (underRepos && runsOf(r.root).length));
+    const children = shown.map((r) => {
+      const runs = underRepos ? runsOf(r.root) : [];
+      return { id: 'r:' + r.root, label: r.name, kind: 'repo' as const, repo: r, runs, children: runs.map((run) => runNode(run, r.root + ':')) };
+    });
+    if (shown.length) out.push({ id: 's:repos', label: 'Repositories', kind: 'section', count: repos.length, children });
+  }
+  // Otherwise their own section: with several GitHub repositories watched, one node each.
+  const withRuns = groups.filter((g) => g.runs.length);
+  if (!underRepos && withRuns.length) {
+    const count = withRuns.reduce((n, g) => n + g.runs.length, 0);
+    const children = actionGroups.length === 1 ? withRuns[0].runs.map((run) => runNode(run)) : withRuns.map((g) => ({ id: 'a:' + g.key, label: g.key, kind: 'actionRepo' as const, runs: g.runs, children: g.runs.map((run) => runNode(run)) }));
+    out.push({ id: 's:actions', label: 'GitHub Actions', kind: 'section', count, children });
   }
   const pinned = refs.filter(isPinned);
   if (pinned.length)
@@ -367,7 +393,10 @@ function renderSidebar(): void {
         const where = r.branch || (r.head ? `detached ${r.head.slice(0, 7)}` : 'no commits');
         const op = r.operation ? `<span class="badge warn" title="${esc(r.operation)} in progress${r.conflicts ? `, ${r.conflicts} conflict${r.conflicts === 1 ? '' : 's'}` : ''}">${r.conflicts ? `⚠${r.conflicts}` : r.operation}</span>` : '';
         const track = r.ahead || r.behind ? `${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}` : '';
-        return `<div ${item} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw"></span>${
+        // Its GitHub Actions runs under it: a chevron folds them; folded, a dot still shows one under way or failed.
+        const folds = n.children.length > 0;
+        const runs = folds && !open ? runsDot(n.runs!) : '';
+        return `<div ${item}${folds ? ` aria-expanded="${open}"` : ''} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw">${folds ? (open ? icons.chevronDown : icons.chevronRight) : ''}</span>${
           // A dot takes the mark's place, so the names stay in one column. The repository shown:
           // yellow with files not committed yet, blue with everything committed. Another one:
           // orange with files not committed yet.
@@ -378,7 +407,16 @@ function renderSidebar(): void {
             : r.dirty
               ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
               : `<span class="muted-ic">${icons.mark}</span>`
-        }<span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}</span></div>`;
+        }<span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}${runs}</span></div>`;
+      }
+      if (n.kind === 'run') {
+        const run = n.run!;
+        const tip = `${run.workflow} on ${run.branch}: ${run.status.replace(/_/g, ' ')}, started ${fullDate(run.started)}${run.state === 'running' ? '' : `, took ${took(run.updated - run.started)}`}${run.actor ? `, by ${run.actor}` : ''}${run.title ? `\n${run.title}` : ''}`;
+        return `<div ${item} class="node run${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${runDot(run.state)}</span><span class="name">${esc(run.branch)}</span><span class="repo-branch">${esc(run.workflow)}</span><span class="badges run-age">${outcome(run)}${timeAgo(run.started)}${run.state === 'running' ? '' : ` · ${took(run.updated - run.started)}`}</span></div>`;
+      }
+      if (n.kind === 'actionRepo') {
+        // Collapsed, the repository still shows whether a run is under way or failed.
+        return `<div ${item} aria-expanded="${open}" class="node${sel}" data-id="${esc(n.id)}" style="${pad}"><span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span><span class="muted-ic">${runsDot(n.runs!)}</span><span class="name">${esc(n.label)}</span></div>`;
       }
       if (n.kind === 'worktree') {
         const w = n.worktree!;
@@ -401,6 +439,45 @@ function renderSidebar(): void {
   const active = sideFlat.findIndex((x) => x.node.id === sideSel);
   if (active >= 0) refTree.setAttribute('aria-activedescendant', `side-${active}`);
   else refTree.removeAttribute('aria-activedescendant');
+}
+
+/** A blinking dot for a run under way (green) or failed (red); none for one that ended otherwise. */
+function runDot(state: ActionRun['state']): string {
+  if (state === 'done') return '<span class="run-dot"></span>';
+  const label = state === 'running' ? 'Running' : 'Failed';
+  // Every dot blinks in step, though the list is redrawn between blinks.
+  return `<span class="run-dot ${state}" style="animation-delay:-${Date.now() % 1600}ms" role="img" aria-label="${label}"></span>`;
+}
+
+/** How a run without a dot ended, unless it succeeded: [cancelled], [skipped]… */
+function outcome(run: ActionRun): string {
+  return run.state === 'done' && run.status !== 'success' ? `[${esc(run.status.replace(/_/g, ' '))}] ` : '';
+}
+
+/** How long a finished run took: seconds under two minutes (90s), then minutes (13m), then hours (1h5m). */
+function took(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 120) return `${s}s`;
+  const min = Math.floor(s / 60);
+  return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${min % 60 ? `${min % 60}m` : ''}`;
+}
+
+/** How long ago, in the largest whole unit: now, 5m, 2h, 3d. */
+function timeAgo(sec: number): string {
+  const min = Math.floor((Date.now() / 1000 - sec) / 60);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min}m`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h`;
+  return `${Math.floor(min / (24 * 60))}d`;
+}
+
+// The runs' "5m" keeps up with the clock between the host's updates.
+if (SIDEBAR) setInterval(() => actionGroups.some((g) => g.runs.length) && renderSidebar(), 30_000);
+
+/** The most urgent state of several runs: failed, then under way. */
+function runsDot(runs: ActionRun[]): string {
+  const states = new Set(runs.map((r) => r.state));
+  return runDot(states.has('failed') ? 'failed' : states.has('running') ? 'running' : 'done');
 }
 
 function toggleNode(id: string, open?: boolean): void {
@@ -460,6 +537,18 @@ refTree.addEventListener('click', (e) => {
     renderSidebar();
     return;
   }
+  if (f.node.kind === 'run') {
+    sideSel = f.node.id;
+    renderSidebar();
+    post({ type: 'openRun', id: f.node.run!.id });
+    return;
+  }
+  // A repository's chevron folds its GitHub Actions runs; the rest of its row opens it.
+  if (f.node.kind === 'repo' && f.node.children.length && (e.target as HTMLElement).closest('.tw')) {
+    sideSel = f.node.id;
+    toggleNode(f.node.id);
+    return;
+  }
   if (f.node.kind === 'repo') {
     // Show its branches here and bring up its log tab.
     post({ type: 'setRepo', root: f.node.repo!.root, openLog: true });
@@ -501,6 +590,7 @@ refTree.addEventListener('contextmenu', (e) => {
     showMenu(at!.x, at!.y, [
       { label: 'Open Git Log', run: () => post({ type: 'setRepo', root, openLog: true }) },
       { label: 'Show Branches Here', run: () => post({ type: 'setRepo', root }), disabled: root === currentRepo },
+      { label: 'Open on Remote', run: () => post({ type: 'openRemote', root }) },
       ...(varro ? ['sep' as const, { label: 'Varro: New Chat Here', run: () => post({ type: 'varroChat', root }) }] : []),
     ]);
     return;
@@ -534,6 +624,7 @@ refTree.addEventListener('keydown', (e) => {
       break;
     case 'Enter':
       if (f?.node.ref) showBranch(f.node.ref);
+      else if (f?.node.run) post({ type: 'openRun', id: f.node.run.id });
       break;
     case 'Delete':
       if (f?.node.ref && !f.node.ref.current) post({ type: 'refAction', action: 'delete', ref: f.node.ref.full });
@@ -658,16 +749,29 @@ function refMenu(r: Ref): MenuItem[] {
   ];
 }
 
-$('sNew').addEventListener('click', () => {
-  const r = sideNode(sideSel)?.node.ref;
-  post({ type: 'refAction', action: 'newBranch', ref: r?.full ?? state?.refs.find((x) => x.current)?.full ?? 'HEAD' });
-});
 $('sFetchAll').addEventListener('click', () => post({ type: 'fetchAll' }));
+
+/** The GitHub Actions toggle: there only while GitHub repositories are watched; pressed while their runs show. */
+function renderActionsButton(): void {
+  const b = $<HTMLButtonElement>('sActions');
+  b.hidden = !actionGroups.length;
+  const shown = !ui.hideActions;
+  b.classList.toggle('on', shown);
+  b.setAttribute('aria-pressed', String(shown));
+  b.title = shown ? 'Hide GitHub Actions runs' : 'Show GitHub Actions runs';
+  b.setAttribute('aria-label', 'GitHub Actions runs');
+}
+$('sActions').addEventListener('click', () => {
+  ui.hideActions = !ui.hideActions;
+  save();
+  renderActionsButton();
+  renderSidebar();
+});
 $('sCollapse').addEventListener('click', () => {
   const ids: string[] = [];
   const walk = (ns: SNode[]) =>
     ns.forEach((n) => {
-      if (n.children.length && n.kind === 'folder') ids.push(n.id);
+      if (n.children.length && (n.kind === 'folder' || n.kind === 'actionRepo' || n.kind === 'repo')) ids.push(n.id);
       walk(n.children);
     });
   walk(buildSidebar());
@@ -1660,6 +1764,12 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       repoSelect.title = `${currentRepo}${repos.find((r) => r.root === currentRepo)?.dirty ? '\n[?] Uncommitted changes' : ''}`;
       // The hint handler copies the title here only on hover: keep a screen reader's description current.
       repoSelect.setAttribute('aria-description', repoSelect.title);
+      renderSidebar();
+      return;
+    case 'actions':
+      actionGroups = m.groups;
+      actionsUnderRepos = m.underRepos;
+      renderActionsButton();
       renderSidebar();
       return;
     case 'settings':

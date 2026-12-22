@@ -1,6 +1,8 @@
 import { randomBytes } from 'crypto';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { ActionsMonitor } from './actions';
+import { openWebPage } from './browser';
 import { ReviewComments } from './comments';
 import { Change, isRepoPath, Layer, readRevision, SCHEME, WORKTREE } from './content';
 import { assertRev, Git, INDEX, isSafeRev, readableGitError, setGitTrace } from './git';
@@ -132,9 +134,21 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private readonly varro = new VarroSink();
   /** Of several file-state checks under way, only the last one sets the context key. */
   private fileStateRun = 0;
+  /** The GitHub Actions runs of the workspace's GitHub repositories, for the side bar view. */
+  readonly actions: ActionsMonitor;
 
   constructor(readonly ctx: vscode.ExtensionContext) {
     setGitTrace((line) => this.log.trace(line));
+    this.actions = new ActionsMonitor({
+      log: this.log,
+      roots: () => this.repos,
+      webUrl: (root) => this.webUrl(root),
+      shown: () => [...this.views.values()].some((v) => v.mode === 'sidebar' && v.visible()),
+      changed: () => {
+        for (const v of this.views.values()) if (v.mode === 'sidebar') v.reply(this.actionsMessage());
+      },
+    });
+    void this.actions.restart();
     const sink = this.varro;
     this.comments = new ReviewComments(
       {
@@ -148,6 +162,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.reviewTab.onDidChange = () => void this.syncFileState();
     this.varroChanged();
     this.disposables.push(
+      this.actions,
       sink,
       this.comments,
       vscode.extensions.onDidChange(() => this.varroChanged()),
@@ -206,6 +221,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return { type: 'settings', palette: this.config().palette, varro: this.varro.available() };
   }
 
+  private actionsMessage(): ToView {
+    const underRepos = vscode.workspace.getConfiguration('gitmetro.githubActions').get<boolean>('showUnderRepositories', false);
+    return { type: 'actions', groups: this.actions.groups, underRepos };
+  }
+
   /** Varro installed or removed: the menus offer a new chat in a repository, or stop. */
   private varroChanged(): void {
     void vscode.commands.executeCommand('setContext', 'gitmetro.hasVarro', this.varro.available());
@@ -221,6 +241,20 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const target = root ?? (await this.shownLogRepo());
     if (!target) return;
     await vscode.commands.executeCommand('varro.chat.newSessionHere', vscode.Uri.file(target));
+  }
+
+  /** A repository's web address on its default remote (origin, else the first). */
+  private async webUrl(root: string): Promise<string | undefined> {
+    const git = this.sessions.get(root)?.git ?? new Git(root, this.gitBin());
+    const remote = await git.defaultRemote();
+    return remote ? git.remoteWebUrl(remote) : undefined;
+  }
+
+  /** Opens a repository's page on its remote's website. */
+  private async openRemote(root: string): Promise<void> {
+    const web = await this.webUrl(root);
+    if (web) await openWebPage(web);
+    else vscode.window.showInformationMessage(`${path.basename(root)} has no remote with a web address.`);
   }
 
   /**
@@ -302,6 +336,10 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   private configChanged(e: vscode.ConfigurationChangeEvent): void {
+    this.actions.configChanged(e);
+    if (e.affectsConfiguration('gitmetro.githubActions.showUnderRepositories')) {
+      for (const v of this.views.values()) if (v.mode === 'sidebar') v.reply(this.actionsMessage());
+    }
     if (e.affectsConfiguration('gitmetro.palette')) {
       for (const v of this.views.values()) v.webview.postMessage(this.settings());
     }
@@ -503,6 +541,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     // views still empty once the scan is over say so.
     if (this.repos.length || settled) for (const v of this.views.values()) if (v.waiting) void this.bind(v, v.fixedRoot ?? this.active);
     this.summaryChanged();
+    void this.actions.reposChanged();
   }
 
   private async session(root: string): Promise<RepoSession> {
@@ -584,7 +623,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', false)) void this.openInEditor(undefined, true);
     };
     openLog();
-    const sub = view.onDidChangeVisibility(openLog);
+    const sub = view.onDidChangeVisibility(() => {
+      openLog();
+      // Back on screen: the GitHub Actions runs are asked for again. Hidden: no more asking, unless for notifications.
+      this.actions.kick(view.visible);
+    });
     view.onDidDispose(() => sub.dispose());
   }
 
@@ -726,9 +769,12 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     for (const p of ps) if (p !== undefined && (typeof p !== 'string' || path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || p.includes('\0'))) return;
     const lines = m.type === 'setFilter' ? m.filter.lines : undefined;
     if (lines && !(Number.isInteger(lines.start) && Number.isInteger(lines.end) && lines.start > 0)) return;
-    if ((m.type === 'setRepo' || m.type === 'varroChat') && !this.repos.includes(norm(m.root))) return;
+    if ((m.type === 'setRepo' || m.type === 'varroChat' || m.type === 'openRemote') && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
     if (m.type === 'varroChat') return this.newVarroChat(norm(m.root));
+    if (m.type === 'openRemote') return this.openRemote(norm(m.root));
     if (m.type === 'fetchAll') return this.fetchAll();
+    // Only a run the monitor listed opens, and only at the address GitHub gave for it.
+    if (m.type === 'openRun') return Number.isSafeInteger(m.id) ? this.actions.openRun(m.id) : undefined;
 
     const v = (from && this.views.get(from)) ?? [...this.views.values()][0];
     if (!v) return;
@@ -741,6 +787,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     switch (m.type) {
       case 'ready':
         v.webview.postMessage(this.settings());
+        if (v.mode === 'sidebar') v.reply(this.actionsMessage());
         await this.discover();
         await this.bind(v, v.fixedRoot ?? v.session?.root ?? this.active);
         return;
@@ -1024,6 +1071,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       return;
     }
     for (const v of this.views.values()) if (!v.session) await this.bind(v, v.fixedRoot ?? this.active);
+    this.actions.refresh();
     await Promise.all([...this.sessions.values()].filter((s) => this.visible(s)).map((s) => s.reload()));
     // The repository list too (branch, ↑↓, the dot), a few at a time: without VS Code's Git, or
     // with its auto refresh off, nothing else tells GitMetro about files edited there.

@@ -483,6 +483,25 @@ export class Git {
   async remotes(): Promise<string[]> {
     return (await this.run(['remote'])).split('\n').filter(Boolean);
   }
+
+  /** origin when there is one, else the first remote. */
+  async defaultRemote(): Promise<string | undefined> {
+    const remotes = await this.remotes();
+    return remotes.includes('origin') ? 'origin' : remotes[0];
+  }
+
+  /** A remote's web address (https, no credentials, no .git), from its URL; none for a local path or another scheme. */
+  async remoteWebUrl(remote: string): Promise<string | undefined> {
+    if (!remote || remote.startsWith('-')) return undefined;
+    return webUrlOf((await this.run(['remote', 'get-url', remote], { allowFail: true })).trim());
+  }
+}
+
+/** The web address (https, no credentials, no .git) of a remote URL; none for a local path or another scheme. */
+export function webUrlOf(remoteUrl: string): string | undefined {
+  const url = remoteUrl.replace(/^git@([^:]+):/, 'https://$1/').replace(/^ssh:\/\/git@([^/:]+)(:\d+)?\//, 'https://$1/').replace(/\.git$/, '');
+  if (!/^https?:\/\//.test(url)) return undefined;
+  return url.replace(/\/\/[^@/]+@/, '//');
 }
 
 export interface BlameCommit {

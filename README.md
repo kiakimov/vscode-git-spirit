@@ -102,8 +102,8 @@ lists every conflicted file:
 
 ### Branches at a glance
 
-- The current branch shows its commits to push ↑ and to pull ↓. **Fetch All** (next to
-  Create branch) fetches every repository in the workspace, a few at a time, under one progress
+- The current branch shows its commits to push ↑ and to pull ↓. **Fetch All** (in the
+  side bar's toolbar) fetches every repository in the workspace, a few at a time, under one progress
   notification. The log toolbar's Fetch fetches only its own repository.
 - **Pinned**, **Branches**, **Remotes** and **Tags**, with `feature/…`-style folders
   and a filter box.
@@ -123,7 +123,34 @@ conflicts, like the Source Control view. A dot in place of its mark shows the re
 views show: yellow while it has files not committed yet, blue once everything is committed. The
 side bar view is titled as its log tab, `<repository> [<branch>]`. An orange dot in place of
 the mark shows another repository with files not committed yet; its log tab's icon shows it too; the log's repository list puts [?] after its name. Each repository gets its own log tab, so you can keep
-two open side by side, each with its own filters.
+two open side by side, each with its own filters. Right-click a repository and pick **Open on
+Remote** to open its page on GitHub, GitLab or Bitbucket.
+
+Web pages (a repository, a branch, a commit, a pull request, a GitHub Actions run) open in VS
+Code's integrated browser when your VS Code has one, otherwise in your default browser.
+
+### GitHub Actions
+
+Turn on `gitmetro.githubActions.enabled` to watch the GitHub Actions runs of the workspace's
+repositories hosted on github.com. GitMetro uses the GitHub account you sign in to VS Code with,
+and asks you to sign in when you turn the setting on: no token to paste.
+
+A **GitHub Actions** section in the side bar lists the latest run of each branch and workflow;
+with several GitHub repositories, under one node each, named `owner/repo`. With several
+repositories in the workspace, turn on `gitmetro.githubActions.showUnderRepositories` to list
+each repository's runs under it in the **Repositories** section instead; its chevron folds them,
+and a folded repository still shows a dot for a run under way or failed. A run under way has a blinking green dot,
+a failed run a blinking red one, and a run that ended otherwise no dot. Each run says how long
+ago it started (`5m`, `2h`, `3d`) and, once finished, how long it took (`90s`, `13m`); one that
+was cancelled or skipped says so (`[cancelled] 50m · 40s`). The ▷ button in the side bar's toolbar hides or shows the runs
+for now, without changing any setting. Click a run to open it:
+a failed run opens the log of its failed job. Finished runs stay listed for the time set in
+`gitmetro.githubActions.window` (an hour by default); runs under way are always listed. Turn on
+`gitmetro.githubActions.showLastSuccess` to keep each repository's latest successful run listed
+however long ago it finished.
+
+GitMetro can notify you when a run fails (on by default) or succeeds, optionally only for the
+runs you started.
 
 ### Blame, file history and line history
 
@@ -213,6 +240,13 @@ Log**. To bind a key, assign one to `gitmetro.openEditor` in Keyboard Shortcuts.
 | `gitmetro.palette` | `metro` | Line colours: `metro` (saturated) or `atom` (One Dark, One Light in light themes) |
 | `gitmetro.statusBar` | `true` | Show the GitMetro button in the status bar |
 | `gitmetro.openLogFromSidebar` | `false` | Open the log tab when the side bar view is shown |
+| `gitmetro.githubActions.enabled` | `false` | List the GitHub Actions runs of the workspace's github.com repositories in the side bar |
+| `gitmetro.githubActions.window` | `1h` | How long a finished run stays listed: `15m`, `1h`, `6h` or `24h` |
+| `gitmetro.githubActions.showLastSuccess` | `false` | Keep each repository's latest successful run listed, however long ago it finished |
+| `gitmetro.githubActions.showUnderRepositories` | `false` | With several repositories, list the runs under each repository instead of in their own section |
+| `gitmetro.githubActions.notifyOnFailure` | `true` | Notify when a run fails |
+| `gitmetro.githubActions.notifyOnSuccess` | `false` | Notify when a run succeeds |
+| `gitmetro.githubActions.notifyOnlyMine` | `false` | Notify only about the runs you started or re-ran |
 
 ## Requirements
 
@@ -221,8 +255,10 @@ Log**. To bind a key, assign one to `gitmetro.openEditor` in Keyboard Shortcuts.
 
 ## Privacy and security
 
-GitMetro runs local `git` commands and nothing else. It makes no network requests of
-its own; Fetch, Pull and Push are git doing what you asked. It stays off in
+GitMetro runs local `git` commands. It makes no network requests of its own unless you turn
+on `gitmetro.githubActions.enabled`; Fetch, Pull and Push are git doing what you asked. With
+GitHub Actions on, it asks `api.github.com` for the workflow runs of your github.com
+repositories, with the GitHub sign-in VS Code keeps; GitMetro stores no token. It stays off in
 [Restricted Mode](https://code.visualstudio.com/docs/editor/workspace-trust), because
 running git in a repository you don't trust can run that repository's hooks.
 

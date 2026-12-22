@@ -544,6 +544,53 @@
           ],
           "default": "metro",
           "description": "Colours for the lines in the commit graph and the branch labels."
+        },
+        "gitmetro.githubActions.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "List the GitHub Actions runs of the workspace's repositories hosted on github.com in the side bar, in the **GitHub Actions** section. Uses the GitHub account you sign in to VS Code with; GitMetro asks you to sign in when you turn this on."
+        },
+        "gitmetro.githubActions.window": {
+          "type": "string",
+          "enum": [
+            "15m",
+            "1h",
+            "6h",
+            "24h"
+          ],
+          "enumItemLabels": [
+            "15 minutes",
+            "1 hour",
+            "6 hours",
+            "24 hours"
+          ],
+          "default": "1h",
+          "markdownDescription": "How long a finished run stays listed. Runs under way are always listed. Only the latest run of each branch and workflow is listed."
+        },
+        "gitmetro.githubActions.showLastSuccess": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Always list each repository's most recent successful run, even when it finished before `#gitmetro.githubActions.window#`. Only a run that is still the latest of its branch and workflow counts, among the last 100 runs GitHub lists."
+        },
+        "gitmetro.githubActions.showUnderRepositories": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "With several repositories in the workspace, list each repository's runs under it in the **Repositories** section, instead of in a **GitHub Actions** section of their own. With one repository, the runs are always in the **GitHub Actions** section."
+        },
+        "gitmetro.githubActions.notifyOnFailure": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show a notification when a GitHub Actions run fails. While on, GitMetro checks the runs even when the side bar is hidden."
+        },
+        "gitmetro.githubActions.notifyOnSuccess": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show a notification when a GitHub Actions run succeeds. While on, GitMetro checks the runs even when the side bar is hidden."
+        },
+        "gitmetro.githubActions.notifyOnlyMine": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Notify only about the runs you started: pushed, opened the pull request for, or re-ran."
         }
       }
     }

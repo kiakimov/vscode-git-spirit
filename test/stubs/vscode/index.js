@@ -104,6 +104,7 @@ module.exports = {
     onDidChangeVisibleTextEditors: ev(),
     onDidChangeActiveColorTheme: ev(),
     onDidChangeWindowState: ev(),
+    state: { focused: true },
     onDidChangeActiveTextEditor: ev(),
     activeTextEditor: undefined,
     activeColorTheme: { kind: 2 },
@@ -125,8 +126,15 @@ module.exports = {
     createTerminal: (o) => ({ show() {}, sendText: (t) => log.push(['terminal', t]) }),
     tabGroups,
   },
+  // globalThis.__githubSession: the GitHub sign-in a test wants; none by default.
+  authentication: {
+    getSession: (provider, scopes, o) => (log.push(['getSession', provider, scopes.join(' '), JSON.stringify(o)]), Promise.resolve(globalThis.__githubSession)),
+    onDidChangeSessions: ev(),
+  },
   commands: {
     registerCommand: (id, f) => ((commands[id] = f), { dispose() {} }),
+    // globalThis.__builtinCommands: VS Code's own commands a test wants to exist.
+    getCommands: () => Promise.resolve([...Object.keys(commands), ...(globalThis.__builtinCommands ?? [])]),
     executeCommand: (id, ...a) => {
       // The review tab's title and files, as given; the log keeps them only as text.
       // Like VS Code, the changes editor opens as the active tab, titled as asked.

@@ -3,6 +3,7 @@ import { promises as fs } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
+import { openWebPage } from './browser';
 import { Layer, revUri, shortRef, WORKTREE } from './content';
 import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
 import { GraphLayout } from './graph';
@@ -856,7 +857,7 @@ export class RepoSession implements vscode.Disposable {
       }
       case 'browse': {
         const url = await this.remoteCommitUrl(h);
-        if (url) vscode.env.openExternal(vscode.Uri.parse(url));
+        if (url) await openWebPage(url);
         else vscode.window.showInformationMessage('No supported remote URL for this repository.');
         return;
       }
@@ -871,23 +872,13 @@ export class RepoSession implements vscode.Disposable {
   }
 
   private async remoteCommitUrl(hash: string): Promise<string | undefined> {
-    const remotes = await this.git.remotes();
-    const remote = remotes.includes('origin') ? 'origin' : remotes[0];
-    const url = remote && (await this.remoteWebUrl(remote));
+    const remote = await this.git.defaultRemote();
+    const url = remote && (await this.git.remoteWebUrl(remote));
     if (!url) return undefined;
     const host = webHost(url);
     if (host === 'gitlab') return `${url}/-/commit/${hash}`;
     if (host === 'bitbucket') return `${url}/commits/${hash}`;
     return `${url}/commit/${hash}`;
-  }
-
-  /** A remote's web address (https, no credentials, no .git), from its URL; none for a local path or another scheme. */
-  private async remoteWebUrl(remote: string): Promise<string | undefined> {
-    if (!remote || remote.startsWith('-')) return undefined;
-    let url = (await this.git.run(['remote', 'get-url', remote], { allowFail: true })).trim();
-    url = url.replace(/^git@([^:]+):/, 'https://$1/').replace(/^ssh:\/\/git@([^/:]+)(:\d+)?\//, 'https://$1/').replace(/\.git$/, '');
-    if (!/^https?:\/\//.test(url)) return undefined;
-    return url.replace(/\/\/[^@/]+@/, '//');
   }
 
   private async worktreeAction(action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune', wtPath: string): Promise<void> {
@@ -955,12 +946,6 @@ export class RepoSession implements vscode.Disposable {
     if (pick) await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target), { forceNewWindow: pick === 'Open in New Window' });
   }
 
-  /** origin when there is one, else the first remote. */
-  private async defaultRemote(): Promise<string | undefined> {
-    const remotes = await this.git.remotes();
-    return remotes.includes('origin') ? 'origin' : remotes[0];
-  }
-
   /**
    * This repository's part of Fetch All, which shows one progress and one summary for all of
    * them: no notification of its own. Skips a repository with no remote, or one that runs another
@@ -971,7 +956,7 @@ export class RepoSession implements vscode.Disposable {
     this.busy = 'Fetch';
     let ran = false;
     try {
-      if (!(await this.defaultRemote())) return 'noRemote';
+      if (!(await this.git.defaultRemote())) return 'noRemote';
       ran = true;
       await this.git.run(['fetch', '--all', '--prune'], { env: networkEnv(), signal });
       return 'fetched';
@@ -984,7 +969,7 @@ export class RepoSession implements vscode.Disposable {
   }
 
   private async needRemote(): Promise<string | undefined> {
-    const r = await this.defaultRemote();
+    const r = await this.git.defaultRemote();
     if (!r) vscode.window.showInformationMessage(`${this.name} has no remote. Add one with git remote add.`);
     return r;
   }
@@ -1114,13 +1099,12 @@ export class RepoSession implements vscode.Disposable {
           return;
         }
         const rb = await this.remoteBranch(src);
-        const web = rb && (await this.remoteWebUrl(rb.remote));
+        const web = rb && (await this.git.remoteWebUrl(rb.remote));
         if (!rb || !web) {
           vscode.window.showInformationMessage(`No supported web address for ${src}.`);
           return;
         }
-        // A string, not a Uri: VS Code would decode and re-encode a Uri's escapes (a '#' in a branch name).
-        await vscode.commands.executeCommand('vscode.open', branchWebUrl(web, rb.branch, action === 'createPR'));
+        await openWebPage(branchWebUrl(web, rb.branch, action === 'createPR'));
         return;
       }
       case 'update': {

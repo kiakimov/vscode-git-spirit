@@ -1233,8 +1233,10 @@ test('a repository with uncommitted files gets a dot in the list and on its log 
   await provider.onMessage({ type: 'ready' }, panel.webview);
   // The list comes a moment after a change: summaries are batched.
   const listed = () => last('repos')?.repos.find((r) => r.root === repo);
+  const dotted = () => String(panel.iconPath.dark).endsWith('tab-dirty-dark.svg');
+  // The list may also come from a view binding, before the batch that sets the tab icon: wait for both.
   const settle = async (dirty) => {
-    for (let i = 0; i < 50 && listed()?.dirty !== dirty; i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 50 && (listed()?.dirty !== dirty || dotted() !== dirty); i++) await new Promise((r) => setTimeout(r, 20));
   };
   try {
     appendFileSync(path.join(repo, 'README.md'), 'edited\n');
@@ -1683,6 +1685,229 @@ test('repositories that VS Code Git finds after startup are picked up', async ()
   await new Promise((r) => setTimeout(r, 900));
   ok(!last('repos').repos.some((r) => r.root === late), 'dropped when Git closes it');
   eq(listening, 0, 'its listener goes with it');
+});
+
+test('GitHub Actions: the latest runs listed in the side bar, opened in the browser, finished ones told about', async () => {
+  const until = async (f, what) => {
+    for (let i = 0; i < 300; i++) {
+      const v = f();
+      if (v) return v;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.fail(what);
+  };
+  const origin = g('remote', 'get-url', 'origin');
+  g('remote', 'set-url', 'origin', 'git@github.com:acme/widgets.git');
+  const savedFetch = globalThis.fetch;
+  const now = Date.now();
+  const iso = (min) => new Date(now + min * 60_000).toISOString();
+  const run = (id, o) => ({ id, name: 'CI', workflow_id: 1, head_branch: 'main', status: 'completed', conclusion: 'success', run_attempt: 1, created_at: iso(-2), updated_at: iso(-1), html_url: `https://github.com/acme/widgets/actions/runs/${id}`, actor: { login: 'me' }, ...o });
+  let runs = [
+    run(1, { created_at: iso(-10), updated_at: iso(-9) }),
+    run(2, { status: 'in_progress', conclusion: null }),
+    run(3, { head_branch: 'feature/x', workflow_id: 2, name: 'Lint', conclusion: 'failure', created_at: iso(-3), updated_at: iso(-2) }),
+    run(4, { head_branch: 'feature/x', created_at: iso(-200), updated_at: iso(-180) }),
+    run(5, { head_branch: 'main', workflow_id: 2, name: 'Lint', conclusion: 'cancelled', created_at: iso(-6), updated_at: iso(-5) }),
+  ];
+  let etag = '"1"';
+  const requests = [];
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, headers: init.headers });
+    if (url.includes('/jobs')) return Response.json({ jobs: [{ conclusion: 'success', html_url: 'https://github.com/acme/widgets/actions/runs/3/job/30' }, { conclusion: 'failure', html_url: 'https://github.com/acme/widgets/actions/runs/3/job/31' }] });
+    if (init.headers['If-None-Match'] === etag) return new Response(null, { status: 304 });
+    return Response.json({ workflow_runs: runs }, { headers: { etag } });
+  };
+  globalThis.__githubSession = { accessToken: 'token-1', account: { label: 'me' } };
+  globalThis.__config = { ...globalThis.__config, 'gitmetro.githubActions.enabled': true };
+  const groups = () => last('actions')?.groups;
+  try {
+    msgs = [];
+    await provider.actions.restart();
+    const listed = await until(() => groups()?.[0]?.runs.length && groups(), 'the runs were listed');
+    eq(listed.map((gr) => [gr.key, gr.roots, gr.runs.map((r) => [r.id, r.state])]), [['acme/widgets', [repo], [[2, 'running'], [3, 'failed'], [5, 'done']]]]);
+    eq(last('actions').underRepos, false, 'in a section of their own by default');
+    globalThis.__config['gitmetro.githubActions.showUnderRepositories'] = true;
+    await send({ type: 'ready' });
+    eq(last('actions').underRepos, true, 'or under the repositories, when asked for');
+    delete globalThis.__config['gitmetro.githubActions.showUnderRepositories'];
+    eq(requests[0].url, 'https://api.github.com/repos/acme/widgets/actions/runs?per_page=100');
+    eq(requests[0].headers.Authorization, 'Bearer token-1', "the VS Code GitHub sign-in's token");
+
+    // A failed run opens its failed job's log; others their page. In the integrated browser where there is one.
+    const opened = (from) => vlog.slice(from).filter(([k, id]) => k === 'command' && (id === 'vscode.open' || id === 'workbench.action.browser.open')).map(([, id, u]) => [id, u]);
+    let from = vlog.length;
+    await send({ type: 'openRun', id: 3 });
+    globalThis.__builtinCommands = ['workbench.action.browser.open'];
+    await send({ type: 'openRun', id: 2 });
+    await send({ type: 'openRun', id: 999 });
+    await send({ type: 'openRun', id: '2' });
+    eq(opened(from), [
+      ['vscode.open', 'https://github.com/acme/widgets/actions/runs/3/job/31'],
+      ['workbench.action.browser.open', 'https://github.com/acme/widgets/actions/runs/2'],
+    ]);
+    // The repository list's Open on Remote: the repository's page, only for a repository listed.
+    from = vlog.length;
+    await send({ type: 'openRemote', root: repo });
+    await send({ type: 'openRemote', root: tmp });
+    await send({ type: 'openRemote', root: null });
+    eq(opened(from), [['workbench.action.browser.open', 'https://github.com/acme/widgets']]);
+    globalThis.__builtinCommands = undefined;
+
+    // Run 2 fails: told once, as an error with a button to its log. Run 3 failed before watching started: not news.
+    from = vlog.length;
+    runs = runs.map((r) => (r.id === 2 ? { ...r, status: 'completed', conclusion: 'failure', updated_at: iso(0) } : r));
+    etag = '"2"';
+    provider.actions.refresh();
+    await until(() => vlog.slice(from).some(([k]) => k === 'error'), 'the failure was told');
+    eq(requests.at(-1).headers['If-None-Match'], '"1"', 'asked with the last answer\'s ETag');
+    eq(vlog.slice(from).filter(([k]) => k === 'error' || k === 'info'), [['error', 'GitHub Actions: acme/widgets · main · CI failed', 'Open']]);
+    await until(() => groups()?.[0]?.runs[0]?.state === 'failed' && groups()[0].runs[0].id === 2, 'run 2 listed as failed');
+    eq(groups()[0].runs.map((r) => [r.id, r.state]), [[2, 'failed'], [3, 'failed'], [5, 'done']], 'the latest failure first');
+
+    // Only mine: someone else's failure is not told; a success is told only when asked for.
+    globalThis.__config['gitmetro.githubActions.notifyOnlyMine'] = true;
+    globalThis.__config['gitmetro.githubActions.notifyOnSuccess'] = true;
+    runs = [...runs, run(6, { head_branch: 'other', status: 'in_progress', conclusion: null, actor: { login: 'someone' } }), run(7, { head_branch: 'mine', status: 'queued', conclusion: null })];
+    etag = '"3"';
+    provider.actions.refresh();
+    await until(() => groups()?.[0]?.runs.some((r) => r.id === 7), 'the new runs were listed');
+    from = vlog.length;
+    runs = runs.map((r) => (r.id === 6 ? { ...r, status: 'completed', conclusion: 'failure', updated_at: iso(1) } : r.id === 7 ? { ...r, status: 'completed', conclusion: 'success', updated_at: iso(1) } : r));
+    etag = '"4"';
+    provider.actions.refresh();
+    await until(() => vlog.slice(from).some(([k]) => k === 'info'), 'the success was told');
+    eq(vlog.slice(from).filter(([k]) => k === 'error' || k === 'info'), [['info', 'GitHub Actions: acme/widgets · mine · CI succeeded', 'Open']]);
+
+    // Turned off: the section goes.
+    globalThis.__config['gitmetro.githubActions.enabled'] = false;
+    await provider.actions.restart();
+    eq(groups(), []);
+  } finally {
+    globalThis.fetch = savedFetch;
+    globalThis.__githubSession = undefined;
+    globalThis.__builtinCommands = undefined;
+    for (const k of ['enabled', 'notifyOnlyMine', 'notifyOnSuccess']) delete globalThis.__config[`gitmetro.githubActions.${k}`];
+    await provider.actions.restart();
+    g('remote', 'set-url', 'origin', origin);
+    // The failure notifications this test asked for are not errors of GitMetro.
+    for (let i = vlog.length - 1; i >= 0; i--) if (vlog[i][0] === 'error' && /^GitHub Actions:/.test(vlog[i][1])) vlog.splice(i, 1);
+  }
+});
+
+test('GitHub Actions: rate limit and a refused sign-in stop the round; a restart mid-round goes on; broken answers and a replaced remote', async () => {
+  const until = async (f, what, tries = 400) => {
+    for (let i = 0; i < tries; i++) {
+      const v = f();
+      if (v) return v;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.fail(what);
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+  // Five GitHub repositories; gh-6 is gh-1's repository spelled in another case.
+  const roots = [1, 2, 3, 4, 5, 6].map((i) => path.join(tmp, `gh-${i}`));
+  roots.forEach((root, i) => {
+    execFileSync('git', ['init', '-q', '-b', 'main', root]);
+    execFileSync('git', ['remote', 'add', 'origin', i === 5 ? 'https://github.com/ACME/R1.git' : `git@github.com:acme/r${i + 1}.git`], { cwd: root });
+  });
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, ...roots.map((r) => ({ uri: vscode.Uri.file(r) }))];
+  const savedFetch = globalThis.fetch;
+  let mode = 'ok';
+  let hung = [];
+  let requests = [];
+  const answer = (key) =>
+    key === 'acme/r2' && mode === 'broken'
+      ? new Response('not json')
+      : Response.json({ workflow_runs: [{ id: requests.length + 1000, name: 'CI', workflow_id: 1, head_branch: 'main', status: 'in_progress', conclusion: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), html_url: `https://github.com/${key}/actions/runs/1` }] });
+  globalThis.fetch = (url) => {
+    const key = url.match(/repos\/([^/]+\/[^/]+)\/actions/)[1];
+    requests.push(key);
+    if (mode === '429') return Promise.resolve(new Response('{}', { status: 429, headers: { 'retry-after': '1' } }));
+    if (mode === '401') return Promise.resolve(new Response('{}', { status: 401 }));
+    if (mode === '404' && key === 'acme/r3') return Promise.resolve(new Response('{}', { status: 404 }));
+    if (mode === 'hang') return new Promise((resolve) => hung.push(() => resolve(answer(key))));
+    return Promise.resolve(answer(key));
+  };
+  const rejections = [];
+  const onRejection = (e) => rejections.push(e);
+  process.on('unhandledRejection', onRejection);
+  globalThis.__githubSession = { accessToken: 'token-2', account: { label: 'me' } };
+  globalThis.__config = { ...globalThis.__config, 'gitmetro.githubActions.enabled': true };
+  const keys = ['acme/r1', 'acme/r2', 'acme/r3', 'acme/r4', 'acme/r5'];
+  try {
+    await send({ type: 'ready' });
+    await provider.actions.restart();
+    await until(() => keys.every((k) => requests.includes(k)), 'every GitHub repository asked');
+    await settle();
+    eq([...requests].sort(), keys, 'once each: two spellings of one repository are one');
+
+    // A rate limit in the first answers: the fifth repository is not asked in that round.
+    mode = '429';
+    requests = [];
+    provider.actions.refresh();
+    await until(() => requests.length >= 4, 'asked again');
+    await settle();
+    eq(requests.length, 4, 'nothing more asked once GitHub said to wait');
+    mode = 'ok';
+    await until(() => requests.length === 5, 'the rest asked once the wait is over', 300);
+
+    // A refused sign-in: the round stops, the list empties and stays empty.
+    mode = '401';
+    requests = [];
+    provider.actions.refresh();
+    await until(() => requests.length >= 4, 'asked again');
+    await settle();
+    eq(requests.length, 4, 'nothing more asked once GitHub refused the sign-in');
+    eq(provider.actions.groups, []);
+    eq(vlog.filter(([k, m]) => k === 'warning' && /GitHub refused the sign-in/.test(m)).length, 1, 'said once');
+
+    // A restart while a round waits for GitHub: the new start is asked once the old round ends.
+    mode = 'hang';
+    requests = [];
+    await provider.actions.restart();
+    await until(() => hung.length === 4, 'the round under way');
+    await provider.actions.restart();
+    mode = 'ok';
+    hung.forEach((f) => f());
+    hung = [];
+    await until(() => keys.every((k) => requests.slice(4).includes(k)), 'every repository asked after the restart');
+    await until(() => provider.actions.groups.length === 5 && provider.actions.groups.every((gr) => gr.runs.length), 'listed');
+
+    // A broken answer from one repository: the others are listed, nothing is left unhandled.
+    mode = 'broken';
+    requests = [];
+    provider.actions.refresh();
+    await until(() => requests.length === 5, 'asked again');
+    await settle();
+    eq(rejections, []);
+    ok(provider.actions.groups.length === 5 && provider.actions.groups.every((gr) => gr.runs.length), 'the broken answer keeps what was listed');
+
+    // GitHub refuses one repository: its runs, one under way among them, are no longer listed.
+    mode = '404';
+    requests = [];
+    provider.actions.refresh();
+    await until(() => requests.length === 5, 'asked again');
+    await until(() => provider.actions.groups.find((gr) => gr.key === 'acme/r3')?.runs.length === 0, 'the refused repository lists nothing');
+
+    // A remote replaced, then Reload: the new repository is asked, never the old one.
+    mode = 'ok';
+    execFileSync('git', ['remote', 'set-url', 'origin', 'git@github.com:acme/moved.git'], { cwd: roots[4] });
+    requests = [];
+    await globalThis.__commands['gitmetro.refresh']();
+    await until(() => requests.includes('acme/moved'), 'the new remote asked');
+    await settle();
+    ok(!requests.includes('acme/r5'), 'the replaced remote not asked');
+    eq(rejections, []);
+  } finally {
+    process.off('unhandledRejection', onRejection);
+    globalThis.fetch = savedFetch;
+    globalThis.__githubSession = undefined;
+    delete globalThis.__config['gitmetro.githubActions.enabled'];
+    await provider.actions.restart();
+    vscode.workspace.workspaceFolders = saved;
+    await send({ type: 'ready' });
+  }
 });
 
 test('no errors were shown', () => {

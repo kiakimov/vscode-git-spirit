@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- GitHub Actions: turn on `gitmetro.githubActions.enabled` and the side bar lists the latest run
+  of each branch and workflow of the workspace's github.com repositories, in a **GitHub
+  Actions** section. A blinking green dot marks a run under way, a blinking red one a failed
+  run. Click a run to open it; a failed run opens its failed job's log. Finished runs stay
+  listed for `gitmetro.githubActions.window` (an hour by default). GitMetro uses the GitHub
+  account you sign in to VS Code with.
+- Each run says how long ago it started (`5m`, `2h`, `3d`), how long it took once finished
+  (`90s`, `13m`), and whether it was cancelled or skipped (`[cancelled]`).
+  `gitmetro.githubActions.showLastSuccess` keeps each repository's latest successful run listed
+  outside the time window. A button in the side bar's toolbar
+  hides or shows the runs for now, without changing a setting.
+- The side bar's toolbar no longer has a Create Branch button: the branch and commit menus,
+  and the log's toolbar, create branches.
+- With several repositories, `gitmetro.githubActions.showUnderRepositories` lists each
+  repository's runs under it in the Repositories section instead.
+- Notifications when a GitHub Actions run fails (`gitmetro.githubActions.notifyOnFailure`, on by
+  default) or succeeds (`gitmetro.githubActions.notifyOnSuccess`), optionally only for your own
+  runs (`gitmetro.githubActions.notifyOnlyMine`).
+- The repository list's context menu has **Open on Remote**.
+- Web pages (repositories, branches, commits, pull requests, runs) open in VS Code's integrated
+  browser when there is one.
+
 ## 1.0.0
 
 - Continued as kiakimov/vscode-gitmetro under the publisher `kiakimov`: the extension ID is now

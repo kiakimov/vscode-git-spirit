@@ -13,7 +13,6 @@ export const icons = {
   fetch: svg('<path d="M4.5 10.5a3 3 0 0 1 .3-6 4 4 0 0 1 7.6 1.2 2.5 2.5 0 0 1-.4 4.8"/><path d="M8 7.5v6M6 11.5l2 2 2-2"/>'),
   pull: svg('<path d="M8 2.5v9M4.5 8 8 11.5 11.5 8M3 13.5h10"/>'),
   push: svg('<path d="M8 13.5v-9M4.5 8 8 4.5 11.5 8M3 2.5h10"/>'),
-  plus: svg('<path d="M8 3v10M3 8h10"/>'),
   collapse: svg('<path d="m4.5 2.5 3.5 3.5 3.5-3.5M4.5 13.5 8 10l3.5 3.5"/>'),
   close: svg('<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>'),
   folder: svg('<path d="M1.8 4.2c0-.6.4-1 1-1h3l1.4 1.5h6c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z"/>'),
@@ -22,5 +21,7 @@ export const icons = {
   cloud: svg('<path d="M4.5 12.5a3 3 0 0 1-.2-6 4 4 0 0 1 7.6 1.1 2.5 2.5 0 0 1-.4 4.9z"/>'),
   branchAdd: svg('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="10.5" cy="4.5" r="1.5"/><path d="M4.5 5v6M10.5 6c0 2.5-6 2-6 4.5M12.5 9.5v5M10 12h5"/>'),
   filter: svg('<path d="M2.5 3.5h11L9.2 8.5v4.5l-2.4-1.2V8.5z"/>'),
+  /** GitHub Actions runs: a play button in a circle. */
+  actions: svg('<circle cx="8" cy="8" r="5.8"/><path d="M6.6 5.6v4.8L10.4 8z"/>'),
   eye: svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>'),
 };

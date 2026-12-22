@@ -133,6 +133,34 @@ export interface Worktree {
   prunable: boolean;
 }
 
+/** A GitHub Actions run, as the side bar shows it: the latest of its branch and workflow. */
+export interface ActionRun {
+  id: number;
+  branch: string;
+  workflow: string;
+  /** running: queued or in progress; failed: failed or timed out; done: any other end. */
+  state: 'running' | 'failed' | 'done';
+  /** GitHub's own words: in_progress, queued, success, cancelled… */
+  status: string;
+  /** When it (this attempt of it) started, in seconds since the epoch. */
+  started: number;
+  /** When it last changed, in seconds since the epoch. */
+  updated: number;
+  /** Who started it (or this attempt of it). */
+  actor?: string;
+  /** The commit message or pull request title GitHub shows for it. */
+  title?: string;
+}
+
+/** One GitHub repository GitMetro watches, and its runs to list (maybe none). */
+export interface ActionGroup {
+  /** owner/repo, in lower case. */
+  key: string;
+  /** The workspace's repositories with it as their remote: several worktrees may share it. */
+  roots: string[];
+  runs: ActionRun[];
+}
+
 export type FileStatus = 'A' | 'M' | 'D' | 'R' | 'C' | 'T' | 'U';
 
 export interface FileChange {
@@ -170,11 +198,20 @@ export type ToHost =
   | { type: 'openLog'; reveal?: string; filter?: LogFilter; review?: boolean }
   | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string }
   /** Start a Varro chat in this repository. */
-  | { type: 'varroChat'; root: string };
+  | { type: 'varroChat'; root: string }
+  /** Open this repository's page on its remote's website. */
+  | { type: 'openRemote'; root: string }
+  /** Open a GitHub Actions run the side bar lists in the browser: its failed job's log when it failed. */
+  | { type: 'openRun'; id: number };
 
 // extension -> webview
 export type ToView =
   | { type: 'repos'; repos: RepoSummary[]; current: string }
+  /**
+   * The GitHub Actions runs to list in the side bar; no groups when the feature is off.
+   * `underRepos`: under each repository of the Repositories section, when it is shown.
+   */
+  | { type: 'actions'; groups: ActionGroup[]; underRepos: boolean }
   /** `varro`: Varro is installed, so the repository menu offers a new chat there. */
   | { type: 'settings'; palette: Palette; varro: boolean }
   | { type: 'state'; state: RepoState }
