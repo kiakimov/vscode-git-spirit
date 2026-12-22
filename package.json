@@ -76,7 +76,7 @@
         {
           "type": "webview",
           "id": "gitmetro.branches",
-          "name": "Branches",
+          "name": "Git",
           "when": "!gitmetro.noRepo"
         }
       ]

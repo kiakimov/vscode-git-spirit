@@ -216,7 +216,7 @@ export class VSCode {
    * new profile may keep closed: its focus command opens it wherever it is.
    */
   async showSideView() {
-    await this.command('Git: Focus on Branches View');
+    await this.command('Git: Focus on Git View');
   }
 
   /** A GitMetro log tab by its repository's name, whatever branch its title shows, as a page expression. */

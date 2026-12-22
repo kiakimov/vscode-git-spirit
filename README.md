@@ -120,8 +120,7 @@ lists every conflicted file:
 
 In a multi-root workspace, the side bar lists every repository with its branch, ↑↓ and any
 conflicts, like the Source Control view. The repository the views show has the log tab's
-coloured mark in place of the plain one, or a yellow dot while it has files not committed yet. The
-side bar view is titled as its log tab, `<repository> [<branch>]`. An orange dot in place of
+coloured mark in place of the plain one, or a yellow dot while it has files not committed yet. An orange dot in place of
 the mark shows another repository with files not committed yet; its log tab's icon shows it too; the log's repository list puts [?] after its name. Each repository gets its own log tab, so you can keep
 two open side by side, each with its own filters. Right-click a repository and pick **Open on
 Remote** to open its page on GitHub, GitLab or Bitbucket.

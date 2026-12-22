@@ -786,13 +786,13 @@ test('side bar view: showing it shows only the branches; a click on a branch ope
   eq(globalThis.__panel, undefined, 'by default no log tab: the user picks what to open');
   await provider.onMessage({ type: 'ready' }, side);
   eq(globalThis.__panel, undefined, 'not once the view is loaded either');
-  const titled = (root) => `${path.basename(root)} [${execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim()}]`;
-  // A session started in the background may still be loading its branch: the title gets it then.
-  const titleBecomes = async (title, what) => {
-    for (let i = 0; i < 50 && view.title !== title; i++) await new Promise((r) => setTimeout(r, 20));
-    eq(view.title, title, what);
+  // The view keeps its own title: VS Code shows it as the container's, "Git".
+  const initialTitle = view.title;
+  const titleStays = async (what) => {
+    await new Promise((r) => setTimeout(r, 200));
+    eq(view.title, initialTitle, what);
   };
-  await titleBecomes(titled(repo), 'titled as the log tab: the repository as it is named, and its branch');
+  await titleStays('not named after the repository shown');
   const tip = g('rev-parse', 'HEAD~1');
   // A click opens the log tab and selects the tip without opening the review tab, also while the tab is still loading.
   await provider.onMessage({ type: 'openLog', reveal: tip, review: false }, side);
@@ -807,30 +807,29 @@ test('side bar view: showing it shows only the branches; a click on a branch ope
   assert.deepEqual(reveals(), [[tip, true]]);
   panel.dispose();
 
-  // The title follows the repository the view shows, and goes back to its own with none to show.
+  // Neither another repository, a checkout, nor no repository at all changes the title.
   const second = path.join(tmp, 'second');
   const saved = vscode.workspace.workspaceFolders;
   try {
     vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
     await provider.onMessage({ type: 'ready' }, side);
     await provider.onMessage({ type: 'setRepo', root: second }, side);
-    await titleBecomes('second [main]');
-    // A checkout outside VS Code: the branch in the title follows.
+    await titleStays('another repository shown');
     execFileSync('git', ['checkout', '-q', '-b', 'title-follows'], { cwd: second });
     await provider.reload();
-    await titleBecomes('second [title-follows]', 'the branch follows a checkout');
+    await titleStays('a checkout');
     execFileSync('git', ['checkout', '-q', 'main'], { cwd: second });
     execFileSync('git', ['branch', '-q', '-D', 'title-follows'], { cwd: second });
     vscode.workspace.workspaceFolders = [];
     await provider.onMessage({ type: 'ready' }, side);
-    await titleBecomes('Branches', 'no repository: the view title again');
+    await titleStays('no repository');
     ok(side.sent.some((m) => m.type === 'empty' && m.noRepo), 'and the list says why');
   } finally {
     vscode.workspace.workspaceFolders = saved;
     await provider.onMessage({ type: 'ready' }, side);
     await provider.onMessage({ type: 'setRepo', root: repo }, side);
   }
-  await titleBecomes(titled(repo));
+  await titleStays('back on the first repository');
   view.dispose();
 });
 

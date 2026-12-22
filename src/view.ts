@@ -67,8 +67,6 @@ interface View {
   focus?: () => void;
   /** A log tab's editor group, so the review tab opens to its right. */
   column?: () => vscode.ViewColumn | undefined;
-  /** The side bar view names the repository it shows, and its branch, in its title. */
-  showRepo?: (root: string | undefined) => void;
 }
 
 /**
@@ -398,11 +396,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (this.summaryTimer) return;
     this.summaryTimer = setTimeout(() => {
       this.summaryTimer = undefined;
-      for (const v of this.views.values()) {
-        this.postRepos(v);
-        // The branch in the view's title follows a checkout too.
-        if (v.session) v.showRepo?.(v.session.root);
-      }
+      for (const v of this.views.values()) this.postRepos(v);
       for (const [root, panel] of this.editors) {
         const icon = this.tabIcon(root);
         if (iconKey(panel.iconPath) !== iconKey(icon)) panel.iconPath = icon;
@@ -573,7 +567,6 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
     if (gen !== v.bindGen) return;
     if (!root) {
-      v.showRepo?.(undefined);
       v.session = undefined;
       v.waiting = true;
       v.webview.postMessage({ type: 'empty', message: this.scanning ? 'Looking for Git repositories…' : 'No Git repository in this workspace.', noRepo: true } satisfies ToView);
@@ -583,8 +576,6 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (gen !== v.bindGen) return; // a later bind (setRepo) won
     const switched = !!v.session && v.session !== session;
     v.session = session;
-    // Named only once its actions go to that repository.
-    v.showRepo?.(root);
     v.waiting = false;
     if (v.pendingFilter) {
       session.filter = v.pendingFilter;
@@ -610,12 +601,6 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   resolveWebviewView(view: vscode.WebviewView): void {
     const v = this.attach(view.webview, () => view.visible, view.onDidChangeVisibility, view.onDidDispose, 'sidebar');
     v.focus = () => view.show(false);
-    const initial = view.title;
-    // Titled as the repository's log tab is: 'rsm-billing [main]'.
-    v.showRepo = (root) => {
-      const title = root ? this.tabTitle(root) : initial;
-      if (view.title !== title) view.title = title;
-    };
     // The side bar is too narrow for the log: showing it can bring up the log tab too, when the
     // user asks for it (gitmetro.openLogFromSidebar). By default it shows only the repositories
     // and branches, and the user picks what to open.

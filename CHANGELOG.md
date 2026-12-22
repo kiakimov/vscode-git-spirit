@@ -17,6 +17,7 @@
   mark instead of a blue dot (still a yellow dot while it has files not committed yet).
 - Ticks in menus (the log's View menu, the filters) take the menu's text colour: themes with a
   transparent focus border hid them.
+- The side bar view is titled just **Git**, whichever repository it shows.
 - The side bar's toolbar no longer has a Create Branch button: the branch and commit menus,
   and the log's toolbar, create branches.
 - With several repositories, `gitmetro.githubActions.showUnderRepositories` lists each
