@@ -93,6 +93,12 @@ button { font: inherit; color: inherit; }
 @keyframes run-blink { 50% { opacity: 0.25; } }
 /* When a run started, at the end of its row. */
 .node.run .run-age { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; padding-left: 6px; }
+/* In a narrow side bar the time gives way too, so the hide button below always has room. */
+.node.run .run-age { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Hide this run: shown on the row under the pointer and on the selected one. */
+.node.run .run-hide { display: none; width: 18px; height: 18px; margin-right: -4px; }
+.node.run .run-hide .ic { width: 14px; }
+.node.run:hover .run-hide, .node.run.sel .run-hide { display: inline-flex; }
 /* A folded repository's runs: one dot among its badges. */
 .badges .run-dot { align-self: center; }
 @media (prefers-reduced-motion: reduce) { .node .run-dot { animation: none !important; } }

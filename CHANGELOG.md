@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A GitHub Actions run in the side bar shows a × on hover (and when selected): click it, or
+  press `Delete`, to hide that run now instead of waiting for it to age out. It stays hidden
+  in the workspace; a re-run of it, or a newer run of its branch and workflow, shows again.
+
 - GitHub Actions: turn on `gitmetro.githubActions.enabled` and the side bar lists the latest run
   of each branch and workflow of the workspace's github.com repositories, in a **GitHub
   Actions** section. A blinking green dot marks a run under way, a blinking red one a failed

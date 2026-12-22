@@ -145,6 +145,8 @@ export interface Worktree {
 /** A GitHub Actions run, as the side bar shows it: the latest of its branch and workflow. */
 export interface ActionRun {
   id: number;
+  /** Which attempt of the run this is: 1, then one more for each re-run. */
+  attempt: number;
   branch: string;
   workflow: string;
   /** running: queued or in progress; failed: failed or timed out; done: any other end. */
@@ -212,6 +214,8 @@ export type ToHost =
   | { type: 'openRemote'; root: string }
   /** Open a GitHub Actions run the side bar lists in the browser: its failed job's log when it failed. */
   | { type: 'openRun'; id: number }
+  /** Take a GitHub Actions run off the side bar's list: the attempt of it the list shows. */
+  | { type: 'hideRun'; id: number; attempt: number }
   /** The View menu changed what commit rows show: every log tab of the workspace follows. */
   | { type: 'setViewOptions'; view: LogViewOptions };
 

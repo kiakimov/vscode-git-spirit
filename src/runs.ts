@@ -39,6 +39,15 @@ export function isFailure(conclusion: string | null | undefined): boolean {
   return FAILED.has(conclusion ?? '');
 }
 
+/** One attempt of a run: a re-run is a new attempt of the same run. */
+export function runKey(run: ApiRun): string {
+  return attemptKey(run.id, run.run_attempt ?? 1);
+}
+
+export function attemptKey(id: number, attempt: number): string {
+  return `${id}:${attempt}`;
+}
+
 export function runState(run: ApiRun): ActionRun['state'] {
   if (run.status !== 'completed') return 'running';
   return isFailure(run.conclusion) ? 'failed' : 'done';
@@ -48,9 +57,10 @@ export function runState(run: ApiRun): ActionRun['state'] {
  * The runs to list: the latest of each branch and workflow, unless it finished longer than
  * `windowMs` ago. Running first, then failed, then the rest; the most recently changed first.
  * `lastSuccess`: the most recent of them that succeeded is listed whenever it finished, so the
- * repository's last green run stays in view.
+ * repository's last green run stays in view. `hidden`: attempts the user hid (by `runKey`); an
+ * older run of the same branch and workflow doesn't take a hidden one's place.
  */
-export function latestRuns(runs: ApiRun[], now: number, windowMs: number, lastSuccess = false): ApiRun[] {
+export function latestRuns(runs: ApiRun[], now: number, windowMs: number, lastSuccess = false, hidden: ReadonlySet<string> = new Set()): ApiRun[] {
   const latest = new Map<string, ApiRun>();
   for (const run of runs) {
     const key = `${run.head_branch ?? ''}\0${run.workflow_id}`;
@@ -63,13 +73,14 @@ export function latestRuns(runs: ApiRun[], now: number, windowMs: number, lastSu
     : undefined;
   const rank = { running: 0, failed: 1, done: 2 };
   return [...latest.values()]
-    .filter((run) => run === green || run.status !== 'completed' || now - Date.parse(run.updated_at) <= windowMs)
+    .filter((run) => !hidden.has(runKey(run)) && (run === green || run.status !== 'completed' || now - Date.parse(run.updated_at) <= windowMs))
     .sort((a, b) => rank[runState(a)] - rank[runState(b)] || Date.parse(b.updated_at) - Date.parse(a.updated_at));
 }
 
 export function toActionRun(run: ApiRun): ActionRun {
   return {
     id: run.id,
+    attempt: run.run_attempt ?? 1,
     branch: run.head_branch ?? '',
     workflow: run.name || `Workflow ${run.workflow_id}`,
     state: runState(run),
@@ -136,7 +147,7 @@ export class FinishWatch {
     const finished: ApiRun[] = [];
     const listed = new Set<string>();
     for (const run of runs) {
-      const key = `${run.id}:${run.run_attempt ?? 1}`;
+      const key = runKey(run);
       listed.add(key);
       if (run.status !== 'completed') {
         this.running.add(key);

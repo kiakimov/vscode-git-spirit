@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const { FinishWatch, githubRepo, isGithubPage, isMine, latestRuns, runState, toActionRun, WINDOWS } = require('../dist/core/runs.js');
+const { FinishWatch, githubRepo, isGithubPage, isMine, latestRuns, runKey, runState, toActionRun, WINDOWS } = require('../dist/core/runs.js');
 
 const NOW = Date.parse('2026-12-22T12:00:00Z');
 const ago = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -54,10 +54,26 @@ test('the latest run of each branch and workflow; finished ones only within the 
   assert.deepEqual(latestRuns([run({ conclusion: 'failure', created_at: ago(9) }), latest], NOW, WINDOWS['1h']).map((r) => r.id), [latest.id]);
 });
 
+test('a run the user hid is not listed, nor an older one in its place; a re-run of it is', () => {
+  const older = run({ created_at: ago(20), updated_at: ago(19) });
+  const failed = run({ conclusion: 'failure', created_at: ago(5), updated_at: ago(4) });
+  const other = run({ head_branch: 'feature/x' });
+  const hidden = new Set([runKey(failed)]);
+  assert.equal(runKey(failed), `${failed.id}:1`);
+  assert.deepEqual(latestRuns([older, failed, other], NOW, WINDOWS['1h'], false, hidden).map((r) => r.id), [other.id]);
+  const rerun = { ...failed, run_attempt: 2, status: 'in_progress', conclusion: null };
+  assert.deepEqual(latestRuns([older, rerun, other], NOW, WINDOWS['1h'], false, hidden).map((r) => r.id), [rerun.id, other.id]);
+  // The last success too: no older green run takes its place.
+  const green = run({ head_branch: 'release', created_at: ago(600), updated_at: ago(590) });
+  const olderGreen = run({ head_branch: 'old', created_at: ago(900), updated_at: ago(890) });
+  assert.deepEqual(latestRuns([green, olderGreen], NOW, WINDOWS['1h'], true).map((r) => r.id), [green.id]);
+  assert.deepEqual(latestRuns([green, olderGreen], NOW, WINDOWS['1h'], true, new Set([runKey(green)])), []);
+});
+
 test('what the side bar gets of a run', () => {
   const r = run({ status: 'in_progress', conclusion: null, display_title: 'Fix the build', triggering_actor: { login: 'me' } });
   const sec = (iso) => Math.floor(Date.parse(iso) / 1000);
-  assert.deepEqual(toActionRun(r), { id: r.id, branch: 'main', workflow: 'CI', state: 'running', status: 'in_progress', started: sec(r.created_at), updated: sec(r.updated_at), actor: 'me', title: 'Fix the build' });
+  assert.deepEqual(toActionRun(r), { id: r.id, attempt: 1, branch: 'main', workflow: 'CI', state: 'running', status: 'in_progress', started: sec(r.created_at), updated: sec(r.updated_at), actor: 'me', title: 'Fix the build' });
   assert.equal(toActionRun(run({ run_started_at: ago(1) })).started, sec(ago(1)), 'a re-run: when this attempt started');
   assert.equal(toActionRun(run({ conclusion: 'timed_out' })).status, 'timed_out');
   assert.equal(toActionRun(run({ name: null, workflow_id: 7 })).workflow, 'Workflow 7');

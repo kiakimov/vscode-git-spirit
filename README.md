@@ -148,7 +148,9 @@ for now, without changing any setting. Click a run to open it:
 a failed run opens the log of its failed job. Finished runs stay listed for the time set in
 `gitmetro.githubActions.window` (an hour by default); runs under way are always listed. Turn on
 `gitmetro.githubActions.showLastSuccess` to keep each repository's latest successful run listed
-however long ago it finished.
+however long ago it finished. To take a run off the list sooner, point at it and click its ×,
+or select it and press `Delete`. It stays hidden in this workspace; a re-run of it, or a newer
+run of its branch and workflow, is listed again.
 
 GitMetro can notify you when a run fails (on by default) or succeeds, optionally only for the
 runs you started.

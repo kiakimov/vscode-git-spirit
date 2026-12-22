@@ -1801,6 +1801,21 @@ test('GitHub Actions: the latest runs listed in the side bar, opened in the brow
     await until(() => vlog.slice(from).some(([k]) => k === 'info'), 'the success was told');
     eq(vlog.slice(from).filter(([k]) => k === 'error' || k === 'info'), [['info', 'GitHub Actions: acme/widgets · mine · CI succeeded', 'Open']]);
 
+    // Hidden: the attempt listed goes, kept for the workspace; only a listed attempt hides; a re-run is listed again.
+    await send({ type: 'hideRun', id: '5', attempt: 1 });
+    await send({ type: 'hideRun', id: 999, attempt: 1 });
+    await send({ type: 'hideRun', id: 5, attempt: 2 });
+    await send({ type: 'hideRun', id: 5 });
+    eq(store.get('gitmetro.githubActions.hidden'), undefined, 'nothing hidden');
+    await send({ type: 'hideRun', id: 3, attempt: 1 });
+    eq(groups()[0].runs.map((r) => r.id).includes(3), false, 'run 3 hidden');
+    ok(groups()[0].runs.some((r) => r.id === 5), 'run 5 still listed');
+    eq(store.get('gitmetro.githubActions.hidden'), ['3:1']);
+    runs = runs.map((r) => (r.id === 3 ? { ...r, run_attempt: 2, status: 'in_progress', conclusion: null, updated_at: iso(2) } : r));
+    etag = '"5"';
+    provider.actions.refresh();
+    await until(() => groups()?.[0]?.runs.some((r) => r.id === 3), 'the re-run listed again');
+
     // Turned off: the section goes.
     globalThis.__config['gitmetro.githubActions.enabled'] = false;
     await provider.actions.restart();
@@ -1810,6 +1825,7 @@ test('GitHub Actions: the latest runs listed in the side bar, opened in the brow
     globalThis.__githubSession = undefined;
     globalThis.__builtinCommands = undefined;
     for (const k of ['enabled', 'notifyOnlyMine', 'notifyOnSuccess']) delete globalThis.__config[`gitmetro.githubActions.${k}`];
+    store.delete('gitmetro.githubActions.hidden');
     await provider.actions.restart();
     g('remote', 'set-url', 'origin', origin);
     // The failure notifications this test asked for are not errors of GitMetro.

@@ -148,6 +148,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       changed: () => {
         for (const v of this.views.values()) if (v.mode === 'sidebar') v.reply(this.actionsMessage());
       },
+      store: ctx.workspaceState,
     });
     void this.actions.restart();
     const sink = this.varro;
@@ -776,6 +777,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (m.type === 'setViewOptions') return this.setViewOptions(m.view);
     // Only a run the monitor listed opens, and only at the address GitHub gave for it.
     if (m.type === 'openRun') return Number.isSafeInteger(m.id) ? this.actions.openRun(m.id) : undefined;
+    if (m.type === 'hideRun') return this.actions.hideRun(m.id, m.attempt);
 
     const v = (from && this.views.get(from)) ?? [...this.views.values()][0];
     if (!v) return;

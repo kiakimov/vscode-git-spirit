@@ -406,7 +406,9 @@ function renderSidebar(): void {
       if (n.kind === 'run') {
         const run = n.run!;
         const tip = `${run.workflow} on ${run.branch}: ${run.status.replace(/_/g, ' ')}, started ${fullDate(run.started)}${run.state === 'running' ? '' : `, took ${took(run.updated - run.started)}`}${run.actor ? `, by ${run.actor}` : ''}${run.title ? `\n${run.title}` : ''}`;
-        return `<div ${item} class="node run${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${runDot(run.state)}</span><span class="name">${esc(run.branch)}</span><span class="repo-branch">${esc(run.workflow)}</span><span class="badges run-age">${outcome(run)}${timeAgo(run.started)}${run.state === 'running' ? '' : ` · ${took(run.updated - run.started)}`}</span></div>`;
+        return `<div ${item} class="node run${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${runDot(run.state)}</span><span class="name">${esc(run.branch)}</span><span class="repo-branch">${esc(run.workflow)}</span><span class="badges run-age">${outcome(run)}${timeAgo(run.started)}${run.state === 'running' ? '' : ` · ${took(run.updated - run.started)}`}</span>` +
+          // On hover (or selected): takes the run off the list now, rather than when it ages out. Delete does too.
+          `<button type="button" class="iconbtn run-hide" data-hide-run tabindex="-1" title="Hide this run (Delete)" aria-label="Hide this run">${icons.close}</button></div>`;
       }
       if (n.kind === 'actionRepo') {
         // Collapsed, the repository still shows whether a run is under way or failed.
@@ -484,6 +486,19 @@ function toggleNode(id: string, open?: boolean): void {
   renderSidebar();
 }
 
+/**
+ * Takes a run off the list. The selection stays where it was; on the run itself, it moves to the
+ * row after it (or before it), so the arrow keys go on from there.
+ */
+function hideRun(n: SNode): void {
+  if (n.id === sideSel) {
+    const i = sideFlat.findIndex((x) => x.node.id === n.id);
+    sideSel = (sideFlat[i + 1] ?? sideFlat[i - 1])?.node.id ?? '';
+    renderSidebar();
+  }
+  post({ type: 'hideRun', id: n.run!.id, attempt: n.run!.attempt });
+}
+
 function sideNode(id: string | undefined) {
   return sideFlat.find((x) => x.node.id === id);
 }
@@ -532,6 +547,11 @@ refTree.addEventListener('click', (e) => {
     return;
   }
   if (f.node.kind === 'run') {
+    if ((e.target as HTMLElement).closest('[data-hide-run]')) {
+      hideRun(f.node);
+      refTree.focus();
+      return;
+    }
     sideSel = f.node.id;
     renderSidebar();
     post({ type: 'openRun', id: f.node.run!.id });
@@ -622,6 +642,7 @@ refTree.addEventListener('keydown', (e) => {
       break;
     case 'Delete':
       if (f?.node.ref && !f.node.ref.current) post({ type: 'refAction', action: 'delete', ref: f.node.ref.full });
+      else if (f?.node.run) hideRun(f.node);
       break;
     default:
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) refSearch.focus();

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { openWebPage } from './browser';
 import type { ActionGroup } from './protocol';
-import { ApiRun, FinishWatch, githubRepo, isFailure, isGithubPage, isMine, latestRuns, runState, toActionRun, WINDOWS } from './runs';
+import { ApiRun, attemptKey, FinishWatch, githubRepo, isFailure, isGithubPage, isMine, latestRuns, runState, toActionRun, WINDOWS } from './runs';
 import { mapLimit } from './session';
 
 const API = 'https://api.github.com';
@@ -14,6 +14,10 @@ const PARALLEL = 4;
 const TIMEOUT = 20_000;
 /** More runs finishing at once than this are told about in one notification. */
 const MANY = 3;
+/** The runs the user hid from the side bar, kept for the workspace. */
+const HIDDEN_KEY = 'gitmetro.githubActions.hidden';
+/** Hidden runs kept. The oldest hidden is dropped first; still listed by GitHub, it would show again. */
+const HIDDEN_MAX = 500;
 
 /** What the monitor needs from the provider. */
 export interface ActionsHost {
@@ -26,6 +30,8 @@ export interface ActionsHost {
   shown(): boolean;
   /** The runs to list changed. */
   changed(): void;
+  /** Where the hidden runs are kept: the workspace state. */
+  readonly store: vscode.Memento;
 }
 
 /** One GitHub repository GitMetro watches: several workspace repositories (worktrees) may share it. */
@@ -83,9 +89,12 @@ export class ActionsMonitor implements vscode.Disposable {
   /** The sign-in was offered once since the feature was turned on: not again on every restart. */
   private offeredSignIn = false;
   private refusedShown = false;
+  /** Attempts the user hid (`runKey`), oldest first: a re-run, or a newer run, is listed again. */
+  private readonly hidden: Set<string>;
   private readonly disposables: vscode.Disposable[];
 
   constructor(private readonly host: ActionsHost) {
+    this.hidden = new Set(host.store.get<string[]>(HIDDEN_KEY) ?? []);
     this.disposables = [
       // Other extensions' GitHub sign-ins change the sessions too: start over only when the one GitMetro would use changed.
       vscode.authentication.onDidChangeSessions(async (e) => {
@@ -175,6 +184,19 @@ export class ActionsMonitor implements vscode.Disposable {
       const run = w.runs.find((r) => r.id === id);
       if (run) return this.open(w, run);
     }
+  }
+
+  /**
+   * Takes a run off the side bar before it ages out: the attempt the side bar lists, which a
+   * newer answer from GitHub may already have replaced. A re-run shows again.
+   */
+  async hideRun(id: number, attempt: number): Promise<void> {
+    // Strict comparison against what was listed: a webview's message is untrusted.
+    if (!this.groups.some((g) => g.runs.some((r) => r.id === id && r.attempt === attempt))) return;
+    this.hidden.add(attemptKey(id, attempt));
+    if (this.hidden.size > HIDDEN_MAX) this.hidden.delete(this.hidden.values().next().value!);
+    this.regroup();
+    await this.host.store.update(HIDDEN_KEY, [...this.hidden]);
   }
 
   private async signIn(mode?: 'ask' | 'force'): Promise<vscode.AuthenticationSession | undefined> {
@@ -362,7 +384,7 @@ export class ActionsMonitor implements vscode.Disposable {
     const now = Date.now();
     // Repositories with no runs to list too: the side bar groups by the repositories watched, not by those with runs.
     const groups = [...this.watched.values()]
-      .map((w) => ({ key: w.key, roots: w.roots, runs: latestRuns(w.runs, now, window, lastSuccess).map(toActionRun) }))
+      .map((w) => ({ key: w.key, roots: w.roots, runs: latestRuns(w.runs, now, window, lastSuccess, this.hidden).map(toActionRun) }))
       .sort((a, b) => a.key.localeCompare(b.key));
     this.setGroups(groups);
   }
