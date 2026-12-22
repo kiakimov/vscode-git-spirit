@@ -166,12 +166,15 @@ export type ToHost =
   | { type: 'commit'; root: string; message: string }
   /** `review: false` selects the revealed commit without opening it in the review tab. */
   | { type: 'openLog'; reveal?: string; filter?: LogFilter; review?: boolean }
-  | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string };
+  | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string }
+  /** Start a Varro chat in this repository. */
+  | { type: 'varroChat'; root: string };
 
 // extension -> webview
 export type ToView =
   | { type: 'repos'; repos: RepoSummary[]; current: string }
-  | { type: 'settings'; palette: Palette }
+  /** `varro`: Varro is installed, so the repository menu offers a new chat there. */
+  | { type: 'settings'; palette: Palette; varro: boolean }
   | { type: 'state'; state: RepoState }
   | { type: 'log'; rows: LogRow[]; append: boolean; hasMore: boolean; filtered: boolean }
   | { type: 'fileCounts'; counts: Record<string, number> }

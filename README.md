@@ -82,6 +82,11 @@ you delete it, or when its diff changes. Varro takes comments on uncommitted cha
 on commits. With Flat Review installed, it comments on the working files and GitMetro on the
 staged and index versions.
 
+With Varro installed, **Varro: New Chat Here** starts a Varro chat in a repository: last in the
+menu of a repository in the repository list, and last in the log tab's "…" menu for the tab's
+own repository. VS Code does not tell which tab's "…" menu was used: with several log tabs in
+view, GitMetro asks which repository. Varro starts chats only in folders of the open workspace.
+
 ### Conflicts without the guesswork
 
 ![A merge stopped on a conflict, with keep ours / keep theirs and continue / abort](images/conflicts.png)

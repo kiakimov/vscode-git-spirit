@@ -79,6 +79,9 @@
 - The review of uncommitted changes stages, unstages and discards a file, opens it, and takes
   review comments for the Varro chat, as Flat Review does. After a change it shows the files
   as they are, without collapsing them again.
+- With Varro installed, Varro: New Chat Here starts a Varro chat in a repository: last in a
+  repository's menu in the repository list, and last in the log tab's "…" menu (with several log
+  tabs in view, it asks which repository).
 - A log tab's title has the branch: `rsm-billing [main]`.
 - A new icon: VS Code's Source Control mark with the line in blue and the branch in red. The
   activity bar, the status bar and the side bar show the same mark in one colour. The log

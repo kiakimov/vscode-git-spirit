@@ -114,6 +114,10 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "gitmetro.newVarroChat",
+        "title": "Varro: New Chat Here"
+      },
+      {
         "command": "gitmetro.fileHistory",
         "title": "Show File History in GitMetro",
         "category": "GitMetro"
@@ -287,6 +291,10 @@
         },
         {
           "command": "gitmetro.revealCommit",
+          "when": "false"
+        },
+        {
+          "command": "gitmetro.newVarroChat",
           "when": "false"
         },
         {
@@ -471,6 +479,11 @@
           "command": "gitmetro.unwrapDiffLines",
           "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && (config.diffEditor.wordWrap == on || config.diffEditor.wordWrap == inherit && config.editor.wordWrap != off)",
           "group": "navigation@99"
+        },
+        {
+          "command": "gitmetro.newVarroChat",
+          "when": "activeWebviewPanelId == 'gitmetro.editor' && gitmetro.hasVarro",
+          "group": "z_varro"
         }
       ],
       "comments/commentThread/context": [

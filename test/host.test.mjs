@@ -502,6 +502,7 @@ test('the log also opens as an editor tab; views of the same repository share it
   panel.dispose();
 });
 
+
 test('several repositories: one session each, a log tab per repository', async () => {
   const second = path.join(tmp, 'second');
   execFileSync('git', ['init', '-q', '-b', 'main', second]);
@@ -544,6 +545,53 @@ test('several repositories: one session each, a log tab per repository', async (
   vscode.workspace.workspaceFolders = saved;
   tab1.dispose();
   tab2.dispose();
+});
+
+test('with Varro installed, a repository in the list and a log tab in view start a Varro chat there', async () => {
+  const second = path.join(tmp, 'second');
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
+  const chats = (from) => vlog.slice(from).filter((l) => l[0] === 'command' && l[1] === 'varro.chat.newSessionHere');
+  const chat = (root) => ['command', 'varro.chat.newSessionHere', `file:${root}`];
+  const installed = vscode.extensions.getExtension;
+  vscode.extensions.getExtension = (id) => (id === 'koltyakov.varro' ? {} : undefined);
+  try {
+    await send({ type: 'ready' });
+    eq(last('settings').varro, true, 'the repository menu offers the chat');
+    let from = vlog.length;
+    await send({ type: 'varroChat', root: second });
+    eq(chats(from), [chat(second)], 'the repository clicked');
+    from = vlog.length;
+    await send({ type: 'varroChat', root: tmp });
+    eq(chats(from), [], 'only a repository GitMetro shows');
+    // The "…" menu: the log tab in view, whichever editor group is active.
+    await globalThis.__commands['gitmetro.openEditor'](repo);
+    const tab1 = globalThis.__panel;
+    tab1.visible = false;
+    from = vlog.length;
+    await globalThis.__commands['gitmetro.newVarroChat']();
+    eq(chats(from), [], 'no log tab in view');
+    tab1.visible = true;
+    await globalThis.__commands['gitmetro.newVarroChat']();
+    eq(chats(from), [chat(repo)], "the log tab's repository");
+    // Two log tabs in view: the menu does not tell which, so the user picks.
+    await globalThis.__commands['gitmetro.openEditor'](second);
+    const tab2 = globalThis.__panel;
+    from = vlog.length;
+    answer(1);
+    await globalThis.__commands['gitmetro.newVarroChat']();
+    eq(chats(from), [chat(second)], 'the repository picked');
+    tab1.dispose();
+    tab2.dispose();
+  } finally {
+    vscode.extensions.getExtension = installed;
+    vscode.workspace.workspaceFolders = saved;
+  }
+  await send({ type: 'ready' });
+  eq(last('settings').varro, false, 'without Varro, no chat in the menu');
+  const from = vlog.length;
+  await send({ type: 'varroChat', root: repo });
+  eq(vlog.slice(from), [['info', 'GitMetro: Varro is not installed.']]);
 });
 
 test('diffs work when the workspace is opened through a symlink', async () => {

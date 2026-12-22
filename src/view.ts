@@ -121,12 +121,14 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private readonly reviewTab = new ReviewTab(this.log);
   /** Review comments on the uncommitted changes in the review tab, for the Varro chat, as Flat Review makes them. */
   readonly comments: ReviewComments;
+  /** Varro, when installed: the log tab and the repository list offer a new chat in a repository. */
+  private readonly varro = new VarroSink();
   /** Of several file-state checks under way, only the last one sets the context key. */
   private fileStateRun = 0;
 
   constructor(readonly ctx: vscode.ExtensionContext) {
     setGitTrace((line) => this.log.trace(line));
-    const sink = new VarroSink();
+    const sink = this.varro;
     this.comments = new ReviewComments(
       {
         repoAt: (root) => (this.repos.includes(norm(root)) ? norm(root) : undefined),
@@ -137,9 +139,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       this.log,
     );
     this.reviewTab.onDidChange = () => void this.syncFileState();
+    this.varroChanged();
     this.disposables.push(
       sink,
       this.comments,
+      vscode.extensions.onDidChange(() => this.varroChanged()),
       vscode.window.onDidChangeActiveTextEditor(() => this.syncFileState()),
       this.log,
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.discover()),
@@ -191,9 +195,42 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     });
   }
 
+  private settings(): ToView {
+    return { type: 'settings', palette: this.config().palette, varro: this.varro.available() };
+  }
+
+  /** Varro installed or removed: the menus offer a new chat in a repository, or stop. */
+  private varroChanged(): void {
+    void vscode.commands.executeCommand('setContext', 'gitmetro.hasVarro', this.varro.available());
+    for (const v of this.views.values()) v.webview.postMessage(this.settings());
+  }
+
+  /** Starts a Varro chat in a repository: the given one, or the one of a log tab in view. */
+  async newVarroChat(root?: string): Promise<void> {
+    if (!this.varro.available()) {
+      vscode.window.showInformationMessage('GitMetro: Varro is not installed.');
+      return;
+    }
+    const target = root ?? (await this.shownLogRepo());
+    if (!target) return;
+    await vscode.commands.executeCommand('varro.chat.newSessionHere', vscode.Uri.file(target));
+  }
+
+  /**
+   * The repository of the log tab whose "…" menu was used. VS Code names that tab's editor group
+   * only by an id the API does not expose, and the menu works without making its group active:
+   * with several log tabs in view, ask rather than guess.
+   */
+  private async shownLogRepo(): Promise<string | undefined> {
+    const shown = [...this.editors].filter(([, p]) => p.visible).map(([r]) => r);
+    if (shown.length < 2) return shown[0];
+    const items = shown.map((r) => ({ label: this.tabTitle(r), description: r, root: r }));
+    return (await vscode.window.showQuickPick(items, { placeHolder: 'Start a Varro chat in which repository?' }))?.root;
+  }
+
   private configChanged(e: vscode.ConfigurationChangeEvent): void {
     if (e.affectsConfiguration('gitmetro.palette')) {
-      for (const v of this.views.values()) v.webview.postMessage({ type: 'settings', palette: this.config().palette } satisfies ToView);
+      for (const v of this.views.values()) v.webview.postMessage(this.settings());
     }
     if (e.affectsConfiguration('gitmetro.gitPath')) {
       this.gitMissingShown = false;
@@ -602,7 +639,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     for (const p of ps) if (p !== undefined && (typeof p !== 'string' || path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || p.includes('\0'))) return;
     const lines = m.type === 'setFilter' ? m.filter.lines : undefined;
     if (lines && !(Number.isInteger(lines.start) && Number.isInteger(lines.end) && lines.start > 0)) return;
-    if (m.type === 'setRepo' && !this.repos.includes(norm(m.root))) return;
+    if ((m.type === 'setRepo' || m.type === 'varroChat') && !this.repos.includes(norm(m.root))) return;
+    if (m.type === 'varroChat') return this.newVarroChat(norm(m.root));
 
     const v = (from && this.views.get(from)) ?? [...this.views.values()][0];
     if (!v) return;
@@ -614,7 +652,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
     switch (m.type) {
       case 'ready':
-        v.webview.postMessage({ type: 'settings', palette: this.config().palette } satisfies ToView);
+        v.webview.postMessage(this.settings());
         await this.discover();
         await this.bind(v, v.fixedRoot ?? v.session?.root ?? this.active);
         return;
