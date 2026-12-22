@@ -64,7 +64,7 @@ interface View {
   focus?: () => void;
   /** A log tab's editor group, so the review tab opens to its right. */
   column?: () => vscode.ViewColumn | undefined;
-  /** The activity-bar view names the repository it shows in its title. */
+  /** The activity-bar view names the repository it shows, and its branch, in its title. */
   showRepo?: (root: string | undefined) => void;
 }
 
@@ -359,7 +359,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (this.summaryTimer) return;
     this.summaryTimer = setTimeout(() => {
       this.summaryTimer = undefined;
-      for (const v of this.views.values()) this.postRepos(v);
+      for (const v of this.views.values()) {
+        this.postRepos(v);
+        // The branch in the view's title follows a checkout too.
+        if (v.session) v.showRepo?.(v.session.root);
+      }
       for (const [root, panel] of this.editors) {
         const icon = this.tabIcon(root);
         if (iconKey(panel.iconPath) !== iconKey(icon)) panel.iconPath = icon;
@@ -566,7 +570,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     v.focus = () => view.show(false);
     if (sidebar) {
       const initial = view.title;
-      v.showRepo = (root) => (view.title = root ? path.basename(root) : initial);
+      // Titled as the repository's log tab is: 'rsm-billing [main]'.
+      v.showRepo = (root) => {
+        const title = root ? this.tabTitle(root) : initial;
+        if (view.title !== title) view.title = title;
+      };
       // The activity bar is too narrow for the log: showing the side bar brings up the log tab.
       const openLog = () => {
         if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', true)) void this.openInEditor(undefined, true, true);

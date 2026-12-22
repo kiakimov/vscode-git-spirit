@@ -736,7 +736,8 @@ test('activity bar: showing the sidebar opens the log tab; clicking a branch rev
   const panel = globalThis.__panel;
   assert.ok(panel, 'log tab opened with the sidebar');
   await provider.onMessage({ type: 'ready' }, side);
-  eq(view.title, path.basename(repo), 'the view is titled with the repository it shows');
+  const titled = (root) => `${path.basename(root)} [${execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim()}]`;
+  eq(view.title, titled(repo), 'titled as the log tab: the repository as it is named, and its branch');
   const tip = g('rev-parse', 'HEAD~1');
   // A click selects the tip without opening the review tab, also when the tab is still loading.
   await provider.onMessage({ type: 'openLog', reveal: tip, review: false }, side);
@@ -756,7 +757,14 @@ test('activity bar: showing the sidebar opens the log tab; clicking a branch rev
     vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
     await provider.onMessage({ type: 'ready' }, side);
     await provider.onMessage({ type: 'setRepo', root: second }, side);
-    eq(view.title, 'second');
+    eq(view.title, 'second [main]');
+    // A checkout outside VS Code: the branch in the title follows.
+    execFileSync('git', ['checkout', '-q', '-b', 'title-follows'], { cwd: second });
+    await provider.reload();
+    for (let i = 0; i < 50 && view.title !== 'second [title-follows]'; i++) await new Promise((r) => setTimeout(r, 20));
+    eq(view.title, 'second [title-follows]');
+    execFileSync('git', ['checkout', '-q', 'main'], { cwd: second });
+    execFileSync('git', ['branch', '-q', '-D', 'title-follows'], { cwd: second });
     vscode.workspace.workspaceFolders = [];
     await provider.onMessage({ type: 'ready' }, side);
     for (let i = 0; i < 50 && view.title !== 'Branches'; i++) await new Promise((r) => setTimeout(r, 20));
@@ -767,7 +775,7 @@ test('activity bar: showing the sidebar opens the log tab; clicking a branch rev
     await provider.onMessage({ type: 'ready' }, side);
     await provider.onMessage({ type: 'setRepo', root: repo }, side);
   }
-  eq(view.title, path.basename(repo));
+  eq(view.title, titled(repo));
 });
 
 test('the review tab opens right of the log tab; from the panel, in the active editor group', async () => {

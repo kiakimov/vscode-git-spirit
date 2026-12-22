@@ -83,7 +83,7 @@
   Fetch is now Fetch All, next to Create branch: it fetches every repository in the workspace, a
   few at a time, under one progress notification, and tells all failures at once. Open Git Log
   stays in the view's title bar; Pull and Push in the log toolbar and the current branch's menu.
-- The Activity Bar view is titled with the name of the repository it shows.
+- The Activity Bar view is titled as the log tab of the repository it shows: `rsm-billing [main]`.
 - A log tab's title has the branch: `rsm-billing [main]`.
 - A new icon: VS Code's Source Control mark with the line in blue and the branch in red. The
   activity bar, the status bar and the side bar show the same mark in one colour. The log
