@@ -85,6 +85,8 @@ let hasMore = false;
 let loadingMore = false;
 let filtered = false;
 let emptyMessage = '';
+/** Why the branch list is empty when there is no repository at all (none found, or still looking). */
+let noRepoMessage = '';
 let refsByHash = new Map<string, Ref[]>();
 const selected = new Set<string>();
 let anchor = -1;
@@ -371,7 +373,7 @@ function renderSidebar(): void {
   };
   walk(buildSidebar(), 0);
   if (!sideFlat.length) {
-    refTree.innerHTML = `<div class="hint-empty">${!state ? '' : refSearch.value.trim() ? 'No matching branches or tags' : 'No branches yet: make the first commit.'}</div>`;
+    refTree.innerHTML = `<div class="hint-empty">${!state ? esc(noRepoMessage) : refSearch.value.trim() ? 'No matching branches or tags' : 'No branches yet: make the first commit.'}</div>`;
     refTree.removeAttribute('aria-activedescendant');
     return;
   }
@@ -1692,6 +1694,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       renderSidebar();
       return;
     case 'state':
+      noRepoMessage = '';
       state = m.state;
       stateStale = false;
       indexRefs();
@@ -1770,8 +1773,16 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
     case 'empty':
       rows = [];
       emptyMessage = m.message;
+      if (m.noRepo) {
+        // The branches and uncommitted files of a repository no longer there go too; the list says
+        // why it is empty.
+        noRepoMessage = m.message;
+        state = null;
+        renderSyncButtons();
+        renderOperation();
+        renderSidebar();
+      }
       renderRows();
-      if (SIDEBAR && !state) refTree.innerHTML = `<div class="hint-empty">${esc(m.message)}</div>`;
       return;
     case 'error':
       toast(m.message);

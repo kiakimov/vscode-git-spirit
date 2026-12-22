@@ -100,6 +100,8 @@ export class RepoSession implements vscode.Disposable {
   private headHash = '';
   /** The uncommitted-files counts as of the last status run that listed untracked files. */
   private local = { staged: 0, unstaged: 0 };
+  /** The repository's shared git directory, the same for all its worktrees; known once started. */
+  commonDir?: string;
 
   constructor(readonly root: string, private readonly host: SessionHost) {
     this.git = new Git(root, host.config().gitPath);
@@ -154,6 +156,7 @@ export class RepoSession implements vscode.Disposable {
   private async watch(root: string): Promise<void> {
     const git = this.git;
     const common = path.resolve(root, (await git.run(['rev-parse', '--git-common-dir'])).trim());
+    this.commonDir = common;
     const gitDir = await git.gitDir(); // cached: the operation banner reads from it too
     const patterns = [
       new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,index,config.worktree,MERGE_HEAD,REBASE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge/**,rebase-apply/**}'),
@@ -963,19 +966,20 @@ export class RepoSession implements vscode.Disposable {
    * them: no notification of its own. Skips a repository with no remote, or one that runs another
    * command. Throws git's error.
    */
-  async fetchForAll(signal: AbortSignal): Promise<boolean> {
-    if (this.busy) return false;
+  async fetchForAll(signal: AbortSignal): Promise<'fetched' | 'busy' | 'noRemote'> {
+    if (this.busy) return 'busy';
     this.busy = 'Fetch';
     let ran = false;
     try {
-      if (!(await this.defaultRemote())) return false;
+      if (!(await this.defaultRemote())) return 'noRemote';
       ran = true;
       await this.git.run(['fetch', '--all', '--prune'], { env: networkEnv(), signal });
-      return true;
+      return 'fetched';
     } finally {
       this.busy = undefined;
-      // Even a failed fetch may have brought some remotes up to date.
-      if (ran) await this.reload().catch((e) => this.fail(e));
+      // Even a failed fetch may have brought some remotes up to date. The log only for a view that
+      // shows it, and only if refs moved; a repository nobody looks at needs its summary only.
+      if (ran) await (this.anyVisible() ? this.refreshIfChanged() : this.loadState()).catch((e) => this.fail(e));
     }
   }
 

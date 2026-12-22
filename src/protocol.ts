@@ -191,4 +191,5 @@ export type ToView =
   | { type: 'setFilter'; filter: LogFilter }
   /** Another view of the same repository changed the filter: show it, don't send it back. */
   | { type: 'filterSync'; filter: LogFilter }
-  | { type: 'empty'; message: string };
+  /** `noRepo`: no repository to show at all, not one without commits. */
+  | { type: 'empty'; message: string; noRepo?: boolean };

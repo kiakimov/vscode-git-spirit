@@ -29,8 +29,8 @@
   and Path chips, and only the filters set show as chips. Clear All Filters clears them at once
   and keeps a search still being typed.
 - In the branch list, a click shows the branch with its tip selected, without opening the
-  review tab; a double click or `Enter` opens the tip there too. The current branch card
-  selects HEAD on a click and reviews it on a double click. Double clicks in the list now work: the list redraws between the two clicks,
+  review tab; a double click or `Enter` opens the tip there too.
+  Double clicks in the list now work: the list redraws between the two clicks,
   which used to swallow them; that also opens a worktree on a double click. Clicking one branch
   after another no longer says the tip is hidden by the filters, and the tip is scrolled to
   where the filtered log shows it.
@@ -39,8 +39,7 @@
   list shows (delete, rename, merge, push and the rest); the rest of the row keeps the commit's
   menu.
 - A local branch whose upstream was deleted on the remote is greyed out: its name in the branch
-  list and on the current branch card, and its label in the log (the hint says why). The card
-  strikes out the upstream's name.
+  list and its label in the log (the hint says why).
 - More in the branch menus: Copy Branch Name (Copy Tag Name), Tag Tip…, Merge (No
   Fast-Forward) and Squash Merge besides Merge, Pull (Merge) and Pull (Rebase) for the current
   branch besides Pull (Fast-Forward), Fetch Branch for a remote branch, What's New on the
@@ -74,8 +73,6 @@
 - A commit shown in the review tab without the keyboard moving there (a branch's tip
   double-clicked in the branch list) opens at most 300 files; `Enter` in the log opens any number.
 - Restore This Version replaces the working copy only: what is staged stays.
-- The current branch and repository in the side bar line up with the rest: the current-branch
-  card's padding and border no longer leak onto them.
 - The review of uncommitted changes stages, unstages and discards a file, opens it, and takes
   review comments for the Varro chat, as Flat Review does. After a change it shows the files
   as they are, without collapsing them again.

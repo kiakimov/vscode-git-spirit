@@ -594,30 +594,121 @@ test('with Varro installed, a repository in the list and a log tab in view start
   eq(vlog.slice(from), [['info', 'GitMetro: Varro is not installed.']]);
 });
 
-test('Fetch All fetches every repository with a remote under one progress; a second click waits for it', async () => {
-  const second = path.join(tmp, 'second'); // no remote
+/**
+ * Repositories for Fetch All, beside `repo`, sorted by name before it: two clones with a remote,
+ * one with none, a worktree of the first clone, and a clone that leaves the workspace mid-run.
+ */
+function fetchAllRepos() {
+  const at = (name) => path.join(tmp, name);
+  const clone = (name) => {
+    if (!existsSync(at(name))) execFileSync('git', ['clone', '-q', SOURCE, at(name)]);
+    return at(name);
+  };
+  const a = clone('fa-a');
+  const b = clone('fa-b');
+  const c = at('fa-c');
+  if (!existsSync(c)) {
+    execFileSync('git', ['init', '-q', '-b', 'main', c]);
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'no remote'], { cwd: c });
+  }
+  const d = at('fa-d');
+  if (!existsSync(d)) execFileSync('git', ['worktree', 'add', '-q', '-b', 'fa-worktree', d], { cwd: a });
+  const e = clone('fa-e');
+  return { a, b, c, d, e };
+}
+const trackingRef = (root) =>
+  execFileSync('git', ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin'], { cwd: root, encoding: 'utf8' }).trim().split('\n').find((r) => !r.endsWith('/HEAD'));
+const hasRef = (root, ref) => execFileSync('git', ['for-each-ref', '--format=%(refname)', ref], { cwd: root, encoding: 'utf8' }).trim() === ref;
+const dropRef = (root, ref) => execFileSync('git', ['update-ref', '-d', ref], { cwd: root });
+/** Runs `fn` with the workspace holding `repo` and the Fetch All repositories. */
+async function withFetchAllRepos(fn) {
+  const repos = fetchAllRepos();
   const saved = vscode.workspace.workspaceFolders;
-  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
+  vscode.workspace.workspaceFolders = [...saved, ...Object.values(repos).map((r) => ({ uri: vscode.Uri.file(r) }))];
   try {
     await send({ type: 'ready' });
-    const count = last('repos').repos.length;
-    ok(count >= 2, 'both repositories found');
-    const tracking = g('for-each-ref', '--format=%(refname)', 'refs/remotes/origin').split('\n').find((r) => !r.endsWith('/HEAD'));
-    g('update-ref', '-d', tracking);
-    const from = vlog.length;
-    const first = provider.onMessage({ type: 'fetchAll' });
-    const again = provider.onMessage({ type: 'fetchAll' });
-    await Promise.all([first, again]);
-    ok(g('for-each-ref', '--format=%(refname)', tracking) === tracking, 'the remote branch is back');
-    const seen = vlog.slice(from);
-    eq(seen.filter((l) => l[0] === 'progress'), [['progress', `Fetching ${count} repositories`]], 'one progress for all');
-    ok(seen.some((l) => l[0] === 'status' && l[1] === 'GitMetro: Fetch All is still running'), 'the second click waits');
-    ok(seen.some((l) => l[0] === 'status' && l[1] === `GitMetro: fetched 1 of ${count} repositories`), 'the one without a remote is skipped');
-    eq(seen.filter((l) => l[0] === 'info' || l[0] === 'error'), [], 'no message about the repository without a remote');
+    // Every session started (their shared git directory known), not only the one on screen.
+    for (let i = 0; i < 100 && Object.values(repos).some((r) => !provider.sessions.get(r)?.commonDir); i++) await new Promise((r) => setTimeout(r, 20));
+    await fn(repos, last('repos').repos.length);
   } finally {
     vscode.workspace.workspaceFolders = saved;
+    await send({ type: 'ready' });
   }
-  await send({ type: 'ready' });
+}
+
+test('Fetch All fetches every repository with a remote, once per shared git directory, under one progress', async () => {
+  await withFetchAllRepos(async ({ a, b, c, d, e }, count) => {
+    eq(count, 6, 'repo and the five Fetch All repositories');
+    const proto = Object.getPrototypeOf(provider.sessions.get(repo));
+    const fetchForAll = proto.fetchForAll;
+    const calls = [];
+    proto.fetchForAll = function (signal) {
+      calls.push(this.root);
+      // The first fetch takes the last repository out of the workspace while it waits its turn.
+      if (calls.length === 1) {
+        vscode.workspace.workspaceFolders = vscode.workspace.workspaceFolders.filter((f) => f.uri.fsPath !== e);
+        provider.repos = provider.repos.filter((r) => r !== e);
+        provider.sessions.get(e)?.dispose();
+        provider.sessions.delete(e);
+      }
+      return fetchForAll.call(this, signal);
+    };
+    const refs = Object.fromEntries([repo, a, b].map((r) => [r, trackingRef(r)]));
+    for (const [r, ref] of Object.entries(refs)) dropRef(r, ref);
+    const from = vlog.length;
+    try {
+      await Promise.all([provider.onMessage({ type: 'fetchAll' }), provider.onMessage({ type: 'fetchAll' })]);
+    } finally {
+      proto.fetchForAll = fetchForAll;
+    }
+    for (const [r, ref] of Object.entries(refs)) ok(hasRef(r, ref), `${path.basename(r)}: the remote branch is back`);
+    eq(calls.filter((r) => r === a || r === d).length, 1, 'one fetch for a repository and its worktree');
+    ok(calls.includes(c) && calls.includes(b) && calls.includes(repo), 'every other repository asked');
+    ok(!calls.includes(e) && !provider.sessions.has(e), 'the repository that left the workspace: no fetch, no new session');
+    const seen = vlog.slice(from);
+    eq(seen.filter((l) => l[0] === 'progress'), [['progress', 'Fetching 6 repositories']], 'one progress for all');
+    ok(seen.some((l) => l[0] === 'status' && l[1] === 'GitMetro: Fetch All is still running'), 'the second click waits');
+    ok(seen.some((l) => l[0] === 'status' && l[1] === 'GitMetro: fetched 4 of 6 repositories'), 'repo, fa-a with its worktree and fa-b; not fa-c (no remote) nor fa-e');
+    eq(seen.filter((l) => l[0] === 'info' || l[0] === 'error'), [], 'no message about the repository without a remote');
+  });
+});
+
+test('Fetch All names busy repositories and failures once, and stops when cancelled', async () => {
+  await withFetchAllRepos(async ({ a, b }) => {
+    const realUrl = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: a, encoding: 'utf8' }).trim();
+    execFileSync('git', ['remote', 'set-url', 'origin', path.join(tmp, 'nowhere')], { cwd: a });
+    const busySession = provider.sessions.get(b);
+    busySession.busy = 'Push';
+    let from = vlog.length;
+    try {
+      await provider.onMessage({ type: 'fetchAll' });
+    } finally {
+      busySession.busy = undefined;
+      execFileSync('git', ['remote', 'set-url', 'origin', realUrl], { cwd: a });
+    }
+    let seen = vlog.slice(from);
+    const errors = seen.filter((l) => l[0] === 'error');
+    eq(errors.length, 1, 'one message for the failures');
+    assert.match(errors[0][1], /^Fetch failed in fa-a, fa-d: /, 'the repository and its worktree');
+    eq(seen.filter((l) => l[0] === 'info'), [['info', 'GitMetro: not fetched, busy with another command: fa-b. Fetch again when it is done.']]);
+
+    // Cancelled before any repository's turn: none is fetched.
+    const ref = trackingRef(b);
+    dropRef(b, ref);
+    const withProgress = vscode.window.withProgress;
+    vscode.window.withProgress = (o, f) => (vlog.push(['progress', o.title]), f({ report() {} }, { isCancellationRequested: true, onCancellationRequested: (cb) => (cb(), { dispose() {} }) }));
+    from = vlog.length;
+    try {
+      await provider.onMessage({ type: 'fetchAll' });
+    } finally {
+      vscode.window.withProgress = withProgress;
+    }
+    seen = vlog.slice(from);
+    ok(!hasRef(b, ref), 'nothing fetched');
+    ok(seen.some((l) => l[0] === 'status' && /^GitMetro: fetched 0 of \d+ repositories \(cancelled\)$/.test(l[1])), 'said so');
+    await provider.onMessage({ type: 'fetchAll' });
+    ok(hasRef(b, ref), 'the next Fetch All brings it back');
+  });
 });
 
 test('diffs work when the workspace is opened through a symlink', async () => {
@@ -657,6 +748,26 @@ test('activity bar: showing the sidebar opens the log tab; clicking a branch rev
   await provider.onMessage({ type: 'openLog', reveal: tip }, side);
   assert.deepEqual(reveals(), [[tip, true]]);
   panel.dispose();
+
+  // The title follows the repository the view shows, and goes back to its own with none to show.
+  const second = path.join(tmp, 'second');
+  const saved = vscode.workspace.workspaceFolders;
+  try {
+    vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
+    await provider.onMessage({ type: 'ready' }, side);
+    await provider.onMessage({ type: 'setRepo', root: second }, side);
+    eq(view.title, 'second');
+    vscode.workspace.workspaceFolders = [];
+    await provider.onMessage({ type: 'ready' }, side);
+    for (let i = 0; i < 50 && view.title !== 'Branches'; i++) await new Promise((r) => setTimeout(r, 20));
+    eq(view.title, 'Branches', 'no repository: the view title again');
+    ok(side.sent.some((m) => m.type === 'empty' && m.noRepo), 'and the list says why');
+  } finally {
+    vscode.workspace.workspaceFolders = saved;
+    await provider.onMessage({ type: 'ready' }, side);
+    await provider.onMessage({ type: 'setRepo', root: repo }, side);
+  }
+  eq(view.title, path.basename(repo));
 });
 
 test('the review tab opens right of the log tab; from the panel, in the active editor group', async () => {

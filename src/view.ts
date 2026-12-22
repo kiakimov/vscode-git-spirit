@@ -236,21 +236,26 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   /**
    * Fetches every repository GitMetro found, a few at a time, under one progress notification;
-   * failures are told once, together, at the end.
+   * failures, and repositories left out because they were busy, are told once, at the end.
    */
   private async fetchAll(): Promise<void> {
     if (this.fetchingAll) {
       vscode.window.setStatusBarMessage('GitMetro: Fetch All is still running', 3000);
       return;
     }
-    if (!this.repos.length) await this.discover();
-    const roots = [...this.repos];
-    if (!roots.length) return;
+    // Taken before anything is awaited: two quick clicks start one Fetch All.
     this.fetchingAll = true;
-    const failed: { root: string; message: string }[] = [];
-    let fetched = 0;
-    let cancelled = false;
     try {
+      if (!this.repos.length) await this.discover();
+      const roots = [...this.repos];
+      if (!roots.length) return;
+      const failed: { root: string; message: string }[] = [];
+      const busy: string[] = [];
+      let fetched = 0;
+      let cancelled = false;
+      // Worktrees of one repository share its remote-tracking refs: one fetch updates them all, and
+      // two at once could fail on a ref lock. Keyed by the shared git directory.
+      const shared = new Map<string, Promise<'fetched' | 'busy' | 'noRemote'>>();
       const title = `Fetching ${roots.length} ${roots.length === 1 ? 'repository' : 'repositories'}`;
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, async (progress, token) => {
         const abort = new AbortController();
@@ -262,7 +267,14 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
             // given a new session.
             if (!abort.signal.aborted && this.repos.includes(root)) {
               const session = await this.session(root);
-              if (this.sessions.get(root) === session && !abort.signal.aborted && (await session.fetchForAll(abort.signal))) fetched++;
+              if (this.sessions.get(root) === session && !abort.signal.aborted) {
+                const key = session.commonDir ?? root;
+                let run = shared.get(key);
+                if (!run) shared.set(key, (run = session.fetchForAll(abort.signal)));
+                const result = await run;
+                if (result === 'fetched') fetched++;
+                else if (result === 'busy') busy.push(root);
+              }
             }
           } catch (e) {
             if (e instanceof Error && e.name === 'AbortError') cancelled = true;
@@ -276,15 +288,16 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
         });
         cancelled ||= abort.signal.aborted;
       });
+      if (failed.some((f) => /spawn .*ENOENT/.test(f.message))) return this.gitMissing();
+      const names = (rs: string[]) => rs.map((r) => path.basename(r)).join(', ');
+      if (failed.length) {
+        void vscode.window.showErrorMessage(`Fetch failed in ${names(failed.map((f) => f.root))}: ${readableGitError(failed[0].message)}`, 'Show Log').then((b) => b && this.log.show());
+      }
+      if (busy.length) vscode.window.showInformationMessage(`GitMetro: not fetched, busy with another command: ${names(busy)}. Fetch again when it is done.`);
+      vscode.window.setStatusBarMessage(`GitMetro: fetched ${fetched} of ${roots.length} ${roots.length === 1 ? 'repository' : 'repositories'}${cancelled ? ' (cancelled)' : ''}`, 5000);
     } finally {
       this.fetchingAll = false;
     }
-    if (failed.some((f) => /spawn .*ENOENT/.test(f.message))) return this.gitMissing();
-    if (failed.length) {
-      const names = failed.map((f) => path.basename(f.root)).join(', ');
-      void vscode.window.showErrorMessage(`Fetch failed in ${names}: ${readableGitError(failed[0].message)}`, 'Show Log').then((b) => b && this.log.show());
-    }
-    vscode.window.setStatusBarMessage(`GitMetro: fetched ${fetched} of ${roots.length} ${roots.length === 1 ? 'repository' : 'repositories'}${cancelled ? ' (cancelled)' : ''}`, 5000);
   }
 
   private configChanged(e: vscode.ConfigurationChangeEvent): void {
@@ -519,7 +532,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       v.showRepo?.(undefined);
       v.session = undefined;
       v.waiting = true;
-      v.webview.postMessage({ type: 'empty', message: this.scanning ? 'Looking for Git repositories…' : 'No Git repository in this workspace.' } satisfies ToView);
+      v.webview.postMessage({ type: 'empty', message: this.scanning ? 'Looking for Git repositories…' : 'No Git repository in this workspace.', noRepo: true } satisfies ToView);
       return;
     }
     const session = await this.session(root);

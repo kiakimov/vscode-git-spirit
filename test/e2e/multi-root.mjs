@@ -81,10 +81,10 @@ try {
   });
 
   await check('clicking a repository opens its own log tab, next to the first', async () => {
-    await waitFor(async () => (await vs.editorTabs()).some((t) => t === 'app' || t === 'docs'), { what: 'first log tab' });
+    await waitFor(async () => (await vs.logTabs()).some((t) => t === 'app' || t === 'docs'), { what: 'first log tab' });
     await vs.eval(`[...document.querySelectorAll('#refTree .node.repo')].find((n) => n.querySelector('.name').textContent === 'docs').click()`, side);
-    await waitFor(async () => (await vs.editorTabs()).includes('docs'), { what: 'docs log tab' });
-    const tabs = (await vs.editorTabs()).filter((t) => t === 'app' || t === 'docs');
+    await waitFor(async () => (await vs.logTabs()).includes('docs'), { what: 'docs log tab' });
+    const tabs = (await vs.logTabs()).filter((t) => t === 'app' || t === 'docs');
     ok(tabs.length === 2, `log tabs: ${tabs}`);
   });
 
@@ -102,7 +102,7 @@ try {
     }, { what: 'docs log' });
     const s = await subjects(docsLog);
     ok(s.length === 3 && !s.some((x) => x.includes('offline')), `docs log rows: ${s}`);
-    await vs.showTab('app');
+    await vs.showLogTab('app');
     const appLog = await waitFor(async () => {
       for (const ctx of vs.contexts.values()) {
         try {
@@ -121,17 +121,18 @@ try {
   const sideRefs = () => vs.eval(`[...document.querySelectorAll('#refTree .node.ref')].map((n) => n.getAttribute('title'))`, side);
 
   await check('the side bar follows the log tab in front', async () => {
-    await vs.showTab('app');
-    await waitFor(async () => (await shownRepo()) === 'app', { what: 'side bar on app' });
-    ok((await sideRefs()).includes('feature/offline-sync'), 'app branches listed');
-    await vs.showTab('docs');
-    await waitFor(async () => (await shownRepo()) === 'docs', { what: 'side bar on docs' });
-    const refs = await sideRefs();
-    ok(refs.includes('main') && !refs.includes('feature/offline-sync'), `refs: ${refs}`);
+    // The repository row is marked before that repository's branches arrive: wait for both.
+    await vs.showLogTab('app');
+    await waitFor(async () => (await shownRepo()) === 'app' && (await sideRefs()).includes('feature/offline-sync'), { what: 'side bar on app, its branches listed' });
+    await vs.showLogTab('docs');
+    await waitFor(async () => {
+      const refs = await sideRefs();
+      return (await shownRepo()) === 'docs' && refs.includes('main') && !refs.includes('feature/offline-sync');
+    }, { what: 'side bar on docs, its branches listed' });
   });
 
   await check('picking a repository in a log tab moves the side bar too', async () => {
-    await vs.showTab('app');
+    await vs.showLogTab('app');
     await waitFor(async () => (await shownRepo()) === 'app', { what: 'side bar on app' });
     const appLog = await logOf('Tests for the offline queue');
     const docsRoot = await vs.eval(`[...document.getElementById('repoSelect').options].find((o) => o.textContent === 'docs' || o.textContent === 'docs [?]').value`, appLog);
@@ -142,9 +143,9 @@ try {
   await check('a commit made in one repository refreshes its log, and only its log', async () => {
     const before = (await logOf('Tests for the offline queue').then(subjects)).length;
     g(docs, 'commit', '-q', '--allow-empty', '-m', 'Docs tweak');
-    await vs.showTab('docs');
+    await vs.showLogTab('docs');
     await waitFor(async () => (await subjects(await logOf('Docs tweak')))[0] === 'Docs tweak', { what: 'docs log refreshed' });
-    await vs.showTab('app');
+    await vs.showLogTab('app');
     const after = (await subjects(await logOf('Tests for the offline queue'))).length;
     ok(after === before, `app log changed: ${before} -> ${after}`);
   });

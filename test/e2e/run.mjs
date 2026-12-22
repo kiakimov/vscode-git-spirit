@@ -19,7 +19,7 @@ writeFileSync(path.join(root, 'gitconfig'), '[user]\n\tname = Ada Park\n\temail 
 process.env.GIT_CONFIG_GLOBAL = path.join(root, 'gitconfig');
 const out = process.env.GITMETRO_E2E_OUT || path.join(root, 'shots');
 const repo = path.join(root, 'demo');
-// The log tab is titled with the repository's folder name.
+// The log tab is titled with the repository's folder name and its branch; logTab() finds it by the name.
 const LOG_TAB = path.basename(repo);
 execFileSync(process.execPath, ['scripts/demo-repo.mjs', repo], { stdio: 'ignore' });
 const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
@@ -143,7 +143,7 @@ const gm = async (ctx, call) => {
 let logCtx;
 async function resetLog() {
   // The log has to be on screen: a webview behind another tab doesn't repaint.
-  if (!(await vs.eval(`${VSCode.tab(LOG_TAB)}?.classList.contains('active')`))) await vs.showTab(LOG_TAB);
+  if (!(await vs.eval(`${VSCode.logTab(LOG_TAB)}?.classList.contains('active')`))) await vs.showLogTab(LOG_TAB);
   await vs.eval(`(() => { document.querySelectorAll('[data-clear]').forEach((x) => x.click()); const i = document.getElementById('textFilter'); if (i.value) { i.value = ''; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); } })()`, logCtx);
   // Start every step from a log that matches git: what the previous step did must have
   // arrived, or checks would pass against rows that are about to be replaced.
@@ -213,7 +213,7 @@ try {
     ctxMode.set(side, 'sidebar');
     log = logCtx = await vs.webview('log');
     ctxMode.set(log, ['log', 'full']);
-    ok((await vs.editorTabs()).includes(LOG_TAB), 'no GitMetro editor tab');
+    ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro editor tab');
   });
 
   await check('log lists every commit, newest first', async () => {
@@ -348,7 +348,7 @@ try {
     await gm(log, `clearChip('paths')`);
     await waitFor(async () => (await gm(log, 'total()')) > 40, { what: 'filter cleared' });
     await vs.closeTab('queue.ts');
-    ok((await vs.editorTabs()).includes(LOG_TAB), 'the log tab was closed instead');
+    ok((await vs.logTabs()).includes(LOG_TAB), 'the log tab was closed instead');
   });
 
   await check('long edges fold into tails that jump to the other end', async () => {
@@ -506,7 +506,7 @@ try {
     for (let i = 0; i < 4; i++) if (!(await vs.dialogButton("Don't Save", 2500).catch(() => false))) break;
     await vs.eval(`[...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('GitMetro')).querySelector('a, .statusbar-item-label').click()`);
     await vs.webview(['full', 'log']);
-    ok((await vs.editorTabs()).includes(LOG_TAB), 'no GitMetro tab');
+    ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro tab');
   });
 
   await check('bottom panel view renders', async () => {

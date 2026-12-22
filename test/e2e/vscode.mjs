@@ -9,6 +9,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // An editor tab's label, as a page function. From aria-label: .label-name drops the file
 // extension ("queue" for queue.ts).
 const TAB_LABEL = `(t) => (t.getAttribute('aria-label') || '').split(',')[0].trim()`;
+// A GitMetro log tab is titled `<repository> [<branch>]`: the repository is the part before the branch.
+const LOG_TAB_REPO = `(l) => l.replace(/ \\[[^\\]]*\\]$/, '')`;
 
 export async function waitFor(fn, { timeout = 10000, interval = 150, what = 'condition' } = {}) {
   const end = Date.now() + timeout;
@@ -207,6 +209,22 @@ export class VSCode {
   /** The tab whose label is exactly `label` (not "app.ts" for "app"), as a page expression. */
   static tab(label) {
     return `[...document.querySelectorAll('.tabs-container .tab')].find((t) => (${TAB_LABEL})(t) === ${JSON.stringify(label)})`;
+  }
+
+  /** A GitMetro log tab by its repository's name, whatever branch its title shows, as a page expression. */
+  static logTab(repo) {
+    return `[...document.querySelectorAll('.tabs-container .tab')].find((t) => (${LOG_TAB_REPO})((${TAB_LABEL})(t)) === ${JSON.stringify(repo)})`;
+  }
+
+  /** Brings a GitMetro log tab to the front by its repository's name. */
+  async showLogTab(repo) {
+    await this.clickElement(VSCode.logTab(repo));
+    await sleep(800);
+  }
+
+  /** The repositories of the editor tabs that look like log tabs (`repo [branch]`), and every other label as it is. */
+  async logTabs() {
+    return this.eval(`[...document.querySelectorAll('.tabs-container .tab')].map(${TAB_LABEL}).filter(Boolean).map(${LOG_TAB_REPO})`);
   }
 
   /** Closes an editor tab by its label, with a middle click (the close button only shows on hover). */
