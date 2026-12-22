@@ -76,11 +76,11 @@ button { font: inherit; color: inherit; }
 @keyframes slide { from { left: -35%; } to { left: 100%; } }
 
 /* ------------------------------------------------------------- sidebar */
-/* The repository the views show: a blue dot in place of its mark, as a working session is marked in the OpenCode chats. */
+/* The repository the views show: the log tab's coloured mark in place of the plain one. */
 .node .muted-ic:has(.active-dot, .dirty) { width: 14px; justify-content: center; }
-.node .active-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-blue, #75beff); }
-/* The repository the views show, with files not committed yet: yellow; blue again once all is committed. */
-.node .active-dot.dirty-active { background: var(--vscode-charts-yellow, #cca700); }
+.node .active-mark { display: flex; }
+/* The repository the views show, with files not committed yet: a yellow dot; the coloured mark again once all is committed. */
+.node .active-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-yellow, #cca700); }
 /* Uncommitted changes in another repository: an orange dot in place of its mark, as a session with a question is marked in the OpenCode chats. */
 .node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-orange, #d18616); box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-charts-orange, #d18616) 40%, transparent); }
 
@@ -200,7 +200,8 @@ button { font: inherit; color: inherit; }
 .menu .item .key { margin-left: auto; padding-left: 18px; color: var(--muted); font-size: 11.5px; }
 .popup .search { margin: 2px 2px 4px; }
 .popup .items { max-height: 340px; overflow: auto; }
-.menu .check, .popup .check { width: 14px; flex: none; text-align: center; color: var(--accent); }
+/* The menu's own colour: themes may make the focus border (the accent) transparent, which would hide the ticks. */
+.menu .check, .popup .check { width: 14px; flex: none; text-align: center; color: inherit; font-weight: 600; }
 .popup .head { padding: 6px 8px 2px; color: var(--muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
 
 .repo-select { flex: none; max-width: 180px; background: var(--input-bg); color: var(--fg); border: 1px solid var(--input-border); border-radius: var(--radius); height: 26px; font: inherit; padding: 0 4px; }

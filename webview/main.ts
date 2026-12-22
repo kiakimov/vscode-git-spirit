@@ -397,13 +397,13 @@ function renderSidebar(): void {
         const folds = n.children.length > 0;
         const runs = folds && !open ? runsDot(n.runs!) : '';
         return `<div ${item}${folds ? ` aria-expanded="${open}"` : ''} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw">${folds ? (open ? icons.chevronDown : icons.chevronRight) : ''}</span>${
-          // A dot takes the mark's place, so the names stay in one column. The repository shown:
-          // yellow with files not committed yet, blue with everything committed. Another one:
-          // orange with files not committed yet.
+          // A dot or the coloured mark takes the mark's place, so the names stay in one column. The
+          // repository shown: a yellow dot with files not committed yet, the log tab's coloured mark
+          // with everything committed. Another one: an orange dot with files not committed yet.
           cur
             ? r.dirty
-              ? '<span class="muted-ic"><span class="active-dot dirty-active" role="img" aria-label="Shown repository, uncommitted changes" data-tip="Shown repository, uncommitted changes"></span></span>'
-              : '<span class="muted-ic"><span class="active-dot" role="img" aria-label="Shown repository" data-tip="Shown repository"></span></span>'
+              ? '<span class="muted-ic"><span class="active-dot" role="img" aria-label="Shown repository, uncommitted changes" data-tip="Shown repository, uncommitted changes"></span></span>'
+              : `<span class="muted-ic"><span class="active-mark" role="img" aria-label="Shown repository" data-tip="Shown repository">${icons.markColor}</span></span>`
             : r.dirty
               ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
               : `<span class="muted-ic">${icons.mark}</span>`
@@ -462,16 +462,16 @@ function took(sec: number): string {
   return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${min % 60 ? `${min % 60}m` : ''}`;
 }
 
-/** How long ago, in the largest whole unit: now, 5m, 2h, 3d. */
+/** How long ago, in the largest whole unit: just now, 5m ago, 2h ago, 3d ago. */
 function timeAgo(sec: number): string {
   const min = Math.floor((Date.now() / 1000 - sec) / 60);
-  if (min < 1) return 'now';
-  if (min < 60) return `${min}m`;
-  if (min < 24 * 60) return `${Math.floor(min / 60)}h`;
-  return `${Math.floor(min / (24 * 60))}d`;
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min}m ago`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h ago`;
+  return `${Math.floor(min / (24 * 60))}d ago`;
 }
 
-// The runs' "5m" keeps up with the clock between the host's updates.
+// The runs' "5m ago" keeps up with the clock between the host's updates.
 if (SIDEBAR) setInterval(() => actionGroups.some((g) => g.runs.length) && renderSidebar(), 30_000);
 
 /** The most urgent state of several runs: failed, then under way. */
@@ -1735,7 +1735,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       if (m.current !== currentRepo) {
         currentRepo = m.current;
         // A highlighted repository row follows the repository now shown, so the list never
-        // highlights one repository while the blue dot marks another.
+        // highlights one repository while the coloured mark (or yellow dot) marks another.
         if (sideSel.startsWith('r:')) sideSel = 'r:' + currentRepo;
         // The commit form belongs to the repository it was opened for; its message stays as a draft.
         // Hidden now, not at the next redraw: nothing typed or sent may land in this repository.

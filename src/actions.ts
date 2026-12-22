@@ -250,7 +250,12 @@ export class ActionsMonitor implements vscode.Disposable {
   private async tick(): Promise<void> {
     const gen = this.gen;
     const token = this.session?.accessToken;
-    if (!token || this.polling || this.stopped(gen)) return;
+    if (!token || this.polling) return;
+    if (this.stopped(gen)) {
+      // A timer may fire a moment before GitHub's wait ends: try again then, or asking would stop for good.
+      if (gen === this.gen && Date.now() < this.pausedUntil) this.schedule(0);
+      return;
+    }
     this.polling = true;
     try {
       const now = Date.now();
