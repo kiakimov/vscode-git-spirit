@@ -210,7 +210,7 @@ try {
   });
 
   await check('activity bar icon opens branches in the side bar and the log in an editor tab', async () => {
-    await vs.eval(`document.querySelector('.activitybar .action-label[aria-label^="Git"]:not([aria-label^="GitMetro"])').click()`);
+    await vs.eval(`${VSCode.activityIcon}.click()`);
     side = await vs.webview('sidebar');
     ctxMode.set(side, 'sidebar');
     log = logCtx = await vs.webview('log');

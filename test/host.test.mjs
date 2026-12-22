@@ -729,19 +729,23 @@ test('diffs work when the workspace is opened through a symlink', async () => {
 test('activity bar: showing the sidebar shows only the branches; a click on a branch opens the log tab at its tip, a double click reviews it', async () => {
   const sideView = () => {
     const webview = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) };
-    return { viewType: 'gitmetro.branches', title: 'Branches', webview, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) };
+    // Closed at the end, so the view leaves the provider and later tests don't post to it.
+    const disposed = new vscode.EventEmitter();
+    return { viewType: 'gitmetro.branches', title: 'Branches', webview, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: disposed.event, dispose: () => disposed.fire() };
   };
   // Asked for in the settings: the log tab comes up with the side bar, as before.
   globalThis.__panel = undefined;
   globalThis.__config = { openLogFromSidebar: true };
+  const asked = sideView();
   try {
-    provider.resolveWebviewView(sideView());
+    provider.resolveWebviewView(asked);
     await new Promise((r) => setTimeout(r, 50));
   } finally {
     delete globalThis.__config;
   }
   ok(globalThis.__panel, 'log tab opened with the sidebar when asked for');
   globalThis.__panel.dispose();
+  asked.dispose();
 
   globalThis.__panel = undefined;
   const view = sideView();
@@ -753,7 +757,12 @@ test('activity bar: showing the sidebar shows only the branches; a click on a br
   await provider.onMessage({ type: 'ready' }, side);
   eq(globalThis.__panel, undefined, 'not once the view is loaded either');
   const titled = (root) => `${path.basename(root)} [${execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim()}]`;
-  eq(view.title, titled(repo), 'titled as the log tab: the repository as it is named, and its branch');
+  // A session started in the background may still be loading its branch: the title gets it then.
+  const titleBecomes = async (title, what) => {
+    for (let i = 0; i < 50 && view.title !== title; i++) await new Promise((r) => setTimeout(r, 20));
+    eq(view.title, title, what);
+  };
+  await titleBecomes(titled(repo), 'titled as the log tab: the repository as it is named, and its branch');
   const tip = g('rev-parse', 'HEAD~1');
   // A click opens the log tab and selects the tip without opening the review tab, also while the tab is still loading.
   await provider.onMessage({ type: 'openLog', reveal: tip, review: false }, side);
@@ -775,25 +784,24 @@ test('activity bar: showing the sidebar shows only the branches; a click on a br
     vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
     await provider.onMessage({ type: 'ready' }, side);
     await provider.onMessage({ type: 'setRepo', root: second }, side);
-    eq(view.title, 'second [main]');
+    await titleBecomes('second [main]');
     // A checkout outside VS Code: the branch in the title follows.
     execFileSync('git', ['checkout', '-q', '-b', 'title-follows'], { cwd: second });
     await provider.reload();
-    for (let i = 0; i < 50 && view.title !== 'second [title-follows]'; i++) await new Promise((r) => setTimeout(r, 20));
-    eq(view.title, 'second [title-follows]');
+    await titleBecomes('second [title-follows]', 'the branch follows a checkout');
     execFileSync('git', ['checkout', '-q', 'main'], { cwd: second });
     execFileSync('git', ['branch', '-q', '-D', 'title-follows'], { cwd: second });
     vscode.workspace.workspaceFolders = [];
     await provider.onMessage({ type: 'ready' }, side);
-    for (let i = 0; i < 50 && view.title !== 'Branches'; i++) await new Promise((r) => setTimeout(r, 20));
-    eq(view.title, 'Branches', 'no repository: the view title again');
+    await titleBecomes('Branches', 'no repository: the view title again');
     ok(side.sent.some((m) => m.type === 'empty' && m.noRepo), 'and the list says why');
   } finally {
     vscode.workspace.workspaceFolders = saved;
     await provider.onMessage({ type: 'ready' }, side);
     await provider.onMessage({ type: 'setRepo', root: repo }, side);
   }
-  eq(view.title, titled(repo));
+  await titleBecomes(titled(repo));
+  view.dispose();
 });
 
 test('the review tab opens right of the log tab; from the panel, in the active editor group', async () => {

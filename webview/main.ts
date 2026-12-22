@@ -1334,7 +1334,8 @@ function ensureVisible(i: number, center = false): void {
 function revealCommit(hash: string, review = false): void {
   // A new filter's log is on its way (clicking a branch filters to it): the commit waits for it,
   // where it may sit elsewhere or only appear, rather than being looked for in the rows going away.
-  if (awaitingLog) {
+  // So does one for a tab whose first log hasn't come yet (a double click on a branch that opened it).
+  if (awaitingLog || firstLog === null) {
     pendingReveal = hash;
     pendingReview = review;
     return;

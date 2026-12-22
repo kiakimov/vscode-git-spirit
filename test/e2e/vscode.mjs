@@ -211,6 +211,9 @@ export class VSCode {
     return `[...document.querySelectorAll('.tabs-container .tab')].find((t) => (${TAB_LABEL})(t) === ${JSON.stringify(label)})`;
   }
 
+  /** GitMetro's Activity Bar icon, as a page expression: its container is called "Git" (a keybinding may follow). */
+  static activityIcon = `[...document.querySelectorAll('.activitybar .action-label')].find((a) => /^Git( \\(|$)/.test(a.getAttribute('aria-label') || ''))`;
+
   /** A GitMetro log tab by its repository's name, whatever branch its title shows, as a page expression. */
   static logTab(repo) {
     return `[...document.querySelectorAll('.tabs-container .tab')].find((t) => (${LOG_TAB_REPO})((${TAB_LABEL})(t)) === ${JSON.stringify(repo)})`;
