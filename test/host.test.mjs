@@ -69,7 +69,21 @@ const send = async (m) => {
 const last = (type) => [...msgs].reverse().find((m) => m.type === type);
 const answer = (...xs) => globalThis.__answers.push(...xs);
 const vlog = globalThis.__vscodeLog;
-const eq = (a, b) => assert.deepEqual(a, b);
+/** deepEqual that puts `what` before the diff of the values, rather than in place of it. */
+const eq = (a, b, what) => {
+  try {
+    assert.deepEqual(a, b);
+  } catch (e) {
+    // The test runner prints the stack, which already holds the message.
+    if (what) {
+      const diff = e.message;
+      e.message = `${what}\n${diff}`;
+      // A function: a `$` in the values must not act as a replacement pattern.
+      e.stack = e.stack.replace(diff, () => e.message);
+    }
+    throw e;
+  }
+};
 const ok = (v, what) => assert.ok(v, what);
 
 // Windows can hold the folder a moment longer (git, the file watcher stub): retry, and never fail the run on cleanup.
