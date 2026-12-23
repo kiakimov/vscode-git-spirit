@@ -9,7 +9,7 @@ import { assertRev, Git, INDEX, isSafeRev, readableGitError, setGitTrace } from 
 import type { LogFilter, LogViewOptions, Palette, RepoSummary, ToHost, ToView } from './protocol';
 import { ReviewTab } from './review';
 import { Config, mapLimit, RepoSession, ReviewOpener, SessionHost } from './session';
-import { VarroSink } from './varro';
+import { OpenCodeSink } from './opencode';
 
 const REPO_KEY = 'gitmetro.repo';
 /** What commit rows show, shared by every log tab of the workspace. */
@@ -129,10 +129,10 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   readonly log = vscode.window.createOutputChannel('GitMetro', { log: true });
   /** One review tab for every view: the changes of the commits last selected in any of them. */
   private readonly reviewTab = new ReviewTab(this.log);
-  /** Review comments on the uncommitted changes in the review tab, for the Varro chat, as Flat Review makes them. */
+  /** Review comments on the uncommitted changes in the review tab, for the OpenCode chat, as Flat Review makes them. */
   readonly comments: ReviewComments;
-  /** Varro, when installed: the log tab and the repository list offer a new chat in a repository. */
-  private readonly varro = new VarroSink();
+  /** OpenCode, when installed: the log tab and the repository list offer a new chat in a repository. */
+  private readonly openCode = new OpenCodeSink();
   /** Of several file-state checks under way, only the last one sets the context key. */
   private fileStateRun = 0;
   /** The GitHub Actions runs of the workspace's GitHub repositories, for the side bar view. */
@@ -151,7 +151,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       store: ctx.workspaceState,
     });
     void this.actions.restart();
-    const sink = this.varro;
+    const sink = this.openCode;
     this.comments = new ReviewComments(
       {
         repoAt: (root) => (this.repos.includes(norm(root)) ? norm(root) : undefined),
@@ -162,12 +162,12 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       this.log,
     );
     this.reviewTab.onDidChange = () => void this.syncFileState();
-    this.varroChanged();
+    this.openCodeChanged();
     this.disposables.push(
       this.actions,
       sink,
       this.comments,
-      vscode.extensions.onDidChange(() => this.varroChanged()),
+      vscode.extensions.onDidChange(() => this.openCodeChanged()),
       vscode.window.onDidChangeActiveTextEditor(() => this.syncFileState()),
       this.log,
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.discover()),
@@ -221,7 +221,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   private settings(): ToView {
     const view = { ...DEFAULT_LOG_VIEW, ...this.ctx.workspaceState.get<Partial<LogViewOptions>>(LOG_VIEW_KEY) };
-    return { type: 'settings', palette: this.config().palette, varro: this.varro.available(), view };
+    return { type: 'settings', palette: this.config().palette, openCode: this.openCode.available(), view };
   }
 
   /** One log tab's View menu changed what commit rows show: every view follows. */
@@ -240,21 +240,21 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return { type: 'actions', groups: this.actions.groups, underRepos };
   }
 
-  /** Varro installed or removed: the menus offer a new chat in a repository, or stop. */
-  private varroChanged(): void {
-    void vscode.commands.executeCommand('setContext', 'gitmetro.hasVarro', this.varro.available());
+  /** OpenCode installed or removed: the menus offer a new chat in a repository, or stop. */
+  private openCodeChanged(): void {
+    void vscode.commands.executeCommand('setContext', 'gitmetro.hasOpenCode', this.openCode.available());
     for (const v of this.views.values()) v.webview.postMessage(this.settings());
   }
 
-  /** Starts a Varro chat in a repository: the given one, or the one of a log tab in view. */
-  async newVarroChat(root?: string): Promise<void> {
-    if (!this.varro.available()) {
-      vscode.window.showInformationMessage('GitMetro: Varro is not installed.');
+  /** Starts an OpenCode chat in a repository: the given one, or the one of a log tab in view. */
+  async newOpenCodeChat(root?: string): Promise<void> {
+    if (!this.openCode.available()) {
+      vscode.window.showInformationMessage('GitMetro: OpenCode is not installed.');
       return;
     }
     const target = root ?? (await this.shownLogRepo());
     if (!target) return;
-    await vscode.commands.executeCommand('varro.chat.newSessionHere', vscode.Uri.file(target));
+    await vscode.commands.executeCommand('opencode.chat.newSessionHere', vscode.Uri.file(target));
   }
 
   /** A repository's web address on its default remote (origin, else the first). */
@@ -280,7 +280,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const shown = [...this.editors].filter(([, p]) => p.visible).map(([r]) => r);
     if (shown.length < 2) return shown[0];
     const items = shown.map((r) => ({ label: this.tabTitle(r), description: r, root: r }));
-    return (await vscode.window.showQuickPick(items, { placeHolder: 'Start a Varro chat in which repository?' }))?.root;
+    return (await vscode.window.showQuickPick(items, { placeHolder: 'Start an OpenCode chat in which repository?' }))?.root;
   }
 
   /**
@@ -770,8 +770,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     for (const p of ps) if (p !== undefined && (typeof p !== 'string' || path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || p.includes('\0'))) return;
     const lines = m.type === 'setFilter' ? m.filter.lines : undefined;
     if (lines && !(Number.isInteger(lines.start) && Number.isInteger(lines.end) && lines.start > 0)) return;
-    if ((m.type === 'setRepo' || m.type === 'varroChat' || m.type === 'openRemote') && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
-    if (m.type === 'varroChat') return this.newVarroChat(norm(m.root));
+    if ((m.type === 'setRepo' || m.type === 'openCodeChat' || m.type === 'openRemote') && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
+    if (m.type === 'openCodeChat') return this.newOpenCodeChat(norm(m.root));
     if (m.type === 'openRemote') return this.openRemote(norm(m.root));
     if (m.type === 'fetchAll') return this.fetchAll();
     if (m.type === 'reloadAll') return this.reload();

@@ -95,8 +95,8 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "gitmetro.newVarroChat",
-        "title": "Varro: New Chat Here"
+        "command": "gitmetro.newOpenCodeChat",
+        "title": "OpenCode: New Chat Here"
       },
       {
         "command": "gitmetro.fileHistory",
@@ -265,7 +265,7 @@
           "when": "false"
         },
         {
-          "command": "gitmetro.newVarroChat",
+          "command": "gitmetro.newOpenCodeChat",
           "when": "false"
         },
         {
@@ -452,9 +452,9 @@
           "group": "navigation@99"
         },
         {
-          "command": "gitmetro.newVarroChat",
-          "when": "activeWebviewPanelId == 'gitmetro.editor' && gitmetro.hasVarro",
-          "group": "z_varro"
+          "command": "gitmetro.newOpenCodeChat",
+          "when": "activeWebviewPanelId == 'gitmetro.editor' && gitmetro.hasOpenCode",
+          "group": "z_opencode"
         }
       ],
       "comments/commentThread/context": [

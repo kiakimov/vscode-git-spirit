@@ -601,39 +601,39 @@ test('several repositories: one session each, a log tab per repository', async (
   tab1.dispose();
 });
 
-test('with Varro installed, a repository in the list and a log tab in view start a Varro chat there', async () => {
+test('with OpenCode installed, a repository in the list and a log tab in view start an OpenCode chat there', async () => {
   const second = path.join(tmp, 'second');
   const saved = vscode.workspace.workspaceFolders;
   vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
-  const chats = (from) => vlog.slice(from).filter((l) => l[0] === 'command' && l[1] === 'varro.chat.newSessionHere');
-  const chat = (root) => ['command', 'varro.chat.newSessionHere', `file:${root}`];
+  const chats = (from) => vlog.slice(from).filter((l) => l[0] === 'command' && l[1] === 'opencode.chat.newSessionHere');
+  const chat = (root) => ['command', 'opencode.chat.newSessionHere', `file:${root}`];
   const installed = vscode.extensions.getExtension;
-  vscode.extensions.getExtension = (id) => (id === 'koltyakov.varro' ? {} : undefined);
+  vscode.extensions.getExtension = (id) => (id === 'kiakimov.opencode' ? {} : undefined);
   try {
     await send({ type: 'ready' });
-    eq(last('settings').varro, true, 'the repository menu offers the chat');
+    eq(last('settings').openCode, true, 'the repository menu offers the chat');
     let from = vlog.length;
-    await send({ type: 'varroChat', root: second });
+    await send({ type: 'openCodeChat', root: second });
     eq(chats(from), [chat(second)], 'the repository clicked');
     from = vlog.length;
-    await send({ type: 'varroChat', root: tmp });
+    await send({ type: 'openCodeChat', root: tmp });
     eq(chats(from), [], 'only a repository GitMetro shows');
     // The "…" menu: the log tab in view, whichever editor group is active.
     await globalThis.__commands['gitmetro.openEditor'](repo);
     const tab1 = globalThis.__panel;
     tab1.visible = false;
     from = vlog.length;
-    await globalThis.__commands['gitmetro.newVarroChat']();
+    await globalThis.__commands['gitmetro.newOpenCodeChat']();
     eq(chats(from), [], 'no log tab in view');
     tab1.visible = true;
-    await globalThis.__commands['gitmetro.newVarroChat']();
+    await globalThis.__commands['gitmetro.newOpenCodeChat']();
     eq(chats(from), [chat(repo)], "the log tab's repository");
     // Two log tabs in view: the menu does not tell which, so the user picks.
     await globalThis.__commands['gitmetro.openEditor'](second);
     const tab2 = globalThis.__panel;
     from = vlog.length;
     answer(1);
-    await globalThis.__commands['gitmetro.newVarroChat']();
+    await globalThis.__commands['gitmetro.newOpenCodeChat']();
     eq(chats(from), [chat(second)], 'the repository picked');
     tab1.dispose();
     tab2.dispose();
@@ -642,10 +642,10 @@ test('with Varro installed, a repository in the list and a log tab in view start
     vscode.workspace.workspaceFolders = saved;
   }
   await send({ type: 'ready' });
-  eq(last('settings').varro, false, 'without Varro, no chat in the menu');
+  eq(last('settings').openCode, false, 'without OpenCode, no chat in the menu');
   const from = vlog.length;
-  await send({ type: 'varroChat', root: repo });
-  eq(vlog.slice(from), [['info', 'GitMetro: Varro is not installed.']]);
+  await send({ type: 'openCodeChat', root: repo });
+  eq(vlog.slice(from), [['info', 'GitMetro: OpenCode is not installed.']]);
 });
 
 /**
@@ -1180,7 +1180,49 @@ test('a refresh of the review after a file action never replaces a review asked 
   }
 });
 
-test('review comments on uncommitted changes go to the Varro chat draft, and leave when their diff changes', async () => {
+// Runs before the test below replaces the sink: this one checks OpenCode's real extension ID, commands and API.
+test("review comments reach OpenCode through its commands, and leave when its API says they were sent", async () => {
+  const file = g('ls-files').split('\n')[0];
+  const full = path.join(repo, file);
+  const calls = [];
+  const api = new vscode.EventEmitter();
+  let activations = 0;
+  const installed = vscode.extensions.getExtension;
+  const original = vscode.commands.executeCommand;
+  vscode.extensions.getExtension = (id) =>
+    id === 'kiakimov.opencode' ? { activate: async () => (activations++, { apiVersion: 1, onDidChangeReviewComments: api.event }) } : undefined;
+  vscode.commands.executeCommand = (id, ...a) => {
+    if (!id.startsWith('opencode.chat.')) return original(id, ...a);
+    calls.push([id, a[0]]);
+    return Promise.resolve(id === 'opencode.chat.addReviewComments' ? { accepted: a[0].map((i) => i.id), rejected: [] } : undefined);
+  };
+  const settle = () => Promise.all(provider.comments.all().map((c) => c.queue));
+  try {
+    appendFileSync(full, 'unstaged line\n');
+    answer('First');
+    await provider.comments.commentOnFile(repo, file, 'unstaged');
+    await settle();
+    const [first] = provider.comments.all();
+    eq(calls.map(([id, items]) => [id, items.map((i) => i.comment)]), [['opencode.chat.addReviewComments', ['First']]]);
+    await provider.comments.delete(first);
+    eq(calls.at(-1), ['opencode.chat.removeReviewComments', [first.input.id]], 'a deleted comment leaves the chat draft');
+    answer('Second');
+    await provider.comments.commentOnFile(repo, file, 'unstaged');
+    await settle();
+    const [second] = provider.comments.all();
+    api.fire({ ids: [second.input.id], state: 'sent' });
+    eq(provider.comments.all().length, 0, 'OpenCode sent it');
+    eq(activations, 1, 'OpenCode is activated once');
+  } finally {
+    vscode.extensions.getExtension = installed;
+    vscode.commands.executeCommand = original;
+    for (const c of provider.comments.all()) c.thread.dispose();
+    g('checkout', '--', file);
+    await send({ type: 'refresh' });
+  }
+});
+
+test('review comments on uncommitted changes go to the OpenCode chat draft, and leave when their diff changes', async () => {
   const restore = liveReviewTabs();
   const added = [];
   const sent = new vscode.EventEmitter();
@@ -1223,7 +1265,7 @@ test('review comments on uncommitted changes go to the Varro chat draft, and lea
     await provider.sessions.get(repo).refreshLocal();
     for (let i = 0; i < 50 && !thread.disposed; i++) await new Promise((r) => setTimeout(r, 20));
     ok(thread.disposed && !fileThread.disposed, 'only the comment whose diff changed left');
-    // Varro sent the other one with a message.
+    // OpenCode sent the other one with a message.
     sent.fire({ ids: [added[1].id], state: 'sent' });
     ok(fileThread.disposed && provider.comments.all().length === 0);
   } finally {

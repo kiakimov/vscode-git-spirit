@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Review comments and **OpenCode: New Chat Here** (was Varro: New Chat Here) now work with
+  [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`), the new ID of
+  the extension formerly called Varro (`koltyakov.varro`), which GitMetro no longer looks for.
+
 - GitHub Actions: an error of GitHub (5xx, timeout) no longer stops watching a repository until
   Reload; its runs stay listed and it is asked again at its next turn. **Reload** is now the last
   button of the side bar's toolbar too.

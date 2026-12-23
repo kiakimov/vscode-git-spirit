@@ -77,17 +77,17 @@ The review of uncommitted changes works on its files as [Flat Review](https://gi
 does. Right-click inside a file's diff for **Stage File**, **Unstage File**, **Discard Unstaged
 Changes** (an untracked file goes to the trash), **Open File** and **Comment on File**; the
 same buttons show in the tab's title bar for the file in front, when VS Code tells which one it
-is. The review then shows the files as they are. With [Varro](https://github.com/kiakimov/opencode-varro) (`koltyakov.varro`)
+is. The review then shows the files as they are. With [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`)
 installed, the changed lines of a diff take review comments (the + in the gutter): each goes to
-the Varro chat draft at once, quoting the lines, and leaves the diff when Varro sends it, when
-you delete it, or when its diff changes. Varro takes comments on uncommitted changes only, not
+the OpenCode chat draft at once, quoting the lines, and leaves the diff when OpenCode sends it, when
+you delete it, or when its diff changes. OpenCode takes comments on uncommitted changes only, not
 on commits. With Flat Review installed, it comments on the working files and GitMetro on the
 staged and index versions.
 
-With Varro installed, **Varro: New Chat Here** starts a Varro chat in a repository: last in the
+With OpenCode installed, **OpenCode: New Chat Here** starts an OpenCode chat in a repository: last in the
 menu of a repository in the repository list, and last in the log tab's "…" menu for the tab's
 own repository. VS Code does not tell which tab's "…" menu was used: with several log tabs in
-view, GitMetro asks which repository. Varro starts chats only in folders of the open workspace.
+view, GitMetro asks which repository. OpenCode starts chats only in folders of the open workspace.
 
 ### Conflicts without the guesswork
 

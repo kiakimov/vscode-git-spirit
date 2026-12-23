@@ -53,8 +53,8 @@ function applyPalette(): void {
   document.body.dataset.palette = palette;
 }
 applyPalette();
-/** Varro is installed: the repository menu offers a new chat there. */
-let varro = false;
+/** OpenCode is installed: the repository menu offers a new chat there. */
+let openCode = false;
 // VS Code swaps the body's theme class when the user changes theme.
 let wasLight = isLight();
 new MutationObserver(() => {
@@ -606,7 +606,7 @@ refTree.addEventListener('contextmenu', (e) => {
       { label: 'Open Git Log', run: () => post({ type: 'setRepo', root, openLog: true }) },
       { label: 'Show Branches Here', run: () => post({ type: 'setRepo', root }), disabled: root === currentRepo },
       { label: 'Open on Remote', run: () => post({ type: 'openRemote', root }) },
-      ...(varro ? ['sep' as const, { label: 'Varro: New Chat Here', run: () => post({ type: 'varroChat', root }) }] : []),
+      ...(openCode ? ['sep' as const, { label: 'OpenCode: New Chat Here', run: () => post({ type: 'openCodeChat', root }) }] : []),
     ]);
     return;
   }
@@ -1812,7 +1812,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       renderSidebar();
       return;
     case 'settings':
-      varro = m.varro;
+      openCode = m.openCode;
       palette = m.palette;
       applyPalette();
       applyView(m.view);

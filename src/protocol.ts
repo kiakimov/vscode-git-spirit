@@ -210,8 +210,8 @@ export type ToHost =
   /** `review: false` selects the revealed commit without opening it in the review tab. */
   | { type: 'openLog'; reveal?: string; filter?: LogFilter; review?: boolean }
   | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string }
-  /** Start a Varro chat in this repository. */
-  | { type: 'varroChat'; root: string }
+  /** Start an OpenCode chat in this repository. */
+  | { type: 'openCodeChat'; root: string }
   /** Open this repository's page on its remote's website. */
   | { type: 'openRemote'; root: string }
   /** Open a GitHub Actions run the side bar lists in the browser: its failed job's log when it failed. */
@@ -229,8 +229,8 @@ export type ToView =
    * `underRepos`: under each repository of the Repositories section, when it is shown.
    */
   | { type: 'actions'; groups: ActionGroup[]; underRepos: boolean }
-  /** `varro`: Varro is installed, so the repository menu offers a new chat there. `view`: what commit rows show. */
-  | { type: 'settings'; palette: Palette; varro: boolean; view: LogViewOptions }
+  /** `openCode`: OpenCode is installed, so the repository menu offers a new chat there. `view`: what commit rows show. */
+  | { type: 'settings'; palette: Palette; openCode: boolean; view: LogViewOptions }
   | { type: 'state'; state: RepoState }
   | { type: 'log'; rows: LogRow[]; append: boolean; hasMore: boolean; filtered: boolean }
   | { type: 'fileCounts'; counts: Record<string, number> }

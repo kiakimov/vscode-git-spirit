@@ -20,7 +20,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('gitmetro.openEditor', (root?: unknown) => provider.openInEditor(typeof root === 'string' ? root : undefined)),
     vscode.commands.registerCommand('gitmetro.refresh', () => provider.reload()),
     // The log tab's "…" menu passes no repository: the chat starts in the tab's own.
-    vscode.commands.registerCommand('gitmetro.newVarroChat', () => provider.newVarroChat()),
+    vscode.commands.registerCommand('gitmetro.newOpenCodeChat', () => provider.newOpenCodeChat()),
     vscode.commands.registerCommand('gitmetro.fileHistory', (uri?: vscode.Uri) => provider.showFileHistory(uri)),
     vscode.commands.registerCommand('gitmetro.openRevision', (uri?: vscode.Uri) => provider.openRevision(uri)),
     vscode.commands.registerCommand('gitmetro.restoreRevision', (uri?: vscode.Uri) => provider.restoreRevision(uri)),
