@@ -1192,7 +1192,8 @@ export class RepoSession implements vscode.Disposable {
       }
       case 'pushTag': {
         const remote = await this.needRemote();
-        if (remote) await this.exec(`Push tag ${name}`, ['push', remote, `refs/tags/${name}`]);
+        // --no-follow-tags: push.followTags would publish other annotated tags along with this one.
+        if (remote) await this.exec(`Push tag ${name}`, ['push', '--no-follow-tags', remote, `refs/tags/${name}`]);
         return;
       }
       case 'compare': {

@@ -8,6 +8,8 @@
 - A tag's menu has **Delete Tag Locally and on Remote…**: one confirmation deletes the tag on the
   default remote, then here. If the remote fails, the local tag stays. The push never takes other
   tags along, even with `push.followTags` set.
+- Push Tag pushes that tag only: with `push.followTags` set, it also pushed annotated tags of
+  older commits that the remote did not have.
 
 - Review comments and **OpenCode: New Chat Here** (was Varro: New Chat Here) now work with
   [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`), the new ID of

@@ -241,7 +241,7 @@ test('Fetch Tags (Force) replaces a local tag that differs, and only tags; a tag
   const b = (...a) => execFileSync('git', a, { cwd: bare, encoding: 'utf8' }).trim();
   const realUrl = g('remote', 'get-url', 'origin');
   const head = g('rev-parse', '--abbrev-ref', 'HEAD');
-  const tags = ['gmt-moved', 'gmt-both', 'gmt-ann', 'gmt-local'];
+  const tags = ['gmt-moved', 'gmt-both', 'gmt-ann', 'gmt-pushed', 'gmt-local'];
   g('remote', 'set-url', 'origin', bare);
   // A refspec that maps a remote branch onto a local one: a forced fetch of everything would overwrite it.
   g('config', '--add', 'remote.origin.fetch', `refs/heads/${head}:refs/heads/gmt-side`);
@@ -264,6 +264,9 @@ test('Fetch Tags (Force) replaces a local tag that differs, and only tags; a tag
     await send({ type: 'refAction', action: 'deleteTagEverywhere', ref: 'refs/tags/gmt-both' });
     eq([g('tag', '-l', 'gmt-both'), b('tag', '-l', 'gmt-both')], ['', ''], 'gone here and on the remote');
     eq(b('tag', '-l', 'gmt-ann'), '', 'no other tag pushed');
+    g('tag', 'gmt-pushed');
+    await send({ type: 'refAction', action: 'pushTag', ref: 'refs/tags/gmt-pushed' });
+    eq([b('tag', '-l', 'gmt-pushed'), b('tag', '-l', 'gmt-ann')], ['gmt-pushed', ''], 'Push Tag pushes that tag only');
 
     // The remote cannot be reached: the push fails, and the local tag stays to try again.
     g('tag', 'gmt-local');
