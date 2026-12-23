@@ -21,6 +21,8 @@ export const icons = {
   close: svg('<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>'),
   folder: svg('<path d="M1.8 4.2c0-.6.4-1 1-1h3l1.4 1.5h6c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z"/>'),
   pin: svg('<path d="M9.8 2.2 13.8 6.2 11.6 7.1 9 9.7l-.3 3-5.4-5.4 3-.3 2.6-2.6z"/><path d="m5.8 10.2-3.3 3.3"/>'),
+  /** Fetch Tags (Force): a tag with an arrow down. */
+  fetchTags: svg('<path d="M1.5 2.5v3.8l5 5 4.6-4.6-5-5H2.5a1 1 0 0 0-1 1z"/><circle cx="4.2" cy="4.7" r=".9"/><path d="M12.5 8v6M10.5 12l2 2 2-2"/>'),
   tag: svg('<path d="M2.5 3.5v4.3l5.7 5.7 5.3-5.3-5.7-5.7H3.5a1 1 0 0 0-1 1z"/><circle cx="5.6" cy="5.6" r="1"/>'),
   cloud: svg('<path d="M4.5 12.5a3 3 0 0 1-.2-6 4 4 0 0 1 7.6 1.1 2.5 2.5 0 0 1-.4 4.9z"/>'),
   branchAdd: svg('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="10.5" cy="4.5" r="1.5"/><path d="M4.5 5v6M10.5 6c0 2.5-6 2-6 4.5M12.5 9.5v5M10 12h5"/>'),

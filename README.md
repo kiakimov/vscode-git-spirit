@@ -106,7 +106,8 @@ lists every conflicted file:
 
 - The current branch shows its commits to push ↑ and to pull ↓. **Fetch All** (in the
   side bar's toolbar) fetches every repository in the workspace, a few at a time, under one progress
-  notification. The log toolbar's Fetch fetches only its own repository. **Reload**, the last
+  notification. The log toolbar's Fetch fetches only its own repository; **Fetch Tags (Force)**
+  next to it takes every tag from its remotes and replaces local tags that differ. **Reload**, the last
   button of the side bar's toolbar, looks for repositories again, reloads the logs shown and asks
   GitHub for the Actions runs of every GitHub repository again, unless GitHub's rate limit says to
   wait (as the `GitMetro: Reload` command does).
@@ -118,8 +119,9 @@ lists every conflicted file:
   pull (fast-forward, merge or rebase), push, force push (with lease), fetch one remote
   branch, rename, tag its tip, copy its name or delete it. See *what's new since* your branch,
   or what a pull would bring from the upstream (as of the last fetch), in the review tab. Open a branch on GitHub,
-  GitLab or Bitbucket, or start a pull request from it. Right-click a branch or tag label in
-  the log for the same menu.
+  GitLab or Bitbucket, or start a pull request from it. A tag's menu also has **Delete Tag
+  Locally and on Remote…**: it deletes the tag on the default remote, then here (if the remote
+  fails, the local tag stays). Right-click a branch or tag label in the log for the same menu.
 
 ### Several repositories at once
 

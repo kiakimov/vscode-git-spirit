@@ -1178,6 +1178,18 @@ export class RepoSession implements vscode.Disposable {
         }
         return this.newWorktree(name, name, ref.kind === 'local');
       }
+      case 'deleteTagEverywhere': {
+        if (ref.kind !== 'tag') return;
+        const remote = await this.needRemote();
+        if (!remote) return;
+        if (!(await this.confirm(`Delete tag ${name} here and on ${remote}?`, 'Delete', 'This pushes the deletion to the remote.'))) return;
+        // The remote first: when it fails, the local tag stays, so the user can try again.
+        // --no-follow-tags: push.followTags would publish other local tags along with the deletion.
+        if (!(await this.exec(`Delete tag ${name} on ${remote}`, ['push', '--no-follow-tags', remote, '--delete', ref.full], { refreshLog: false }))) return;
+        // A tag refspec in the remote's fetch config may have deleted it here already: update-ref does not mind.
+        await this.exec(`Delete tag ${name}`, ['update-ref', '--no-deref', '-d', ref.full]);
+        return;
+      }
       case 'pushTag': {
         const remote = await this.needRemote();
         if (remote) await this.exec(`Push tag ${name}`, ['push', remote, `refs/tags/${name}`]);
@@ -1310,6 +1322,15 @@ export class RepoSession implements vscode.Disposable {
         if (!(await this.needRemote())) return;
         await this.exec('Fetch', ['fetch', '--all', '--prune']);
         return;
+      case 'fetchTags': {
+        if (!(await this.needRemote())) return;
+        // Forced only for tags: `--force` would force the configured refspecs too, and no pruning deletes local tags.
+        for (const remote of (await this.git.remotes()).filter((r) => !r.startsWith('-'))) {
+          await this.exec(`Fetch tags from ${remote}`, ['fetch', '--no-prune', remote, '+refs/tags/*:refs/tags/*'], { refreshLog: false });
+        }
+        await this.reload();
+        return;
+      }
       case 'loadMore':
         if (this.hasMore && this.resetting === 0) await this.loadPage(true);
         return;

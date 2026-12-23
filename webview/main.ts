@@ -139,6 +139,7 @@ app.innerHTML = `
     <button class="iconbtn" id="tPull" title="Pull (Fast-Forward)" aria-label="Pull" disabled>${icons.pull}</button>
     <button class="iconbtn" id="tPush" title="Push" aria-label="Push" disabled>${icons.push}</button>
     <button class="iconbtn" id="tFetch" title="Fetch this repository from its remotes">${icons.fetch}</button>
+    <button class="iconbtn" id="tFetchTags" title="Fetch Tags (Force): take every tag from the remotes, replacing local tags that differ" aria-label="Fetch Tags (Force)">${icons.fetchTags}</button>
     <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
     <button class="iconbtn" id="tView" title="View options" aria-haspopup="menu">${icons.eye}</button>
   </div>
@@ -760,6 +761,7 @@ function refMenu(r: Ref): MenuItem[] {
     { label: 'Push Tag', run: act('pushTag') },
     copy,
     { label: 'Delete Tag', run: act('delete') },
+    { label: 'Delete Tag Locally and on Remote…', run: act('deleteTagEverywhere') },
     'sep',
     only,
   ];
@@ -1018,6 +1020,7 @@ $('tBranch').addEventListener('click', () => {
 });
 $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
+$('tFetchTags').addEventListener('click', () => post({ type: 'fetchTags' }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));
 
 // ------------------------------------------------------------------- log

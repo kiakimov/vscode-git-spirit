@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fetch Tags (Force)**, a button next to Fetch in the log toolbar, fetches
+  `+refs/tags/*:refs/tags/*` from each remote: every tag, replacing local tags that differ.
+  Branches are not forced and no local tag is pruned.
+- A tag's menu has **Delete Tag Locally and on Remote…**: one confirmation deletes the tag on the
+  default remote, then here. If the remote fails, the local tag stays. The push never takes other
+  tags along, even with `push.followTags` set.
+
 - Review comments and **OpenCode: New Chat Here** (was Varro: New Chat Here) now work with
   [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`), the new ID of
   the extension formerly called Varro (`koltyakov.varro`), which GitMetro no longer looks for.

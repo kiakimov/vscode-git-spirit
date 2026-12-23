@@ -235,6 +235,56 @@ test('commit actions: copy, cherry-pick, revert, hard reset, tag', async () => {
   assert.equal(g('tag', '-l', 'v-gitmetro'), '');
 });
 
+test('Fetch Tags (Force) replaces a local tag that differs, and only tags; a tag is deleted here and on the remote at once', async () => {
+  const bare = path.join(tmp, 'tags-remote.git');
+  execFileSync('git', ['clone', '-q', '--bare', repo, bare]);
+  const b = (...a) => execFileSync('git', a, { cwd: bare, encoding: 'utf8' }).trim();
+  const realUrl = g('remote', 'get-url', 'origin');
+  const head = g('rev-parse', '--abbrev-ref', 'HEAD');
+  const tags = ['gmt-moved', 'gmt-both', 'gmt-ann', 'gmt-local'];
+  g('remote', 'set-url', 'origin', bare);
+  // A refspec that maps a remote branch onto a local one: a forced fetch of everything would overwrite it.
+  g('config', '--add', 'remote.origin.fetch', `refs/heads/${head}:refs/heads/gmt-side`);
+  const side = g('commit-tree', 'HEAD^{tree}', '-m', 'only here');
+  g('branch', 'gmt-side', side);
+  try {
+    await send({ type: 'ready' });
+    b('tag', 'gmt-moved', 'HEAD~1');
+    g('tag', 'gmt-moved', 'HEAD');
+    await send({ type: 'fetchTags' });
+    eq(g('rev-parse', 'gmt-moved^{commit}'), b('rev-parse', 'HEAD~1'), 'the remote tag wins');
+    eq(g('rev-parse', 'gmt-side'), side, 'a branch stays as it is');
+
+    // push.followTags would publish the annotated tag along with the deletion.
+    g('config', 'push.followTags', 'true');
+    g('tag', '-a', 'gmt-ann', '-m', 'not for the remote yet');
+    g('tag', 'gmt-both');
+    g('push', '-q', '--no-follow-tags', 'origin', 'refs/tags/gmt-both');
+    answer('Delete');
+    await send({ type: 'refAction', action: 'deleteTagEverywhere', ref: 'refs/tags/gmt-both' });
+    eq([g('tag', '-l', 'gmt-both'), b('tag', '-l', 'gmt-both')], ['', ''], 'gone here and on the remote');
+    eq(b('tag', '-l', 'gmt-ann'), '', 'no other tag pushed');
+
+    // The remote cannot be reached: the push fails, and the local tag stays to try again.
+    g('tag', 'gmt-local');
+    g('remote', 'set-url', 'origin', path.join(tmp, 'nowhere'));
+    const from = vlog.length;
+    answer('Delete');
+    await send({ type: 'refAction', action: 'deleteTagEverywhere', ref: 'refs/tags/gmt-local' });
+    eq(g('tag', '-l', 'gmt-local'), 'gmt-local');
+    const errors = vlog.slice(from).filter((l) => l[0] === 'error');
+    eq(errors.length, 1, 'the failed push is reported');
+    vlog.splice(vlog.indexOf(errors[0]), 1);
+  } finally {
+    g('remote', 'set-url', 'origin', realUrl);
+    g('config', '--unset', 'remote.origin.fetch', 'gmt-side');
+    if (g('config', '--get', '--default=', 'push.followTags')) g('config', '--unset', 'push.followTags');
+    g('branch', '-D', 'gmt-side');
+    for (const t of tags) if (g('tag', '-l', t)) g('tag', '-d', t);
+    await send({ type: 'refresh' });
+  }
+});
+
 test('compare branch with current shows its changes and filters the log', async () => {
   const home = g('rev-parse', '--abbrev-ref', 'HEAD');
   g('checkout', '-q', '-b', 'e2e/compare');

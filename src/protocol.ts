@@ -185,6 +185,8 @@ export type ToHost =
   | { type: 'ready' }
   | { type: 'refresh' }
   | { type: 'fetch' }
+  /** Fetch every tag from the remotes, replacing local tags that point elsewhere. */
+  | { type: 'fetchTags' }
   /** Fetch every repository GitMetro found, not only the one shown. */
   | { type: 'fetchAll' }
   /** Reload everything, as the Reload command does: the repositories, their logs and the GitHub Actions runs. */
