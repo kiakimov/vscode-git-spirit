@@ -209,7 +209,8 @@ export type ToHost =
   | { type: 'reviewLocal'; focus?: boolean }
   /** How many files these commits changed, each against its first parent. */
   | { type: 'fileCounts'; hashes: string[] }
-  | { type: 'commitAction'; action: string; hashes: string[] }
+  /** `branch`: for rebaseOnto, the current branch the menu named. */
+  | { type: 'commitAction'; action: string; hashes: string[]; branch?: string }
   /** `into`: for createPRInto, the current branch the menu named. */
   | { type: 'refAction'; action: string; ref: string; into?: string }
   | { type: 'toggleFavorite'; ref: string }

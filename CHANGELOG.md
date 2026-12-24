@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A commit's menu has **Rebase <current branch> onto This Commit** (`git rebase <commit>`).
+- Double-click a branch label in the log to switch to that branch (a remote one: its local
+  branch, tracking it), or a tag label to check the tag out (detached); double-clicking the rest
+  of the row opens the commit as before.
+
 - A repository's menu in the repository list no longer has Open Git Log: clicking the repository
   opens its log.
 

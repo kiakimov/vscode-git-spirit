@@ -60,7 +60,8 @@ machine.
 ### Every change of a commit in one tab
 
 Double-click a commit (or select it and press `Enter`) and its changes open beside the log in
-one tab: every changed file, one after another, in VS Code's own diff editor, with go to
+one tab (double-click a branch label on it instead to switch to that branch, or a tag label to
+check the tag out): every changed file, one after another, in VS Code's own diff editor, with go to
 definition and your settings. Selecting a commit alone doesn't open it. Files
 start collapsed: click one to open its diff, or Expand All. The tab lists the files, collapses or expands them all, switches between side-by-side and
 inline diffs, and opens any file. Open another commit and the same tab shows it. Several
@@ -215,7 +216,7 @@ that changes or clears it. Right-click a file anywhere and pick
 
 Cherry-pick (merges included, optionally noting the source with `-x`, or just one file's
 change from the review tab), revert, reset (soft, mixed, hard or keep), interactive
-rebase, amend the last message, uncommit, branch or tag from any commit, check out a
+rebase, rebase the current branch onto any commit, amend the last message, uncommit, branch or tag from any commit, check out a
 commit, diff any commit or branch against your working tree, export a patch, and open a
 commit on GitHub, GitLab or Bitbucket.
 

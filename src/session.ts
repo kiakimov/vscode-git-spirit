@@ -769,7 +769,7 @@ export class RepoSession implements vscode.Disposable {
     t.sendText(cmd);
   }
 
-  private async commitAction(action: string, hashes: string[], viewColumn: vscode.ViewColumn, review: ReviewOpener): Promise<void> {
+  private async commitAction(action: string, hashes: string[], viewColumn: vscode.ViewColumn, review: ReviewOpener, expected?: string): Promise<void> {
     const git = this.git;
     const h = hashes[0];
     const short = h.slice(0, 8);
@@ -817,6 +817,21 @@ export class RepoSession implements vscode.Disposable {
         if (!mode) return;
         if (mode.mode === '--hard' && !(await this.confirm(`Hard reset to ${short}?`, 'Reset', 'Uncommitted changes will be lost.'))) return;
         await this.exec(`Reset ${mode.label.toLowerCase()} to ${short}`, ['reset', mode.mode, h]);
+        return;
+      }
+      case 'rebaseOnto': {
+        // The current branch's own commits since it left this one go on top of it.
+        const { branch } = await git.head();
+        if (!branch) {
+          vscode.window.showInformationMessage('HEAD is detached: switch to the branch to rebase first.');
+          return;
+        }
+        // Only the branch the menu named: HEAD may have moved to another one since.
+        if (branch !== expected) {
+          vscode.window.showInformationMessage(`The current branch is now ${branch}. Open the menu again.`);
+          return;
+        }
+        await this.exec(`Rebase ${branch} onto ${short}`, ['rebase', h]);
         return;
       }
       case 'undoCommit':
@@ -1435,7 +1450,7 @@ export class RepoSession implements vscode.Disposable {
         return;
       }
       case 'commitAction':
-        await this.commitAction(m.action, m.hashes, column, review);
+        await this.commitAction(m.action, m.hashes, column, review, typeof m.branch === 'string' ? m.branch : undefined);
         return;
       case 'refAction':
         await this.refAction(m.action, m.ref, reply, review, typeof m.into === 'string' ? m.into : undefined);

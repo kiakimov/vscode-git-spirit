@@ -1616,8 +1616,32 @@ function toast(msg: string): void {
   toastTimer = window.setTimeout(() => t!.classList.remove('on'), 2600);
 }
 
+/** The ref whose label in the log is under the pointer. */
+function refAt(target: EventTarget | null): Ref | undefined {
+  const full = (target as Element | null)?.closest?.<HTMLElement>('.pill[data-ref]')?.dataset.ref;
+  return full ? state?.refs.find((r) => r.full === full) : undefined;
+}
+
+/**
+ * A double click on a branch or tag label: switches to that branch (a remote one: as its menu's
+ * Switch to Branch does), or checks the tag out, detached, as its menu does. Not to a local branch
+ * checked out in another worktree: git would refuse.
+ */
+function switchToLabel(r: Ref): void {
+  const locals = (state?.refs ?? []).filter((x) => x.kind === 'local');
+  const local = r.kind === 'local' ? r : r.kind !== 'remote' ? undefined : (locals.find((x) => x.upstream === r.name) ?? locals.find((x) => x.name === r.name.slice(r.name.indexOf('/') + 1)));
+  const elsewhere = local && state?.worktrees?.find((w) => w.branch === local.name && !w.current);
+  if (elsewhere) {
+    toast(`${local!.name} is checked out in ${elsewhere.path}.`);
+    return;
+  }
+  post({ type: 'refAction', action: 'checkout', ref: r.full });
+}
+
 // The row a plain press last selected (a hash, or 'local'): a double click opens only that one.
 let lastPressed: string | undefined;
+// The ref label that press was on: a double click switches branch only when both presses were on it.
+let lastLabel: string | undefined;
 list.addEventListener('mousedown', (e) => {
   const jump = (e.target as Element).closest?.('[data-jump]');
   if (jump && e.button === 0) {
@@ -1631,14 +1655,21 @@ list.addEventListener('mousedown', (e) => {
   if (!row || e.button !== 0) return;
   const id = row.dataset.local !== undefined ? 'local' : rows[+row.dataset.i!]?.hash;
   const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+  const label = refAt(e.target);
   const double = e.detail === 2 && plain && !!id && id === lastPressed;
+  const onLabel = double && !!label && label.full === lastLabel;
   lastPressed = plain ? id : undefined;
+  lastLabel = plain ? label?.full : undefined;
   if (row.dataset.local !== undefined) selectLocal();
   else selectRow(+row.dataset.i!, e.shiftKey, e.ctrlKey || e.metaKey);
   // The second press of a double click on the row the first one selected opens that row (selected
-  // again, in case something else got selected in between) in the review tab, as Enter does.
+  // again, in case something else got selected in between) in the review tab, as Enter does; on a
+  // branch label, other than the current branch's, it switches to that branch instead, and on a tag
+  // it checks the tag out.
   // (e.detail, not dblclick: the rows redraw between the clicks.)
-  if (double) reviewNow();
+  if (!double) return;
+  if (onLabel && label!.kind !== 'head' && !label!.current) switchToLabel(label!);
+  else reviewNow();
 });
 
 list.addEventListener('contextmenu', (e) => {
@@ -1666,8 +1697,7 @@ list.addEventListener('contextmenu', (e) => {
   else clearTimeout(reviewTimer);
   list.focus();
   // A branch or tag label gets that ref's own menu, the one the branch list shows.
-  const full = (e.target as Element).closest?.<HTMLElement>('.pill[data-ref]')?.dataset.ref;
-  const ref = full ? state?.refs.find((r) => r.full === full) : undefined;
+  const ref = refAt(e.target);
   // (Without the branch list's shortcut hints: those keys don't act on the log.)
   showMenu(at.x, at.y, ref ? refMenu(ref).map((it) => (it === 'sep' ? it : { ...it, key: undefined })) : commitMenu());
 });
@@ -1712,6 +1742,8 @@ function commitMenu(): MenuItem[] {
   const one = hashes.length === 1;
   const row = rows[indexOf.get(hashes[0])!];
   const isHead = one && hashes[0] === state?.head;
+  // The branch the menu names: the host rebases only while it is still the current one.
+  const menuBranch = state?.branch ?? '';
   const act = (action: string) => () => {
     // This one fills the review tab itself: drop the pending review of the selection.
     if (action === 'compareWithLocal') clearTimeout(reviewTimer);
@@ -1739,6 +1771,7 @@ function commitMenu(): MenuItem[] {
     { label: 'Diff Against Working Tree', run: act('compareWithLocal'), disabled: !one },
     'sep',
     { label: `Move ${state?.branch || 'HEAD'} Here (Reset)…`, run: act('reset'), disabled: !one },
+    { label: `Rebase ${menuBranch || 'Current Branch'} onto This Commit`, run: () => post({ type: 'commitAction', action: 'rebaseOnto', hashes, branch: menuBranch }), disabled: !one || !menuBranch || hashes[0] === state?.head },
     { label: 'Rebase Interactively from Here…', run: act('interactiveRebase'), disabled: !one },
     { label: 'Amend Message…', run: () => openCommitBox('reword'), disabled: !isHead },
     { label: 'Uncommit (Keep Changes)', run: act('undoCommit'), disabled: !isHead || (row?.parents.length ?? 0) > 1 },

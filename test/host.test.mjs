@@ -506,6 +506,31 @@ test('the search box finds repositories by a branch or tag name, or a commit mes
   }
 });
 
+test('rebase the current branch onto a commit', async () => {
+  const home = g('symbolic-ref', '--short', 'HEAD');
+  const start = g('rev-parse', 'HEAD');
+  // A commit elsewhere, on top of start; the branch to rebase left start's parent.
+  const onto = g('commit-tree', `${start}^{tree}`, '-p', start, '-m', 'elsewhere');
+  try {
+    g('checkout', '-q', '-b', 'gm-rebase-onto', 'HEAD~1');
+    writeFileSync(path.join(repo, 'rebased.txt'), 'mine\n');
+    g('add', 'rebased.txt');
+    g('commit', '-q', '-m', 'mine');
+    await send({ type: 'refresh' });
+    // The menu named another branch than the current one now: nothing is rebased.
+    const before = g('rev-parse', 'HEAD');
+    await send({ type: 'commitAction', action: 'rebaseOnto', hashes: [onto], branch: home });
+    eq(g('rev-parse', 'HEAD'), before, 'another branch');
+    ok(vlog.some(([k, m]) => k === 'info' && m === 'The current branch is now gm-rebase-onto. Open the menu again.'), 'says why');
+    await send({ type: 'commitAction', action: 'rebaseOnto', hashes: [onto], branch: 'gm-rebase-onto' });
+    eq([g('rev-parse', 'HEAD~1'), g('log', '-1', '--format=%s'), g('symbolic-ref', '--short', 'HEAD')], [onto, 'mine', 'gm-rebase-onto']);
+  } finally {
+    g('checkout', '-q', '-f', home);
+    g('branch', '-q', '-D', 'gm-rebase-onto');
+    await send({ type: 'refresh' });
+  }
+});
+
 test('merge a branch without a fast-forward, or squashed', async () => {
   const home = g('symbolic-ref', '--short', 'HEAD');
   const start = g('rev-parse', 'HEAD');
