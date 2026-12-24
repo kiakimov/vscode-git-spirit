@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A repository's menu in the repository list no longer has Open Git Log: clicking the repository
+  opens its log.
+
 - The uncommitted-changes row's menu has **Amend Last Commit with Staged (N)…**: the commit form
   opens with the last commit's message, and **Amend** puts what is staged into that commit.
 - **Amend Message…** on the last commit opens the same form (summary and description) instead of

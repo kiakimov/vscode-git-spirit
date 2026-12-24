@@ -662,7 +662,6 @@ refTree.addEventListener('contextmenu', (e) => {
   if (f?.node.kind === 'repo') {
     const root = f.node.repo!.root;
     showMenu(at!.x, at!.y, [
-      { label: 'Open Git Log', run: () => post({ type: 'setRepo', root, openLog: true }) },
       { label: 'Show Branches Here', run: () => post({ type: 'setRepo', root }), disabled: root === currentRepo },
       { label: 'Open on Remote', run: () => post({ type: 'openRemote', root }) },
       { label: 'Reveal in Explorer View', run: () => post({ type: 'revealRepo', root }) },
