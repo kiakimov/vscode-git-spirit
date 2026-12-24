@@ -2,7 +2,7 @@
   "name": "gitmetro",
   "displayName": "GitMetro — Git Log, Commit Graph & Change Review",
   "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more, with your branches in the side bar.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "media/icon.png",

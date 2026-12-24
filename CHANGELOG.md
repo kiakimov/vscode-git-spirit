@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - GitHub Actions: a run under way has a spinning ring, as OpenCode marks a running session (it
   had a blinking green dot), and a successful run a steady green dot (it had none). A failed run still blinks red; a cancelled or skipped one has
