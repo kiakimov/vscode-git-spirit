@@ -121,7 +121,8 @@ lists every conflicted file:
   or what a pull would bring from the upstream (as of the last fetch), in the review tab. Open a branch on GitHub,
   GitLab or Bitbucket, or start a pull request from it. A tag's menu also has **Delete Tag
   Locally and on Remote…**: it deletes the tag on the default remote, then here (if the remote
-  fails, the local tag stays). Right-click a branch or tag label in the log for the same menu.
+  fails, the local tag stays). Right-click a branch or tag label in the log for the same menu;
+  a label lights up under the pointer to show it has one.
 
 ### Several repositories at once
 

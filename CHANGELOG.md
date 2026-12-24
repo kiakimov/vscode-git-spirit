@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Branch and tag labels in the log light up under the pointer, which turns into a context-menu
+  pointer: right-click one for its own menu.
+
 - **Fetch Tags (Force)**, a button next to Fetch in the log toolbar, fetches
   `+refs/tags/*:refs/tags/*` from each remote: every tag, replacing local tags that differ.
   Branches are not forced and no local tag is pruned.
