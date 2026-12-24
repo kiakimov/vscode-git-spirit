@@ -258,7 +258,7 @@ export class Git {
     text = lf(text);
     if (before === text) return { start, end };
     // A private folder: the shared temp dir is writable by other users.
-    const dir = await fs.mkdtemp(nodePath.join(os.tmpdir(), 'gitmetro-lines-'));
+    const dir = await fs.mkdtemp(nodePath.join(os.tmpdir(), 'git-spirit-lines-'));
     try {
       await fs.writeFile(nodePath.join(dir, 'a'), before, { mode: 0o600 });
       await fs.writeFile(nodePath.join(dir, 'b'), text, { mode: 0o600 });
@@ -293,7 +293,7 @@ export class Git {
    * ('all'), each untracked folder as one ('normal', cheaper, enough to tell there are some), or none.
    */
   async status(untracked: 'all' | 'normal' | 'no'): Promise<{ conflicts: Conflict[]; staged: number; unstaged: number }> {
-    // No optional locks: a status run must not rewrite the index, which GitMetro and VS Code watch.
+    // No optional locks: a status run must not rewrite the index, which Git Spirit and VS Code watch.
     const out = await this.run(['--no-optional-locks', 'status', '--porcelain=v1', '-z', `--untracked-files=${untracked}`]);
     return parseStatus(out);
   }

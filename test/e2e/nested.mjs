@@ -1,6 +1,6 @@
 // End-to-end: a workspace folder that is not a repository itself but holds several (like
 // ~/projects). Only VS Code's Git extension finds them, and only after it has scanned, so
-// GitMetro has to pick them up when they appear, not just once at startup.
+// Git Spirit has to pick them up when they appear, not just once at startup.
 //
 //   npm run package && node test/e2e/nested.mjs
 import { execFileSync } from 'child_process';
@@ -10,10 +10,10 @@ import path from 'path';
 import { VSCode, waitFor } from './vscode.mjs';
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-const vsix = path.resolve(process.argv[2] || `gitmetro-${pkg.version}.vsix`);
+const vsix = path.resolve(process.argv[2] || `git-spirit-${pkg.version}.vsix`);
 if (!existsSync(vsix)) throw new Error(`${vsix} not found: run npm run package first`);
 
-const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'gitmetro-e2e-')));
+const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'git-spirit-e2e-')));
 writeFileSync(path.join(root, 'gitconfig'), '[user]\n\tname = T\n\temail = t@example.com\n');
 process.env.GIT_CONFIG_GLOBAL = path.join(root, 'gitconfig');
 const projects = path.join(root, 'projects');
@@ -48,9 +48,9 @@ const ok = (v, what) => {
 try {
   await vs.launch(projects);
   await check('the side bar view stays for a folder of repositories, and lists every nested repository', async () => {
-    // The status bar button only shows once GitMetro has found repositories: past that point
+    // The status bar button only shows once Git Spirit has found repositories: past that point
     // the view must still be there (before, it vanished once activation found none).
-    await waitFor(() => vs.eval(`[...document.querySelectorAll('.statusbar-item')].some((e) => e.textContent.includes('GitMetro'))`), { timeout: 30000, what: 'status bar button' });
+    await waitFor(() => vs.eval(`[...document.querySelectorAll('.statusbar-item')].some((e) => e.textContent.includes('Git Spirit'))`), { timeout: 30000, what: 'status bar button' });
     await new Promise((r) => setTimeout(r, 1500));
     await vs.showSideView();
     const side = await vs.webview('sidebar');
@@ -67,7 +67,7 @@ try {
     execFileSync('git', ['add', '-A'], { cwd: dir });
     execFileSync('git', ['commit', '-qm', 'Start delta'], { cwd: dir });
     // VS Code's Git only scans subfolders when the workspace opens; it notices a repository made
-    // later once one of its files is opened. GitMetro follows the same list, so open one.
+    // later once one of its files is opened. Git Spirit follows the same list, so open one.
     // F1 reaches the workbench even with a webview focused (Ctrl+P would land in the webview).
     // Driving quick open is timing-sensitive, so try a few times.
     const openFile = async () => {
@@ -95,7 +95,7 @@ try {
     const side = await vs.webview('sidebar');
     await waitFor(async () => (await vs.eval(`[...document.querySelectorAll('#refTree .node.repo .name')].map((n) => n.textContent)`, side)).includes('delta'), { timeout: 30000, what: 'delta listed (after VS Code Git opened it)' });
   });
-  const shot = path.join(process.env.GITMETRO_E2E_OUT ?? root, 'nested.png');
+  const shot = path.join(process.env.GIT_SPIRIT_E2E_OUT ?? root, 'nested.png');
   await vs.screenshot(shot);
   console.log(`  screenshot: ${shot}`);
 } finally {

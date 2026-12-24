@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 // As in Flat Review (kiakimov/vscode-flat-review, src/extension/opencode.ts, MIT). The types below are
 // copied from the OpenCode contract, src/shared/review-comments.ts in kiakimov.opencode.
 
-/** One review comment that GitMetro (or Flat Review) attaches to the OpenCode composer. */
+/** One review comment that Git Spirit (or Flat Review) attaches to the OpenCode composer. */
 export interface ReviewCommentInput {
   /** Stable identifier assigned by the extension that made it; unique within one VS Code window. */
   id: string;

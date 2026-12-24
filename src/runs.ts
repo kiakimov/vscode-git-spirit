@@ -1,7 +1,7 @@
 // GitHub Actions runs: which ones the side bar lists, and which ones finished. No vscode here, for the tests.
 import type { ActionRun } from './protocol';
 
-/** The fields GitMetro reads of a workflow run in GitHub's REST API. */
+/** The fields Git Spirit reads of a workflow run in GitHub's REST API. */
 export interface ApiRun {
   id: number;
   /** The workflow's name. */
@@ -24,7 +24,7 @@ export interface ApiRun {
   triggering_actor?: { login: string } | null;
 }
 
-/** How long a finished run stays listed, by the gitmetro.githubActions.window setting. */
+/** How long a finished run stays listed, by the git-spirit.githubActions.window setting. */
 export const WINDOWS: Record<string, number> = {
   '15m': 15 * 60_000,
   '1h': 60 * 60_000,
@@ -109,7 +109,7 @@ export function githubRepo(web: string): string | undefined {
   return parts.length === 2 && name.test(parts[0]) && name.test(parts[1]) ? `${parts[0]}/${parts[1]}`.toLowerCase() : undefined;
 }
 
-/** A page on github.com: the only addresses GitMetro opens for a run. */
+/** A page on github.com: the only addresses Git Spirit opens for a run. */
 export function isGithubPage(url: string): boolean {
   try {
     const u = new URL(url);

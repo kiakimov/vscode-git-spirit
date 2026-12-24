@@ -1,23 +1,23 @@
 <p align="center">
-  <img src="media/icon.png" width="96" alt="GitMetro logo">
+  <img src="media/icon.png" width="96" alt="Git Spirit logo">
 </p>
 
-<h1 align="center">GitMetro</h1>
+<h1 align="center">Git Spirit</h1>
 
 <p align="center"><b>Your repository as a metro map.</b><br>
 Commit graph, branches, every change of a commit in one review tab, and conflict resolution in VS Code.</p>
 
 <p align="center">
-  <a href="https://github.com/kiakimov/vscode-gitmetro/blob/main/CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/kiakimov/vscode-gitmetro/blob/main/CONTRIBUTING.md">Contributing</a>
+  <a href="https://github.com/kiakimov/vscode-git-spirit/blob/main/CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/kiakimov/vscode-git-spirit/blob/main/CONTRIBUTING.md">Contributing</a>
 </p>
 
-> This is a continuation of the original [GitMetro](https://github.com/heyliamme/gitmetro)
+> Git Spirit is a continuation of the original [GitMetro](https://github.com/heyliamme/gitmetro)
 > ([VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=heyliam.gitmetro),
 > [Open VSX](https://open-vsx.org/extension/heyliam/gitmetro)), with the extension ID
-> `kiakimov.gitmetro`. Don't install both: they use the same commands and views.
+> `kiakimov.git-spirit`. Don't install both: they do the same job.
 
-![GitMetro in VS Code: branches in the side bar, the commit graph as a tab, and a diff beside it](images/vscode.png)
+![Git Spirit in VS Code: branches in the side bar, the commit graph as a tab, and a diff beside it](images/vscode.png)
 
 Every branch is a coloured line and every commit a station. Double-click any station to see
 what changed. A branch keeps its colour everywhere: in the graph, in its label and in
@@ -74,7 +74,7 @@ lines so the tab needs less sideways scrolling. VS Code has no such option for o
 your user setting `diffEditor.wordWrap`, which every diff follows. More specific settings still
 win: a workspace's own value (the button says so and leaves it), or one for a language or folder.
 
-Right-click inside a diff for **Show File History in GitMetro**, **Open This Version**,
+Right-click inside a diff for **Show File History in Git Spirit**, **Open This Version**,
 **Restore This Version to Working Tree…** (what is staged stays) and, on the right side,
 **Cherry-Pick This File’s Change**. A deleted file has no right side, and a root commit no
 change to cherry-pick from. Uncommitted files can be opened and their history shown, but not
@@ -88,13 +88,13 @@ is. The review then shows the files as they are. With [OpenCode](https://github.
 installed, the changed lines of a diff take review comments (the + in the gutter): each goes to
 the OpenCode chat draft at once, quoting the lines, and leaves the diff when OpenCode sends it, when
 you delete it, or when its diff changes. OpenCode takes comments on uncommitted changes only, not
-on commits. With Flat Review installed, it comments on the working files and GitMetro on the
+on commits. With Flat Review installed, it comments on the working files and Git Spirit on the
 staged and index versions.
 
 With OpenCode installed, **OpenCode: New Chat Here** starts an OpenCode chat in a repository: last in the
 menu of a repository in the repository list, and last in the log tab's "…" menu for the tab's
 own repository. VS Code does not tell which tab's "…" menu was used: with several log tabs in
-view, GitMetro asks which repository. OpenCode starts chats only in folders of the open workspace.
+view, Git Spirit asks which repository. OpenCode starts chats only in folders of the open workspace.
 
 ### Conflicts without the guesswork
 
@@ -117,7 +117,7 @@ lists every conflicted file:
   next to it takes every tag from its remotes and replaces local tags that differ. **Reload**, the last
   button of the side bar's toolbar, looks for repositories again, reloads the logs shown and asks
   GitHub for the Actions runs of every GitHub repository again, unless GitHub's rate limit says to
-  wait (as the `GitMetro: Reload` command does).
+  wait (as the `Git Spirit: Reload` command does).
 - **Pinned**, **Branches**, **Remotes** and **Tags**, with `feature/…`-style folders
   and a filter box.
 - Click a branch to show only its history, its tip selected. Double-click it, or press `Enter`,
@@ -127,7 +127,7 @@ lists every conflicted file:
   branch, rename, tag its tip, copy its name or delete it. See *what's new since* your branch,
   or what a pull would bring from the upstream (as of the last fetch), in the review tab. Open a branch on GitHub,
   GitLab or Bitbucket, or start a pull request from it. **Create Pull Request** fills in the
-  branch it goes into: git does not record where a branch started, so GitMetro takes the
+  branch it goes into: git does not record where a branch started, so Git Spirit takes the
   remote's branch with the fewest of its commits missing (the default branch on a tie); change it
   on the page if the guess is wrong. Another branch than the current one also offers **Create
   Pull Request into** the current one. A tag's menu also has **Delete Tag
@@ -160,13 +160,13 @@ Code's integrated browser when your VS Code has one, otherwise in your default b
 
 ### GitHub Actions
 
-Turn on `gitmetro.githubActions.enabled` to watch the GitHub Actions runs of the workspace's
-repositories hosted on github.com. GitMetro uses the GitHub account you sign in to VS Code with,
+Turn on `git-spirit.githubActions.enabled` to watch the GitHub Actions runs of the workspace's
+repositories hosted on github.com. Git Spirit uses the GitHub account you sign in to VS Code with,
 and asks you to sign in when you turn the setting on: no token to paste.
 
 A **GitHub Actions** section in the side bar lists the latest run of each branch and workflow;
 with several GitHub repositories, under one node each, named `owner/repo`. With several
-repositories in the workspace, turn on `gitmetro.githubActions.showUnderRepositories` to list
+repositories in the workspace, turn on `git-spirit.githubActions.showUnderRepositories` to list
 each repository's runs under it in the **Repositories** section instead; its chevron folds them,
 and a folded repository still shows a dot for its most urgent run. A run under way has a spinning ring (as OpenCode
 marks a running session), a failed run a blinking red dot, a successful run a steady green one, and a run that ended otherwise
@@ -175,18 +175,18 @@ ago it started (`5m ago`, `2h ago`, `3d ago`) and, once finished, how long it to
 was cancelled or skipped says so (`[cancelled] 50m ago · 40s`). The ▷ button in the side bar's toolbar hides or shows the runs
 for now, without changing any setting. Click a run to open it:
 a failed run opens the log of its failed job. Finished runs stay listed for the time set in
-`gitmetro.githubActions.window` (an hour by default); runs under way are always listed. Turn on
-`gitmetro.githubActions.showLastSuccess` to keep each repository's latest successful run listed
+`git-spirit.githubActions.window` (an hour by default); runs under way are always listed. Turn on
+`git-spirit.githubActions.showLastSuccess` to keep each repository's latest successful run listed
 however long ago it finished. To take a run off the list sooner, point at it and click its ×,
 or select it and press `Delete`. It stays hidden in this workspace; a re-run of it, or a newer
 run of its branch and workflow, is listed again.
 
-GitMetro can notify you when a run fails (on by default) or succeeds, optionally only for the
+Git Spirit can notify you when a run fails (on by default) or succeeds, optionally only for the
 runs you started.
 
-GitMetro asks GitHub about each repository every 15 seconds while one of its runs is under way,
+Git Spirit asks GitHub about each repository every 15 seconds while one of its runs is under way,
 otherwise every minute. It asks while the side bar is on screen in the focused window, and all
-the time when a notification is turned on. When GitHub fails for a moment (an error 5xx or a timeout), the runs listed stay and GitMetro asks
+the time when a notification is turned on. When GitHub fails for a moment (an error 5xx or a timeout), the runs listed stay and Git Spirit asks
 again at its next turn. A repository GitHub refuses (no access, Actions off) is not asked again
 until **Reload**.
 
@@ -211,7 +211,7 @@ worktree say where.
 Search messages or jump to a hash, with match-case and regex toggles. The Filter button
 filters by branch, author (including **Me**), date and path; each filter set shows as a chip
 that changes or clears it. Right-click a file anywhere and pick
-**Show File History in GitMetro**.
+**Show File History in Git Spirit**.
 
 ### Everyday actions
 
@@ -231,7 +231,7 @@ re-applies the changes for you.
 
 ### Light or dark
 
-GitMetro takes its colours from your VS Code theme. The graph's line colours come in two
+Git Spirit takes its colours from your VS Code theme. The graph's line colours come in two
 palettes: **metro** (the default) and **atom**, Atom's One Dark colours, which switch to
 One Light in light themes.
 
@@ -240,22 +240,21 @@ One Light in light themes.
 ## Getting started
 
 1. Build the extension with `npm install && npm run package`. Install the resulting
-   `gitmetro-<version>.vsix` with **Extensions: Install from VSIX…**, or run
-   `code --install-extension gitmetro-<version>.vsix`. Uninstall `heyliam.gitmetro` first.
+   `git-spirit-<version>.vsix` with **Extensions: Install from VSIX…**, or run
+   `code --install-extension git-spirit-<version>.vsix`. Uninstall `heyliam.gitmetro` and `kiakimov.gitmetro` first.
 2. Open a folder that is a Git repository.
-3. Click **Git** in the Secondary Side Bar, on the right (**View: Toggle Secondary Side Bar
-   Visibility** opens it). Your branches show there. Click a branch to open the log as an editor tab
+3. Click **Git Spirit** in the Activity Bar. Your branches show in the side bar. Click a branch to open the log as an editor tab
    with only its history; double-click it to review its last commit. ↗ in the view's title bar
    opens the whole log. With several repositories, the view lists them too: click one to open
-   its log. To open the log whenever the view is shown, turn on `gitmetro.openLogFromSidebar`.
+   its log. To open the log whenever the view is shown, turn on `git-spirit.openLogFromSidebar`.
 
-Drag **Git** to the Activity Bar to keep the branches on the left, or use **Move To** in its
-context menu; VS Code remembers where you put it. In the Secondary Side Bar, the same menu's
+Drag **Git Spirit** to the Secondary Side Bar to keep the branches beside the log, or use **Move To**
+in its context menu; VS Code remembers where you put it. In the Secondary Side Bar, the same menu's
 **Show Icons** / **Show Labels** switches between the name and the icon. The log is always an
 editor tab, with the window to itself.
 
-You can also open the log from **GitMetro** in the status bar, or with **GitMetro: Open Git
-Log**. To bind a key, assign one to `gitmetro.openEditor` in Keyboard Shortcuts.
+You can also open the log from **Git Spirit** in the status bar, or with **Git Spirit: Open Git
+Log**. To bind a key, assign one to `git-spirit.openEditor` in Keyboard Shortcuts.
 
 ## Keyboard
 
@@ -272,19 +271,19 @@ Log**. To bind a key, assign one to `gitmetro.openEditor` in Keyboard Shortcuts.
 
 | Setting | Default | |
 | --- | --- | --- |
-| `gitmetro.pageSize` | `3000` | Commits loaded per page |
-| `gitmetro.order` | `date` | `date` interleaves branches by time; `topo` keeps each branch together |
-| `gitmetro.gitPath` | `git` | Path to the git executable |
-| `gitmetro.palette` | `metro` | Line colours: `metro` (saturated) or `atom` (One Dark, One Light in light themes) |
-| `gitmetro.statusBar` | `true` | Show the GitMetro button in the status bar |
-| `gitmetro.openLogFromSidebar` | `false` | Open the log tab when the side bar view is shown |
-| `gitmetro.githubActions.enabled` | `false` | List the GitHub Actions runs of the workspace's github.com repositories in the side bar |
-| `gitmetro.githubActions.window` | `1h` | How long a finished run stays listed: `15m`, `1h`, `6h` or `24h` |
-| `gitmetro.githubActions.showLastSuccess` | `false` | Keep each repository's latest successful run listed, however long ago it finished |
-| `gitmetro.githubActions.showUnderRepositories` | `false` | With several repositories, list the runs under each repository instead of in their own section |
-| `gitmetro.githubActions.notifyOnFailure` | `true` | Notify when a run fails |
-| `gitmetro.githubActions.notifyOnSuccess` | `false` | Notify when a run succeeds |
-| `gitmetro.githubActions.notifyOnlyMine` | `false` | Notify only about the runs you started or re-ran |
+| `git-spirit.pageSize` | `3000` | Commits loaded per page |
+| `git-spirit.order` | `date` | `date` interleaves branches by time; `topo` keeps each branch together |
+| `git-spirit.gitPath` | `git` | Path to the git executable |
+| `git-spirit.palette` | `metro` | Line colours: `metro` (saturated) or `atom` (One Dark, One Light in light themes) |
+| `git-spirit.statusBar` | `true` | Show the Git Spirit button in the status bar |
+| `git-spirit.openLogFromSidebar` | `false` | Open the log tab when the side bar view is shown |
+| `git-spirit.githubActions.enabled` | `false` | List the GitHub Actions runs of the workspace's github.com repositories in the side bar |
+| `git-spirit.githubActions.window` | `1h` | How long a finished run stays listed: `15m`, `1h`, `6h` or `24h` |
+| `git-spirit.githubActions.showLastSuccess` | `false` | Keep each repository's latest successful run listed, however long ago it finished |
+| `git-spirit.githubActions.showUnderRepositories` | `false` | With several repositories, list the runs under each repository instead of in their own section |
+| `git-spirit.githubActions.notifyOnFailure` | `true` | Notify when a run fails |
+| `git-spirit.githubActions.notifyOnSuccess` | `false` | Notify when a run succeeds |
+| `git-spirit.githubActions.notifyOnlyMine` | `false` | Notify only about the runs you started or re-ran |
 
 ## Requirements
 
@@ -293,10 +292,10 @@ Log**. To bind a key, assign one to `gitmetro.openEditor` in Keyboard Shortcuts.
 
 ## Privacy and security
 
-GitMetro runs local `git` commands. It makes no network requests of its own unless you turn
-on `gitmetro.githubActions.enabled`; Fetch, Pull and Push are git doing what you asked. With
+Git Spirit runs local `git` commands. It makes no network requests of its own unless you turn
+on `git-spirit.githubActions.enabled`; Fetch, Pull and Push are git doing what you asked. With
 GitHub Actions on, it asks `api.github.com` for the workflow runs of your github.com
-repositories, with the GitHub sign-in VS Code keeps; GitMetro stores no token. It stays off in
+repositories, with the GitHub sign-in VS Code keeps; Git Spirit stores no token. It stays off in
 [Restricted Mode](https://code.visualstudio.com/docs/editor/workspace-trust), because
 running git in a repository you don't trust can run that repository's hooks.
 

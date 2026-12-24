@@ -1,4 +1,4 @@
-# Contributing to GitMetro
+# Contributing to Git Spirit
 
 Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
@@ -13,13 +13,13 @@ expected and what happened. A screenshot helps. If the graph looks wrong, the ou
 Node 22 or newer and git 2.24 or newer.
 
 ```bash
-git clone https://github.com/kiakimov/vscode-gitmetro
-cd vscode-gitmetro
+git clone https://github.com/kiakimov/vscode-git-spirit
+cd vscode-git-spirit
 npm install
 npm run watch        # rebuilds dist/ on change
 ```
 
-Then press `F5` in VS Code to start an Extension Development Host with GitMetro loaded.
+Then press `F5` in VS Code to start an Extension Development Host with Git Spirit loaded.
 
 ## Tests
 
@@ -40,13 +40,13 @@ To run them against a repository of your own (read-only for the graph tests, a
 throwaway clone for the host tests):
 
 ```bash
-GITMETRO_TEST_REPO=/path/to/repo npm test
+GIT_SPIRIT_TEST_REPO=/path/to/repo npm test
 ```
 
 ## End-to-end tests
 
 `test/e2e/run.mjs` installs the packaged extension into a throwaway VS Code profile, opens
-a generated demo repository, and clicks through GitMetro as a user would: the side bar view,
+a generated demo repository, and clicks through Git Spirit as a user would: the side bar view,
 selecting commits and merges (the review tab), filters, hover hints, branch actions, cherry-pick,
 revert, reset, conflicts and the merge editor, push and auto-refresh. VS Code runs headless, so it
 doesn't take over your screen. Linux only (it uses Chromium's headless mode), Node 22+, with
@@ -56,13 +56,13 @@ doesn't take over your screen. Linux only (it uses Chromium's headless mode), No
 npm run test:e2e
 ```
 
-It leaves screenshots of any failing step, and the GitMetro log (View → Output →
-GitMetro), in the temporary profile it prints.
+It leaves screenshots of any failing step, and the Git Spirit log (View → Output →
+Git Spirit), in the temporary profile it prints.
 
 ## Resource use
 
-GitMetro should stay light. `npm run test:perf` generates a 20,000-commit repository and
-opens it in VS Code twice, with and without GitMetro, measuring the extension host's heap,
+Git Spirit should stay light. `npm run test:perf` generates a 20,000-commit repository and
+opens it in VS Code twice, with and without Git Spirit, measuring the extension host's heap,
 the log webview's heap and DOM size, and the CPU used while loading, scrolling, committing
 and idling. Run it before and after a change that touches loading, refreshing or rendering.
 Each headless VS Code uses several inotify instances: if runs fail with `EMFILE`, close
@@ -70,7 +70,7 @@ other VS Code windows first.
 
 ## The icon
 
-GitMetro's mark is VS Code's Source Control mark everywhere. The status bar shows the built-in
+Git Spirit's mark is VS Code's Source Control mark everywhere. The status bar shows the built-in
 `$(source-control)` icon, and the side bar the same drawing (`webview/icons.ts`). The side bar view's
 icon (`media/view-icon.svg`, one colour as VS Code draws it), the store icon (`media/icon.svg`, rendered with `rsvg-convert -w 256 -h 256 media/icon.svg -o media/icon.png`)
 and the log tab icon (`media/tab.svg`) are VS Code's Source Control mark, the `source-control` codicon

@@ -72,7 +72,7 @@ test('graph continues across pages', async () => {
 
 test('file counts: each commit against its first parent, a root commit in full', async () => {
   const git = new Git(REPO);
-  // A screenful and then some, plus the root commits (GITMETRO_TEST_REPO may be large).
+  // A screenful and then some, plus the root commits (GIT_SPIRIT_TEST_REPO may be large).
   const all = await git.log({}, 'date', 0, 100000);
   const commits = [...all.slice(0, 200), ...all.slice(200).filter((c) => !c.parents.length)].map((c) => ({ hash: c.hash, parent: c.parents[0] }));
   // Hashes only: the first parents come from git, not from a (possibly path-simplified) log.
@@ -112,7 +112,7 @@ test('a file version: its text, nothing when missing, and a submodule as git dif
   const { mkdtempSync, realpathSync, rmSync, writeFileSync } = await import('fs');
   const { tmpdir } = await import('os');
   const path = await import('path');
-  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'gitmetro-sub-')));
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'git-spirit-sub-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@x', '-c', 'protocol.file.allow=always', ...a], { cwd, encoding: 'utf8' }).trim();
   git(dir, 'init', '-q', '-b', 'main', 'inner');

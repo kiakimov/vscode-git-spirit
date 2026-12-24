@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest something GitMetro should do
+description: Suggest something Git Spirit should do
 labels: [enhancement]
 body:
   - type: textarea

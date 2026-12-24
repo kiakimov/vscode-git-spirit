@@ -8,8 +8,8 @@ import { addedFileHunks, DiffSide, excerpt, Hunk, hunkSpans, parseHunks } from '
 import { mapLimit } from './session';
 import { ReviewCommentInput, ReviewCommentSink } from './opencode';
 
-export const COMMENT_CONTROLLER_ID = 'gitmetro.comments';
-/** Flat Review comments on working files itself; GitMetro then leaves them to it. */
+export const COMMENT_CONTROLLER_ID = 'git-spirit.comments';
+/** Flat Review comments on working files itself; Git Spirit then leaves them to it. */
 const FLAT_REVIEW_ID = 'kiakimov.flat-review';
 /** An untracked file larger than this is quoted by no line: the agent can read it itself. */
 const MAX_NEW_FILE = 4 * 1024 * 1024;
@@ -25,7 +25,7 @@ export interface CommentTarget {
 
 /** What comments need from the extension: the repositories, their git, and what the review tab shows. */
 export interface CommentHost {
-  /** The repository at this root, as GitMetro lists it, if it does. */
+  /** The repository at this root, as Git Spirit lists it, if it does. */
   repoAt(root: string): string | undefined;
   git(root: string): Git;
   /** The repository whose uncommitted changes the review tab shows. */
@@ -54,7 +54,7 @@ export class ReviewComment implements vscode.Comment {
   body: string | vscode.MarkdownString;
   mode = vscode.CommentMode.Preview;
   readonly author = { name: 'Review comment' };
-  readonly contextValue = 'gitmetro.comment';
+  readonly contextValue = 'git-spirit.comment';
   label: string | undefined;
   /** The text of the last version OpenCode accepted; the chat draft holds it until OpenCode accepts another. */
   accepted: string | undefined;
@@ -114,7 +114,7 @@ export class ReviewComments implements vscode.Disposable {
     private sink: ReviewCommentSink,
     private readonly log: vscode.LogOutputChannel,
   ) {
-    this.controller = vscode.comments.createCommentController(COMMENT_CONTROLLER_ID, 'GitMetro');
+    this.controller = vscode.comments.createCommentController(COMMENT_CONTROLLER_ID, 'Git Spirit');
     this.controller.options = { prompt: 'Comment for the agent', placeHolder: 'The comment goes to the OpenCode chat draft; it is not sent.' };
     this.controller.commentingRangeProvider = this.rangeProvider;
     this.sinkSubscription = sink.onDidChange(({ ids }) => ids.forEach((id) => this.forget(id)));
@@ -129,7 +129,7 @@ export class ReviewComments implements vscode.Disposable {
   /** Comments are offered only when they can go somewhere; the editors ask for their ranges again. */
   private updateContext(): void {
     this.flatReview = !!vscode.extensions.getExtension(FLAT_REVIEW_ID);
-    void vscode.commands.executeCommand('setContext', 'gitmetro.canComment', this.sink.available());
+    void vscode.commands.executeCommand('setContext', 'git-spirit.canComment', this.sink.available());
     this.controller.commentingRangeProvider = this.rangeProvider;
   }
 
@@ -181,7 +181,7 @@ export class ReviewComments implements vscode.Disposable {
    */
   async commentOnFile(root: string, file: string, layer?: Layer): Promise<void> {
     if (!this.sink.available()) {
-      void vscode.window.showWarningMessage('GitMetro: review comments go to the OpenCode chat; install OpenCode first.');
+      void vscode.window.showWarningMessage('Git Spirit: review comments go to the OpenCode chat; install OpenCode first.');
       return;
     }
     const git = this.host.git(root);
@@ -222,7 +222,7 @@ export class ReviewComments implements vscode.Disposable {
       ? await Promise.all([range ? vscode.workspace.openTextDocument(thread.uri) : undefined, this.currentDiff(target).catch(() => undefined)])
       : [];
     if (!target || typeof read !== 'object' || !this.isCurrent(target, read.pending)) {
-      void vscode.window.showWarningMessage('GitMetro: this file is no longer part of a change. Open the review again.');
+      void vscode.window.showWarningMessage('Git Spirit: this file is no longer part of a change. Open the review again.');
       return;
     }
     const { root, layer, side } = target;
@@ -241,7 +241,7 @@ export class ReviewComments implements vscode.Disposable {
     const endsBeforeLine = end.character === 0 && end.line > start.line && !spans.some((hunk) => hunk.end === end.line + 1);
     const span = { start: start.line + 1, end: end.line + (endsBeforeLine ? 0 : 1) };
     if (span.end > document.lineCount || !inHunk(span.start) || !inHunk(span.end)) {
-      void vscode.window.showWarningMessage('GitMetro: comment the lines of a change; the selection starts or ends outside of it.');
+      void vscode.window.showWarningMessage('Git Spirit: comment the lines of a change; the selection starts or ends outside of it.');
       return;
     }
     const lineAt = (line: number) => (line <= document.lineCount ? document.lineAt(line - 1).text : undefined);
@@ -269,7 +269,7 @@ export class ReviewComments implements vscode.Disposable {
   async save(comment: ReviewComment): Promise<void> {
     if (this.comments.get(comment.input.id) !== comment) return;
     if (!comment.text.trim()) {
-      void vscode.window.showWarningMessage('GitMetro: a review comment needs text. Delete the comment instead.');
+      void vscode.window.showWarningMessage('Git Spirit: a review comment needs text. Delete the comment instead.');
       return;
     }
     comment.input = { ...comment.input, comment: comment.text };
@@ -293,7 +293,7 @@ export class ReviewComments implements vscode.Disposable {
       try {
         await this.sink.remove([comment.input.id]);
       } catch (e) {
-        void vscode.window.showErrorMessage(`GitMetro: could not remove the comment from the chat draft: ${messageOf(e)}`);
+        void vscode.window.showErrorMessage(`Git Spirit: could not remove the comment from the chat draft: ${messageOf(e)}`);
       }
     });
   }
@@ -319,7 +319,7 @@ export class ReviewComments implements vscode.Disposable {
       this.show(comment);
       if (problem !== undefined) {
         const where = previous ? 'The chat draft keeps the previous version of the comment' : 'The comment is not in the chat draft';
-        void vscode.window.showWarningMessage(`GitMetro: ${where}: ${problem} Edit and save it to try again.`);
+        void vscode.window.showWarningMessage(`Git Spirit: ${where}: ${problem} Edit and save it to try again.`);
       }
     });
   }
@@ -421,7 +421,7 @@ export class ReviewComments implements vscode.Disposable {
   }
 }
 
-const newId = (): string => `gitmetro:${randomUUID()}`;
+const newId = (): string => `git-spirit:${randomUUID()}`;
 
 function isInside(root: string, file: string): boolean {
   const rel = path.relative(root, file);

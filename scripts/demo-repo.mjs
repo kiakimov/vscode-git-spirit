@@ -9,7 +9,7 @@ import { tmpdir } from 'os';
 import path from 'path';
 
 // Ignore the user's global git config (commit signing, hooks, templates): the demo must build anywhere.
-const emptyConfig = path.join(mkdtempSync(path.join(tmpdir(), 'gitmetro-gitconfig-')), 'config');
+const emptyConfig = path.join(mkdtempSync(path.join(tmpdir(), 'git-spirit-gitconfig-')), 'config');
 writeFileSync(emptyConfig, '');
 process.env.GIT_CONFIG_GLOBAL = emptyConfig;
 process.env.GIT_CONFIG_NOSYSTEM = '1';

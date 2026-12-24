@@ -51,10 +51,10 @@ module.exports = {
     workspaceFolders: globalThis.__folders,
     // UTF-8 only: VS Code also honours files.encoding.
     decode: (bytes) => Promise.resolve(Buffer.from(bytes).toString('utf8')),
-    // globalThis.__config: settings a test wants, keyed without the 'gitmetro.' prefix (others in full).
+    // globalThis.__config: settings a test wants, keyed without the 'git-spirit.' prefix (others in full).
     // update() writes there too and logs ['config', key, value, target].
     getConfiguration: (section) => {
-      const key = (k) => (section && section !== 'gitmetro' ? `${section}.${k}` : k);
+      const key = (k) => (section && section !== 'git-spirit' ? `${section}.${k}` : k);
       const has = (k) => !!globalThis.__config && key(k) in globalThis.__config;
       return {
         get: (k, d) => (has(k) ? globalThis.__config[key(k)] : d),

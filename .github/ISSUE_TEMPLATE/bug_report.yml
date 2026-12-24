@@ -16,7 +16,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: OS, VS Code (or other editor), GitMetro, and `git --version`
+      description: OS, VS Code (or other editor), Git Spirit, and `git --version`
     validations:
       required: true
   - type: textarea

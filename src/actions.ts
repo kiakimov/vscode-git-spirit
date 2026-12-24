@@ -15,14 +15,14 @@ const TIMEOUT = 20_000;
 /** More runs finishing at once than this are told about in one notification. */
 const MANY = 3;
 /** The runs the user hid from the side bar, kept for the workspace. */
-const HIDDEN_KEY = 'gitmetro.githubActions.hidden';
+const HIDDEN_KEY = 'git-spirit.githubActions.hidden';
 /** Hidden runs kept. The oldest hidden is dropped first; still listed by GitHub, it would show again. */
 const HIDDEN_MAX = 500;
 
 /** What the monitor needs from the provider. */
 export interface ActionsHost {
   readonly log: vscode.LogOutputChannel;
-  /** The repositories GitMetro found in the workspace. */
+  /** The repositories Git Spirit found in the workspace. */
   roots(): string[];
   /** A repository's web address on its default remote. */
   webUrl(root: string): Promise<string | undefined>;
@@ -34,7 +34,7 @@ export interface ActionsHost {
   readonly store: vscode.Memento;
 }
 
-/** One GitHub repository GitMetro watches: several workspace repositories (worktrees) may share it. */
+/** One GitHub repository Git Spirit watches: several workspace repositories (worktrees) may share it. */
 interface Watched {
   /** owner/repo, in lower case. */
   key: string;
@@ -52,7 +52,7 @@ interface Watched {
 }
 
 function settings() {
-  const c = vscode.workspace.getConfiguration('gitmetro.githubActions');
+  const c = vscode.workspace.getConfiguration('git-spirit.githubActions');
   return {
     enabled: c.get<boolean>('enabled', false),
     window: WINDOWS[c.get<string>('window', '1h')] ?? WINDOWS['1h'],
@@ -96,7 +96,7 @@ export class ActionsMonitor implements vscode.Disposable {
   constructor(private readonly host: ActionsHost) {
     this.hidden = new Set(host.store.get<string[]>(HIDDEN_KEY) ?? []);
     this.disposables = [
-      // Other extensions' GitHub sign-ins change the sessions too: start over only when the one GitMetro would use changed.
+      // Other extensions' GitHub sign-ins change the sessions too: start over only when the one Git Spirit would use changed.
       vscode.authentication.onDidChangeSessions(async (e) => {
         if (e.provider.id !== 'github' || !settings().enabled) return;
         const now = await vscode.authentication.getSession('github', ['repo'], { silent: true }).then(undefined, () => undefined);
@@ -139,10 +139,10 @@ export class ActionsMonitor implements vscode.Disposable {
   }
 
   configChanged(e: vscode.ConfigurationChangeEvent): void {
-    if (e.affectsConfiguration('gitmetro.githubActions.enabled')) {
+    if (e.affectsConfiguration('git-spirit.githubActions.enabled')) {
       this.offeredSignIn = false;
       void this.restart();
-    } else if (e.affectsConfiguration('gitmetro.githubActions')) {
+    } else if (e.affectsConfiguration('git-spirit.githubActions')) {
       // Another window, or notifications turned on or off (which keeps asking in the background, or stops).
       this.kick();
     }
@@ -202,12 +202,12 @@ export class ActionsMonitor implements vscode.Disposable {
   private async signIn(mode?: 'ask' | 'force'): Promise<vscode.AuthenticationSession | undefined> {
     const scopes = ['repo'];
     try {
-      if (mode === 'force') return await vscode.authentication.getSession('github', scopes, { forceNewSession: { detail: 'GitMetro lists the GitHub Actions runs of your repositories.' } });
+      if (mode === 'force') return await vscode.authentication.getSession('github', scopes, { forceNewSession: { detail: 'Git Spirit lists the GitHub Actions runs of your repositories.' } });
       if (mode === 'ask') return await vscode.authentication.getSession('github', scopes, { createIfNone: true });
       const session = await vscode.authentication.getSession('github', scopes, { silent: true });
       if (session || this.offeredSignIn) return session;
       this.offeredSignIn = true;
-      void vscode.window.showInformationMessage('GitMetro: sign in to GitHub to see the GitHub Actions runs of your repositories.', 'Sign In').then((b) => b && this.restart('ask'), (e) => this.warn('sign-in', e));
+      void vscode.window.showInformationMessage('Git Spirit: sign in to GitHub to see the GitHub Actions runs of your repositories.', 'Sign In').then((b) => b && this.restart('ask'), (e) => this.warn('sign-in', e));
     } catch (e) {
       this.host.log.warn(`GitHub sign-in: ${e instanceof Error ? e.message : e}`);
     }
@@ -352,7 +352,7 @@ export class ActionsMonitor implements vscode.Disposable {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'GitMetro',
+      'User-Agent': 'git-spirit',
     };
     if (etag) headers['If-None-Match'] = etag;
     return fetch(API + api, { headers, signal: AbortSignal.timeout(TIMEOUT) });
@@ -381,7 +381,7 @@ export class ActionsMonitor implements vscode.Disposable {
     this.setGroups([]);
     if (this.refusedShown) return;
     this.refusedShown = true;
-    void vscode.window.showWarningMessage('GitMetro: GitHub refused the sign-in. Sign in again to see GitHub Actions runs.', 'Sign In').then((b) => b && this.restart('force'), (e) => this.warn('sign-in', e));
+    void vscode.window.showWarningMessage('Git Spirit: GitHub refused the sign-in. Sign in again to see GitHub Actions runs.', 'Sign In').then((b) => b && this.restart('force'), (e) => this.warn('sign-in', e));
   }
 
   private regroup(): void {
@@ -415,7 +415,7 @@ export class ActionsMonitor implements vscode.Disposable {
       const failed = told.filter(({ run }) => isFailure(run.conclusion)).length;
       const parts = [failed && `${failed} failed`, told.length - failed && `${told.length - failed} succeeded`].filter(Boolean).join(', ');
       void notify(failed > 0, `GitHub Actions: ${told.length} runs finished: ${parts}.`, 'Show').then(
-        (b) => b && vscode.commands.executeCommand('gitmetro.branches.focus'),
+        (b) => b && vscode.commands.executeCommand('git-spirit.branches.focus'),
         (e) => this.warn('notification', e),
       );
       return;

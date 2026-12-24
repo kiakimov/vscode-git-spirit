@@ -26,12 +26,12 @@ activate({
   extensionUri: vscode.Uri.file(root),
   workspaceState: { get: (k) => store.get(k), update: (k, v) => (store.set(k, v), Promise.resolve()) },
 });
-// Both GitMetro views, as VS Code makes them: the side bar view and the repository's log tab.
+// Both Git Spirit views, as VS Code makes them: the side bar view and the repository's log tab.
 // What the host posts to each waits for the next request of a page of that view.
 const queues = { sidebar: [], log: [] };
 const sidebar = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, postMessage: (m) => queues.sidebar.push(m), onDidReceiveMessage: () => ({ dispose() {} }) };
-globalThis.__providers['gitmetro.branches'].resolveWebviewView({
-  viewType: 'gitmetro.branches',
+globalThis.__providers['git-spirit.branches'].resolveWebviewView({
+  viewType: 'git-spirit.branches',
   title: 'Branches',
   webview: sidebar,
   visible: true,
@@ -39,12 +39,12 @@ globalThis.__providers['gitmetro.branches'].resolveWebviewView({
   onDidChangeVisibility: () => ({ dispose() {} }),
   onDidDispose: () => ({ dispose() {} }),
 });
-// No path: GitMetro finds the repository as it does for a workspace folder (a symlink, a subfolder).
-const tab = await globalThis.__commands['gitmetro.openEditor']();
+// No path: Git Spirit finds the repository as it does for a workspace folder (a symlink, a subfolder).
+const tab = await globalThis.__commands['git-spirit.openEditor']();
 if (!tab) throw new Error(`No Git repository at ${repo}`);
 tab.webview.postMessage = (m) => queues.log.push(m);
 const views = { sidebar, log: tab.webview };
-const provider = globalThis.__providers['gitmetro.branches'];
+const provider = globalThis.__providers['git-spirit.branches'];
 const modeOf = (q) => (q.get('mode') === 'sidebar' ? 'sidebar' : 'log');
 
 const THEMES = {

@@ -56,12 +56,12 @@ export class ReviewTab implements vscode.Disposable {
   private readonly subscriptions: vscode.Disposable[];
 
   constructor(private readonly log: vscode.LogOutputChannel) {
-    // The editor context menu offers GitMetro's file actions while the review tab is in front.
+    // The editor context menu offers Git Spirit's file actions while the review tab is in front.
     const sync = () => {
       const tab = this.find();
       const active = !!tab?.isActive && tab.group.isActive;
-      void vscode.commands.executeCommand('setContext', 'gitmetro.reviewActive', active);
-      void vscode.commands.executeCommand('setContext', 'gitmetro.reviewUncommitted', active && !!this.shown?.local);
+      void vscode.commands.executeCommand('setContext', 'git-spirit.reviewActive', active);
+      void vscode.commands.executeCommand('setContext', 'git-spirit.reviewUncommitted', active && !!this.shown?.local);
       this.onDidChange?.();
     };
     this.sync = sync;
@@ -136,7 +136,7 @@ export class ReviewTab implements vscode.Disposable {
     }
   }
 
-  /** The review tab GitMetro opened last, if it is still open. */
+  /** The review tab Git Spirit opened last, if it is still open. */
   private find(): vscode.Tab | undefined {
     const title = this.title;
     if (!title) return undefined;

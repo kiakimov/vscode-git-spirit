@@ -9,10 +9,10 @@ import path from 'path';
 import { VSCode, waitFor } from './vscode.mjs';
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-const vsix = path.resolve(process.argv[2] || `gitmetro-${pkg.version}.vsix`);
+const vsix = path.resolve(process.argv[2] || `git-spirit-${pkg.version}.vsix`);
 if (!existsSync(vsix)) throw new Error(`${vsix} not found: run npm run package first`);
 
-const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'gitmetro-e2e-')));
+const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'git-spirit-e2e-')));
 writeFileSync(path.join(root, 'gitconfig'), '');
 process.env.GIT_CONFIG_GLOBAL = path.join(root, 'gitconfig');
 const app = path.join(root, 'app');
@@ -172,8 +172,8 @@ try {
     await waitFor(async () => (await metaLines(docsLog)) > 0, { what: 'docs shows author and date again' });
   });
 
-  // GITMETRO_E2E_OUT keeps the screenshot after a passing run (the profile is removed).
-  const shot = path.join(process.env.GITMETRO_E2E_OUT ?? root, 'multi-root.png');
+  // GIT_SPIRIT_E2E_OUT keeps the screenshot after a passing run (the profile is removed).
+  const shot = path.join(process.env.GIT_SPIRIT_E2E_OUT ?? root, 'multi-root.png');
   await vs.screenshot(shot);
   console.log(`  screenshot: ${shot}`);
 } finally {

@@ -1,5 +1,5 @@
 // Drives a real VS Code through the Chrome DevTools Protocol: an isolated profile, run
-// headless, with GitMetro installed from a .vsix. Reaches into webviews (out-of-process
+// headless, with Git Spirit installed from a .vsix. Reaches into webviews (out-of-process
 // iframes) by auto-attaching to them.
 import { execFileSync, spawn } from 'child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'fs';
@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // An editor tab's label, as a page function. From aria-label: .label-name drops the file
 // extension ("queue" for queue.ts).
 const TAB_LABEL = `(t) => (t.getAttribute('aria-label') || '').split(',')[0].trim()`;
-// A GitMetro log tab is titled `<repository> [<branch>]`: the repository is the part before the branch.
+// A Git Spirit log tab is titled `<repository> [<branch>]`: the repository is the part before the branch.
 const LOG_TAB_REPO = `(l) => l.replace(/ \\[[^\\]]*\\]$/, '')`;
 
 export async function waitFor(fn, { timeout = 10000, interval = 150, what = 'condition' } = {}) {
@@ -146,7 +146,7 @@ export class VSCode {
     return r.result.value;
   }
 
-  /** The GitMetro webview in a given mode ('log' | 'sidebar'), once its UI has rendered. */
+  /** The Git Spirit webview in a given mode ('log' | 'sidebar'), once its UI has rendered. */
   async webview(mode, timeout = 15000) {
     return waitFor(
       async () => {
@@ -160,7 +160,7 @@ export class VSCode {
         }
         return null;
       },
-      { timeout, what: `GitMetro webview (${mode})` },
+      { timeout, what: `Git Spirit webview (${mode})` },
     );
   }
 
@@ -212,19 +212,19 @@ export class VSCode {
   }
 
   /**
-   * Shows GitMetro's side bar view. Its container, "Git", starts in the Secondary Side Bar, which a
-   * new profile may keep closed: its focus command opens it wherever it is.
+   * Shows Git Spirit's side bar view. Its container, "Git Spirit", starts in the Activity Bar; its focus
+   * command opens it wherever the user moved it.
    */
   async showSideView() {
-    await this.command('Git: Focus on Git View');
+    await this.command('Git Spirit: Focus on Git Spirit View');
   }
 
-  /** A GitMetro log tab by its repository's name, whatever branch its title shows, as a page expression. */
+  /** A Git Spirit log tab by its repository's name, whatever branch its title shows, as a page expression. */
   static logTab(repo) {
     return `[...document.querySelectorAll('.tabs-container .tab')].find((t) => (${LOG_TAB_REPO})((${TAB_LABEL})(t)) === ${JSON.stringify(repo)})`;
   }
 
-  /** Brings a GitMetro log tab to the front by its repository's name. */
+  /** Brings a Git Spirit log tab to the front by its repository's name. */
   async showLogTab(repo) {
     await this.clickElement(VSCode.logTab(repo));
     await sleep(800);
@@ -247,7 +247,7 @@ export class VSCode {
     await sleep(800);
   }
 
-  /** Answers an input box (or quick pick) that GitMetro opened. */
+  /** Answers an input box (or quick pick) that Git Spirit opened. */
   async answerInput(text) {
     await waitFor(() => this.quickInputVisible(), { what: 'input box' });
     await this.eval(`(() => { const i = document.querySelector('.quick-input-widget .quick-input-box input'); i.focus(); i.select(); })()`);

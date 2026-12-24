@@ -1,8 +1,8 @@
 {
-  "name": "gitmetro",
-  "displayName": "GitMetro — Git Log, Commit Graph & Change Review",
+  "name": "git-spirit",
+  "displayName": "Git Spirit — Git Log, Commit Graph & Change Review",
   "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more, with your branches in the side bar.",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -12,12 +12,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/kiakimov/vscode-gitmetro"
+    "url": "https://github.com/kiakimov/vscode-git-spirit"
   },
   "bugs": {
-    "url": "https://github.com/kiakimov/vscode-gitmetro/issues"
+    "url": "https://github.com/kiakimov/vscode-git-spirit/issues"
   },
-  "homepage": "https://github.com/kiakimov/vscode-gitmetro#readme",
+  "homepage": "https://github.com/kiakimov/vscode-git-spirit#readme",
   "pricing": "Free",
   "engines": {
     "vscode": "^1.106.0"
@@ -51,8 +51,7 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:gitmetro.editor",
-    "onCommand:gitmetro.show"
+    "onWebviewPanel:git-spirit.editor"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -63,447 +62,447 @@
   },
   "contributes": {
     "viewsContainers": {
-      "secondarySidebar": [
+      "activitybar": [
         {
-          "id": "gitmetro-sidebar",
-          "title": "Git",
+          "id": "git-spirit-sidebar",
+          "title": "Git Spirit",
           "icon": "media/view-icon.svg"
         }
       ]
     },
     "views": {
-      "gitmetro-sidebar": [
+      "git-spirit-sidebar": [
         {
           "type": "webview",
-          "id": "gitmetro.branches",
-          "name": "Git",
-          "when": "!gitmetro.noRepo"
+          "id": "git-spirit.branches",
+          "name": "Git Spirit",
+          "when": "!git-spirit.noRepo"
         }
       ]
     },
     "commands": [
       {
-        "command": "gitmetro.openEditor",
+        "command": "git-spirit.openEditor",
         "title": "Open Git Log",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(link-external)"
       },
       {
-        "command": "gitmetro.refresh",
+        "command": "git-spirit.refresh",
         "title": "Reload",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(refresh)"
       },
       {
-        "command": "gitmetro.newOpenCodeChat",
+        "command": "git-spirit.newOpenCodeChat",
         "title": "OpenCode: New Chat Here"
       },
       {
-        "command": "gitmetro.fileHistory",
-        "title": "Show File History in GitMetro",
-        "category": "GitMetro"
+        "command": "git-spirit.fileHistory",
+        "title": "Show File History in Git Spirit",
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.lineHistory",
-        "title": "Show History for Selection in GitMetro",
-        "category": "GitMetro"
+        "command": "git-spirit.lineHistory",
+        "title": "Show History for Selection in Git Spirit",
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.toggleBlame",
+        "command": "git-spirit.toggleBlame",
         "title": "Toggle Blame Annotations",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.revealCommit",
-        "title": "Show Commit in GitMetro",
-        "category": "GitMetro"
+        "command": "git-spirit.revealCommit",
+        "title": "Show Commit in Git Spirit",
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.openRevision",
+        "command": "git-spirit.openRevision",
         "title": "Open This Version",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.restoreRevision",
+        "command": "git-spirit.restoreRevision",
         "title": "Restore This Version to Working Tree…",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.cherryPickFile",
+        "command": "git-spirit.cherryPickFile",
         "title": "Cherry-Pick This File’s Change",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.stageFile",
+        "command": "git-spirit.stageFile",
         "title": "Stage File",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(check)"
       },
       {
-        "command": "gitmetro.unstageFile",
+        "command": "git-spirit.unstageFile",
         "title": "Unstage File",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(circle-slash)"
       },
       {
-        "command": "gitmetro.discardFile",
+        "command": "git-spirit.discardFile",
         "title": "Discard Unstaged Changes",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(discard)"
       },
       {
-        "command": "gitmetro.openWorkingFile",
+        "command": "git-spirit.openWorkingFile",
         "title": "Open File",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(go-to-file)"
       },
       {
-        "command": "gitmetro.commentOnFile",
+        "command": "git-spirit.commentOnFile",
         "title": "Comment on File",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(add)"
       },
       {
-        "command": "gitmetro.addComment",
+        "command": "git-spirit.addComment",
         "title": "Add to Chat",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.cancelNewComment",
+        "command": "git-spirit.cancelNewComment",
         "title": "Cancel",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.editComment",
+        "command": "git-spirit.editComment",
         "title": "Edit",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(edit)"
       },
       {
-        "command": "gitmetro.deleteComment",
+        "command": "git-spirit.deleteComment",
         "title": "Delete",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(trash)"
       },
       {
-        "command": "gitmetro.saveComment",
+        "command": "git-spirit.saveComment",
         "title": "Save",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.cancelEditComment",
+        "command": "git-spirit.cancelEditComment",
         "title": "Cancel",
-        "category": "GitMetro"
+        "category": "Git Spirit"
       },
       {
-        "command": "gitmetro.collapseAllDiffs",
+        "command": "git-spirit.collapseAllDiffs",
         "title": "Collapse All Files",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(collapse-all)"
       },
       {
-        "command": "gitmetro.expandAllDiffs",
+        "command": "git-spirit.expandAllDiffs",
         "title": "Expand All Files",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(expand-all)"
       },
       {
-        "command": "gitmetro.wrapDiffLines",
+        "command": "git-spirit.wrapDiffLines",
         "title": "Wrap Long Lines in Diffs",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(word-wrap)"
       },
       {
-        "command": "gitmetro.unwrapDiffLines",
+        "command": "git-spirit.unwrapDiffLines",
         "title": "Stop Wrapping Lines in Diffs",
-        "category": "GitMetro",
+        "category": "Git Spirit",
         "icon": "$(word-wrap)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "gitmetro.openEditor",
-          "when": "view == gitmetro.branches",
+          "command": "git-spirit.openEditor",
+          "when": "view == git-spirit.branches",
           "group": "navigation@1"
         }
       ],
       "explorer/context": [
         {
-          "command": "gitmetro.fileHistory",
-          "group": "7_gitmetro",
-          "when": "gitmetro.hasRepo && resourceScheme == file"
+          "command": "git-spirit.fileHistory",
+          "group": "7_git_spirit",
+          "when": "git-spirit.hasRepo && resourceScheme == file"
         }
       ],
       "editor/title/context": [
         {
-          "command": "gitmetro.fileHistory",
-          "group": "7_gitmetro",
-          "when": "gitmetro.hasRepo && resourceScheme == file"
+          "command": "git-spirit.fileHistory",
+          "group": "7_git_spirit",
+          "when": "git-spirit.hasRepo && resourceScheme == file"
         },
         {
-          "command": "gitmetro.toggleBlame",
-          "when": "gitmetro.hasRepo && resourceScheme == file",
-          "group": "7_gitmetro"
+          "command": "git-spirit.toggleBlame",
+          "when": "git-spirit.hasRepo && resourceScheme == file",
+          "group": "7_git_spirit"
         }
       ],
       "commandPalette": [
         {
-          "command": "gitmetro.fileHistory",
+          "command": "git-spirit.fileHistory",
           "when": "resourceScheme == file"
         },
         {
-          "command": "gitmetro.lineHistory",
+          "command": "git-spirit.lineHistory",
           "when": "editorIsOpen && resourceScheme == file"
         },
         {
-          "command": "gitmetro.toggleBlame",
+          "command": "git-spirit.toggleBlame",
           "when": "editorIsOpen && resourceScheme == file"
         },
         {
-          "command": "gitmetro.revealCommit",
+          "command": "git-spirit.revealCommit",
           "when": "false"
         },
         {
-          "command": "gitmetro.newOpenCodeChat",
+          "command": "git-spirit.newOpenCodeChat",
           "when": "false"
         },
         {
-          "command": "gitmetro.openRevision",
+          "command": "git-spirit.openRevision",
           "when": "false"
         },
         {
-          "command": "gitmetro.restoreRevision",
+          "command": "git-spirit.restoreRevision",
           "when": "false"
         },
         {
-          "command": "gitmetro.cherryPickFile",
+          "command": "git-spirit.cherryPickFile",
           "when": "false"
         },
         {
-          "command": "gitmetro.stageFile",
+          "command": "git-spirit.stageFile",
           "when": "false"
         },
         {
-          "command": "gitmetro.unstageFile",
+          "command": "git-spirit.unstageFile",
           "when": "false"
         },
         {
-          "command": "gitmetro.discardFile",
+          "command": "git-spirit.discardFile",
           "when": "false"
         },
         {
-          "command": "gitmetro.openWorkingFile",
+          "command": "git-spirit.openWorkingFile",
           "when": "false"
         },
         {
-          "command": "gitmetro.commentOnFile",
+          "command": "git-spirit.commentOnFile",
           "when": "false"
         },
         {
-          "command": "gitmetro.addComment",
+          "command": "git-spirit.addComment",
           "when": "false"
         },
         {
-          "command": "gitmetro.cancelNewComment",
+          "command": "git-spirit.cancelNewComment",
           "when": "false"
         },
         {
-          "command": "gitmetro.editComment",
+          "command": "git-spirit.editComment",
           "when": "false"
         },
         {
-          "command": "gitmetro.deleteComment",
+          "command": "git-spirit.deleteComment",
           "when": "false"
         },
         {
-          "command": "gitmetro.saveComment",
+          "command": "git-spirit.saveComment",
           "when": "false"
         },
         {
-          "command": "gitmetro.cancelEditComment",
+          "command": "git-spirit.cancelEditComment",
           "when": "false"
         },
         {
-          "command": "gitmetro.collapseAllDiffs",
+          "command": "git-spirit.collapseAllDiffs",
           "when": "false"
         },
         {
-          "command": "gitmetro.expandAllDiffs",
+          "command": "git-spirit.expandAllDiffs",
           "when": "false"
         },
         {
-          "command": "gitmetro.wrapDiffLines",
+          "command": "git-spirit.wrapDiffLines",
           "when": "config.diffEditor.wordWrap == off || config.diffEditor.wordWrap == inherit && config.editor.wordWrap == off"
         },
         {
-          "command": "gitmetro.unwrapDiffLines",
+          "command": "git-spirit.unwrapDiffLines",
           "when": "config.diffEditor.wordWrap == on || config.diffEditor.wordWrap == inherit && config.editor.wordWrap != off"
         }
       ],
       "editor/context": [
         {
-          "command": "gitmetro.lineHistory",
-          "when": "gitmetro.hasRepo && resourceScheme == file",
-          "group": "7_gitmetro@1"
+          "command": "git-spirit.lineHistory",
+          "when": "git-spirit.hasRepo && resourceScheme == file",
+          "group": "7_git_spirit@1"
         },
         {
-          "command": "gitmetro.toggleBlame",
-          "when": "gitmetro.hasRepo && resourceScheme == file",
-          "group": "7_gitmetro@2"
+          "command": "git-spirit.toggleBlame",
+          "when": "git-spirit.hasRepo && resourceScheme == file",
+          "group": "7_git_spirit@2"
         },
         {
-          "command": "gitmetro.fileHistory",
-          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
-          "group": "7_gitmetro@1"
+          "command": "git-spirit.fileHistory",
+          "when": "resourceScheme == git-spirit || git-spirit.reviewActive",
+          "group": "7_git_spirit@1"
         },
         {
-          "command": "gitmetro.openRevision",
-          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
-          "group": "7_gitmetro@2"
+          "command": "git-spirit.openRevision",
+          "when": "resourceScheme == git-spirit || git-spirit.reviewActive",
+          "group": "7_git_spirit@2"
         },
         {
-          "command": "gitmetro.restoreRevision",
-          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
-          "group": "7_gitmetro@3"
+          "command": "git-spirit.restoreRevision",
+          "when": "resourceScheme == git-spirit || git-spirit.reviewActive",
+          "group": "7_git_spirit@3"
         },
         {
-          "command": "gitmetro.cherryPickFile",
-          "when": "resourceScheme == gitmetro || gitmetro.reviewActive",
-          "group": "7_gitmetro@4"
+          "command": "git-spirit.cherryPickFile",
+          "when": "resourceScheme == git-spirit || git-spirit.reviewActive",
+          "group": "7_git_spirit@4"
         },
         {
-          "command": "gitmetro.stageFile",
-          "when": "gitmetro.reviewUncommitted",
-          "group": "6_gitmetro_local@1"
+          "command": "git-spirit.stageFile",
+          "when": "git-spirit.reviewUncommitted",
+          "group": "6_git_spirit_local@1"
         },
         {
-          "command": "gitmetro.unstageFile",
-          "when": "gitmetro.reviewUncommitted",
-          "group": "6_gitmetro_local@2"
+          "command": "git-spirit.unstageFile",
+          "when": "git-spirit.reviewUncommitted",
+          "group": "6_git_spirit_local@2"
         },
         {
-          "command": "gitmetro.discardFile",
-          "when": "gitmetro.reviewUncommitted",
-          "group": "6_gitmetro_local@3"
+          "command": "git-spirit.discardFile",
+          "when": "git-spirit.reviewUncommitted",
+          "group": "6_git_spirit_local@3"
         },
         {
-          "command": "gitmetro.openWorkingFile",
-          "when": "gitmetro.reviewUncommitted",
-          "group": "6_gitmetro_local@4"
+          "command": "git-spirit.openWorkingFile",
+          "when": "git-spirit.reviewUncommitted",
+          "group": "6_git_spirit_local@4"
         },
         {
-          "command": "gitmetro.commentOnFile",
-          "when": "gitmetro.canComment && gitmetro.reviewUncommitted",
-          "group": "6_gitmetro_local@5"
+          "command": "git-spirit.commentOnFile",
+          "when": "git-spirit.canComment && git-spirit.reviewUncommitted",
+          "group": "6_git_spirit_local@5"
         }
       ],
       "editor/lineNumber/context": [
         {
-          "command": "gitmetro.toggleBlame",
-          "when": "gitmetro.hasRepo && resourceScheme == file",
-          "group": "7_gitmetro"
+          "command": "git-spirit.toggleBlame",
+          "when": "git-spirit.hasRepo && resourceScheme == file",
+          "group": "7_git_spirit"
         }
       ],
       "editor/title": [
         {
-          "command": "gitmetro.commentOnFile",
-          "when": "gitmetro.canComment && gitmetro.reviewUncommitted && activeEditor == multiDiffEditor && gitmetro.fileState",
+          "command": "git-spirit.commentOnFile",
+          "when": "git-spirit.canComment && git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState",
           "group": "navigation@-6"
         },
         {
-          "command": "gitmetro.stageFile",
-          "when": "gitmetro.reviewUncommitted && activeEditor == multiDiffEditor && gitmetro.fileState =~ /^(unstaged|partial|untracked|conflicted)$/",
+          "command": "git-spirit.stageFile",
+          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(unstaged|partial|untracked|conflicted)$/",
           "group": "navigation@-4"
         },
         {
-          "command": "gitmetro.unstageFile",
-          "when": "gitmetro.reviewUncommitted && activeEditor == multiDiffEditor && gitmetro.fileState =~ /^(staged|partial)$/",
+          "command": "git-spirit.unstageFile",
+          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(staged|partial)$/",
           "group": "navigation@-3"
         },
         {
-          "command": "gitmetro.discardFile",
-          "when": "gitmetro.reviewUncommitted && activeEditor == multiDiffEditor && gitmetro.fileState =~ /^(unstaged|partial|untracked)$/",
+          "command": "git-spirit.discardFile",
+          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(unstaged|partial|untracked)$/",
           "group": "navigation@-2"
         },
         {
-          "command": "gitmetro.openWorkingFile",
-          "when": "gitmetro.reviewUncommitted && activeEditor == multiDiffEditor && gitmetro.fileState =~ /^(unstaged|partial|untracked|conflicted|staged)$/",
+          "command": "git-spirit.openWorkingFile",
+          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(unstaged|partial|untracked|conflicted|staged)$/",
           "group": "navigation@-1"
         },
         {
-          "command": "gitmetro.collapseAllDiffs",
-          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && !multiDiffEditorAllCollapsed",
+          "command": "git-spirit.collapseAllDiffs",
+          "when": "git-spirit.reviewActive && activeEditor == multiDiffEditor && !multiDiffEditorAllCollapsed",
           "group": "navigation@98"
         },
         {
-          "command": "gitmetro.expandAllDiffs",
-          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && multiDiffEditorAllCollapsed",
+          "command": "git-spirit.expandAllDiffs",
+          "when": "git-spirit.reviewActive && activeEditor == multiDiffEditor && multiDiffEditorAllCollapsed",
           "group": "navigation@98"
         },
         {
-          "command": "gitmetro.wrapDiffLines",
-          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && (config.diffEditor.wordWrap == off || config.diffEditor.wordWrap == inherit && config.editor.wordWrap == off)",
+          "command": "git-spirit.wrapDiffLines",
+          "when": "git-spirit.reviewActive && activeEditor == multiDiffEditor && (config.diffEditor.wordWrap == off || config.diffEditor.wordWrap == inherit && config.editor.wordWrap == off)",
           "group": "navigation@99"
         },
         {
-          "command": "gitmetro.unwrapDiffLines",
-          "when": "gitmetro.reviewActive && activeEditor == multiDiffEditor && (config.diffEditor.wordWrap == on || config.diffEditor.wordWrap == inherit && config.editor.wordWrap != off)",
+          "command": "git-spirit.unwrapDiffLines",
+          "when": "git-spirit.reviewActive && activeEditor == multiDiffEditor && (config.diffEditor.wordWrap == on || config.diffEditor.wordWrap == inherit && config.editor.wordWrap != off)",
           "group": "navigation@99"
         },
         {
-          "command": "gitmetro.newOpenCodeChat",
-          "when": "activeWebviewPanelId == 'gitmetro.editor' && gitmetro.hasOpenCode",
+          "command": "git-spirit.newOpenCodeChat",
+          "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.hasOpenCode",
           "group": "z_opencode"
         }
       ],
       "comments/commentThread/context": [
         {
-          "command": "gitmetro.addComment",
-          "when": "commentController == gitmetro.comments && commentThreadIsEmpty",
+          "command": "git-spirit.addComment",
+          "when": "commentController == git-spirit.comments && commentThreadIsEmpty",
           "group": "inline@1"
         },
         {
-          "command": "gitmetro.cancelNewComment",
-          "when": "commentController == gitmetro.comments && commentThreadIsEmpty",
+          "command": "git-spirit.cancelNewComment",
+          "when": "commentController == git-spirit.comments && commentThreadIsEmpty",
           "group": "inline@2"
         }
       ],
       "comments/comment/title": [
         {
-          "command": "gitmetro.editComment",
-          "when": "commentController == gitmetro.comments && comment == gitmetro.comment",
+          "command": "git-spirit.editComment",
+          "when": "commentController == git-spirit.comments && comment == git-spirit.comment",
           "group": "inline@1"
         },
         {
-          "command": "gitmetro.deleteComment",
-          "when": "commentController == gitmetro.comments && comment == gitmetro.comment",
+          "command": "git-spirit.deleteComment",
+          "when": "commentController == git-spirit.comments && comment == git-spirit.comment",
           "group": "inline@2"
         }
       ],
       "comments/comment/context": [
         {
-          "command": "gitmetro.saveComment",
-          "when": "commentController == gitmetro.comments && comment == gitmetro.comment",
+          "command": "git-spirit.saveComment",
+          "when": "commentController == git-spirit.comments && comment == git-spirit.comment",
           "group": "inline@1"
         },
         {
-          "command": "gitmetro.cancelEditComment",
-          "when": "commentController == gitmetro.comments && comment == gitmetro.comment",
+          "command": "git-spirit.cancelEditComment",
+          "when": "commentController == git-spirit.comments && comment == git-spirit.comment",
           "group": "inline@2"
         }
       ]
     },
     "configuration": {
-      "title": "GitMetro",
+      "title": "Git Spirit",
       "properties": {
-        "gitmetro.pageSize": {
+        "git-spirit.pageSize": {
           "type": "number",
           "default": 3000,
           "minimum": 100,
           "description": "Commits loaded per page; more load as you scroll."
         },
-        "gitmetro.order": {
+        "git-spirit.order": {
           "type": "string",
           "enum": [
             "date",
@@ -516,23 +515,23 @@
           "default": "date",
           "description": "Commit order in the log."
         },
-        "gitmetro.gitPath": {
+        "git-spirit.gitPath": {
           "type": "string",
           "default": "git",
           "scope": "machine",
           "description": "Path to the git executable."
         },
-        "gitmetro.statusBar": {
+        "git-spirit.statusBar": {
           "type": "boolean",
           "default": true,
-          "description": "Show a GitMetro button in the status bar that opens the log in an editor tab."
+          "description": "Show a Git Spirit button in the status bar that opens the log in an editor tab."
         },
-        "gitmetro.openLogFromSidebar": {
+        "git-spirit.openLogFromSidebar": {
           "type": "boolean",
           "default": false,
-          "description": "Open the log in an editor tab when the Git side bar view is shown."
+          "description": "Open the log in an editor tab when the Git Spirit side bar view is shown."
         },
-        "gitmetro.palette": {
+        "git-spirit.palette": {
           "type": "string",
           "enum": [
             "metro",
@@ -545,12 +544,12 @@
           "default": "metro",
           "description": "Colours for the lines in the commit graph and the branch labels."
         },
-        "gitmetro.githubActions.enabled": {
+        "git-spirit.githubActions.enabled": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "List the GitHub Actions runs of the workspace's repositories hosted on github.com in the side bar, in the **GitHub Actions** section. Uses the GitHub account you sign in to VS Code with; GitMetro asks you to sign in when you turn this on."
+          "markdownDescription": "List the GitHub Actions runs of the workspace's repositories hosted on github.com in the side bar, in the **GitHub Actions** section. Uses the GitHub account you sign in to VS Code with; Git Spirit asks you to sign in when you turn this on."
         },
-        "gitmetro.githubActions.window": {
+        "git-spirit.githubActions.window": {
           "type": "string",
           "enum": [
             "15m",
@@ -567,27 +566,27 @@
           "default": "1h",
           "markdownDescription": "How long a finished run stays listed. Runs under way are always listed. Only the latest run of each branch and workflow is listed."
         },
-        "gitmetro.githubActions.showLastSuccess": {
+        "git-spirit.githubActions.showLastSuccess": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Always list each repository's most recent successful run, even when it finished before `#gitmetro.githubActions.window#`. Only a run that is still the latest of its branch and workflow counts, among the last 100 runs GitHub lists."
+          "markdownDescription": "Always list each repository's most recent successful run, even when it finished before `#git-spirit.githubActions.window#`. Only a run that is still the latest of its branch and workflow counts, among the last 100 runs GitHub lists."
         },
-        "gitmetro.githubActions.showUnderRepositories": {
+        "git-spirit.githubActions.showUnderRepositories": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "With several repositories in the workspace, list each repository's runs under it in the **Repositories** section, instead of in a **GitHub Actions** section of their own. With one repository, the runs are always in the **GitHub Actions** section."
         },
-        "gitmetro.githubActions.notifyOnFailure": {
+        "git-spirit.githubActions.notifyOnFailure": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show a notification when a GitHub Actions run fails. While on, GitMetro checks the runs even when the side bar is hidden."
+          "markdownDescription": "Show a notification when a GitHub Actions run fails. While on, Git Spirit checks the runs even when the side bar is hidden."
         },
-        "gitmetro.githubActions.notifyOnSuccess": {
+        "git-spirit.githubActions.notifyOnSuccess": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Show a notification when a GitHub Actions run succeeds. While on, GitMetro checks the runs even when the side bar is hidden."
+          "markdownDescription": "Show a notification when a GitHub Actions run succeeds. While on, Git Spirit checks the runs even when the side bar is hidden."
         },
-        "gitmetro.githubActions.notifyOnlyMine": {
+        "git-spirit.githubActions.notifyOnlyMine": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "Notify only about the runs you started: pushed, opened the pull request for, or re-ran."
@@ -617,5 +616,5 @@
   "author": {
     "name": "LiamLee"
   },
-  "qna": "https://github.com/kiakimov/vscode-gitmetro/issues"
+  "qna": "https://github.com/kiakimov/vscode-git-spirit/issues"
 }

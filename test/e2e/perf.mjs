@@ -1,5 +1,5 @@
 // Resource use in a real VS Code: memory (PSS) and CPU of the whole process tree, with and
-// without GitMetro, on a large generated repository.
+// without Git Spirit, on a large generated repository.
 //
 //   npm run package && node test/e2e/perf.mjs [commits]
 import { execFileSync } from 'child_process';
@@ -9,12 +9,12 @@ import path from 'path';
 import { VSCode, waitFor } from './vscode.mjs';
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-const vsix = path.resolve(`gitmetro-${pkg.version}.vsix`);
+const vsix = path.resolve(`git-spirit-${pkg.version}.vsix`);
 if (!existsSync(vsix)) throw new Error(`${vsix} not found: run npm run package first`);
 const COMMITS = Number(process.argv[2] ?? 20000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'gitmetro-perf-')));
+const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'git-spirit-perf-')));
 writeFileSync(path.join(root, 'gitconfig'), '[user]\n\tname = Perf\n\temail = perf@example.com\n');
 process.env.GIT_CONFIG_GLOBAL = path.join(root, 'gitconfig');
 const repo = path.join(root, 'big');
@@ -110,7 +110,7 @@ async function measure(label, withExtension, steps) {
 }
 
 async function run(vs, label, withExtension, steps) {
-  vs.install(vsix, { 'security.workspace.trust.enabled': false, 'workbench.startupEditor': 'none', 'chat.disableAIFeatures': true, 'extensions.autoUpdate': false, 'gitmetro.statusBar': true });
+  vs.install(vsix, { 'security.workspace.trust.enabled': false, 'workbench.startupEditor': 'none', 'chat.disableAIFeatures': true, 'extensions.autoUpdate': false, 'git-spirit.statusBar': true });
   const inspect = 9900 + Math.floor(Math.random() * 90);
   await vs.launch(repo, [`--inspect-extensions=${inspect}`, ...(withExtension ? [] : ['--disable-extension', `${pkg.publisher}.${pkg.name}`])]);
   // The extension host's own JS heap, after a full GC: what extensions there hold.
@@ -190,7 +190,7 @@ const steps = [
   [
     'open log',
     async (vs) => {
-      await vs.command('GitMetro: Open Git Log');
+      await vs.command('Git Spirit: Open Git Log');
       const ctx = await log(vs);
       await waitFor(async () => (await vs.eval(rows(), ctx)) > 10, { timeout: 30000, what: 'rows' });
     },
@@ -217,7 +217,7 @@ const steps = [
   ],
 ];
 // Editing files without committing: VS Code's own git refreshes the index each time, which
-// GitMetro's watcher sees. Run with and without GitMetro to see what it adds.
+// Git Spirit's watcher sees. Run with and without Git Spirit to see what it adds.
 const edits = [
   'edit files x20',
   async () => {

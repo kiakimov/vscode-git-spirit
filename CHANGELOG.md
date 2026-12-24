@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0
+
+- GitMetro is now Git Spirit, at kiakimov/vscode-git-spirit: the extension ID is now
+  `kiakimov.git-spirit`. Uninstall `kiakimov.gitmetro` before installing this one.
+  Settings are renamed from `gitmetro.*` to `git-spirit.*` (for example
+  `git-spirit.githubActions.enabled`); copy yours over. Commands and context keys are renamed the
+  same way: assign keybindings to `git-spirit.openEditor` and the other commands again.
+  VS Code keeps workspace state per extension ID, so pin your branches again and pick the
+  repository again if you use several.
+- The side bar view and its container are titled **Git Spirit** (they were **Git**), and so is
+  the terminal that runs git commands.
+- **Git Spirit** starts in the Activity Bar (it started in the Secondary Side Bar). Drag it to the
+  Secondary Side Bar, or use **Move To**, to keep it there: VS Code remembers where you put it.
+
 ## 1.1.0
 
 - GitHub Actions: a run under way has a spinning ring, as OpenCode marks a running session (it

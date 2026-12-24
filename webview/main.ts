@@ -1204,7 +1204,7 @@ function pills(hash: string, c: string, max = 2): string {
     const name = r.kind === 'remote' ? `<span class="dim">${esc(r.name.split('/')[0])}/</span>${esc(r.name.slice(r.name.indexOf('/') + 1))}` : esc(r.name);
     // A branch whose upstream was deleted on the remote is greyed out (no line colour), with a hint why.
     const gone = r.kind === 'local' && r.gone;
-    // (data-tip, GitMetro's own hint: Electron on macOS rarely shows a title. It says where the menu is.)
+    // (data-tip, Git Spirit's own hint: Electron on macOS rarely shows a title. It says where the menu is.)
     const tip = gone ? `${r.name}: its upstream ${r.upstream ?? ''} was deleted on the remote` : `${r.full}${synced ? ` = ${r.upstream}` : ''}`;
     const look = `data-tip="${esc(`${tip}\nRight-click for branch actions`)}"${gone ? '' : ` style="--c:${c};--head-text:${textOn(c)}"`}`;
     out.push(

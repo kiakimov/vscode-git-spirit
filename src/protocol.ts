@@ -163,7 +163,7 @@ export interface ActionRun {
   title?: string;
 }
 
-/** One GitHub repository GitMetro watches, and its runs to list (maybe none). */
+/** One GitHub repository Git Spirit watches, and its runs to list (maybe none). */
 export interface ActionGroup {
   /** owner/repo, in lower case. */
   key: string;
@@ -190,7 +190,7 @@ export type ToHost =
   | { type: 'fetch' }
   /** Fetch every tag from the remotes, replacing local tags that point elsewhere. */
   | { type: 'fetchTags' }
-  /** Fetch every repository GitMetro found, not only the one shown. */
+  /** Fetch every repository Git Spirit found, not only the one shown. */
   | { type: 'fetchAll' }
   /**
    * Which repositories have a branch or tag whose name, or a commit on their current branch whose

@@ -11,9 +11,9 @@ import { ReviewTab } from './review';
 import { Config, mapLimit, RepoSession, ReviewOpener, SessionHost } from './session';
 import { OpenCodeSink } from './opencode';
 
-const REPO_KEY = 'gitmetro.repo';
+const REPO_KEY = 'git-spirit.repo';
 /** What commit rows show, shared by every log tab of the workspace. */
-const LOG_VIEW_KEY = 'gitmetro.logView';
+const LOG_VIEW_KEY = 'git-spirit.logView';
 const DEFAULT_LOG_VIEW: LogViewOptions = { showHash: false, showMeta: true, showBody: false };
 /** Repositories starting at once in the background: each runs several git commands. */
 const SESSION_STARTS = 4;
@@ -49,10 +49,10 @@ function builtinView(s: BuiltinRepoState): { conflicts: number; changed: boolean
 
 /** Restore and cherry-pick act on a file version from a commit, not on the working copy or what is staged. */
 function notACommitVersion(action: 'restore' | 'cherry-pick'): void {
-  vscode.window.showInformationMessage(`GitMetro can only ${action} a file version from a commit: this side is the working copy or what is staged.`);
+  vscode.window.showInformationMessage(`Git Spirit can only ${action} a file version from a commit: this side is the working copy or what is staged.`);
 }
 
-/** A GitMetro webview: the side bar view or a log tab. */
+/** A Git Spirit webview: the side bar view or a log tab. */
 interface View {
   webview: vscode.Webview;
   mode: Mode;
@@ -90,7 +90,7 @@ interface BuiltinRepoState {
   readonly untrackedChanges?: readonly unknown[];
 }
 
-/** The part of VS Code's Git extension API GitMetro uses. */
+/** The part of VS Code's Git extension API Git Spirit uses. */
 interface BuiltinGit {
   readonly state: 'uninitialized' | 'initialized';
   readonly repositories: readonly { readonly rootUri: vscode.Uri; readonly state: BuiltinRepoState }[];
@@ -129,8 +129,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private fetchingAll = false;
   /** The repository search under way, per view: a newer query stops it. */
   private readonly repoSearches = new Map<vscode.Webview, AbortController>();
-  /** View → Output → GitMetro: what refreshed and why, and every git command that failed. */
-  readonly log = vscode.window.createOutputChannel('GitMetro', { log: true });
+  /** View → Output → Git Spirit: what refreshed and why, and every git command that failed. */
+  readonly log = vscode.window.createOutputChannel('Git Spirit', { log: true });
   /** One review tab for every view: the changes of the commits last selected in any of them. */
   private readonly reviewTab = new ReviewTab(this.log);
   /** Review comments on the uncommitted changes in the review tab, for the OpenCode chat, as Flat Review makes them. */
@@ -186,12 +186,12 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   onIndexChanged?: (root: string) => void;
 
   /** `refocus`: the review tab shows the files again, and the keyboard goes back there (a log view). */
-  async filesChanged(session: RepoSession, byGitMetro: boolean, refocus?: () => void): Promise<void> {
+  async filesChanged(session: RepoSession, byGitSpirit: boolean, refocus?: () => void): Promise<void> {
     this.onIndexChanged?.(session.root);
     void this.comments.repoChanged(session.root);
     void this.syncFileState();
-    // Staged, discarded or committed by GitMetro: the review tab shows the files as they are now.
-    if (byGitMetro && this.reviewTab.local === session.root) {
+    // Staged, discarded or committed by Git Spirit: the review tab shows the files as they are now.
+    if (byGitSpirit && this.reviewTab.local === session.root) {
       const since = this.reviewTab.mark();
       await session.reviewLocal(() => (_title, resources) => this.reviewTab.refresh(resources, since, refocus), () => {}, true).catch((e) => this.log.warn(`review: ${e instanceof Error ? e.message : e}`));
     }
@@ -218,8 +218,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private gitMissing(): void {
     if (this.gitMissingShown) return;
     this.gitMissingShown = true;
-    void vscode.window.showErrorMessage(`GitMetro: git was not found at "${this.gitBin()}". Install git, or set gitmetro.gitPath.`, 'Open Settings').then((b) => {
-      if (b) void vscode.commands.executeCommand('workbench.action.openSettings', 'gitmetro.gitPath');
+    void vscode.window.showErrorMessage(`Git Spirit: git was not found at "${this.gitBin()}". Install git, or set git-spirit.gitPath.`, 'Open Settings').then((b) => {
+      if (b) void vscode.commands.executeCommand('workbench.action.openSettings', 'git-spirit.gitPath');
     });
   }
 
@@ -240,20 +240,20 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   private actionsMessage(): ToView {
-    const underRepos = vscode.workspace.getConfiguration('gitmetro.githubActions').get<boolean>('showUnderRepositories', false);
+    const underRepos = vscode.workspace.getConfiguration('git-spirit.githubActions').get<boolean>('showUnderRepositories', false);
     return { type: 'actions', groups: this.actions.groups, underRepos };
   }
 
   /** OpenCode installed or removed: the menus offer a new chat in a repository, or stop. */
   private openCodeChanged(): void {
-    void vscode.commands.executeCommand('setContext', 'gitmetro.hasOpenCode', this.openCode.available());
+    void vscode.commands.executeCommand('setContext', 'git-spirit.hasOpenCode', this.openCode.available());
     for (const v of this.views.values()) v.webview.postMessage(this.settings());
   }
 
   /** Starts an OpenCode chat in a repository: the given one, or the one of a log tab in view. */
   async newOpenCodeChat(root?: string): Promise<void> {
     if (!this.openCode.available()) {
-      vscode.window.showInformationMessage('GitMetro: OpenCode is not installed.');
+      vscode.window.showInformationMessage('Git Spirit: OpenCode is not installed.');
       return;
     }
     const target = root ?? (await this.shownLogRepo());
@@ -328,12 +328,12 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   /**
-   * Fetches every repository GitMetro found, a few at a time, under one progress notification;
+   * Fetches every repository Git Spirit found, a few at a time, under one progress notification;
    * failures, and repositories left out because they were busy, are told once, at the end.
    */
   private async fetchAll(): Promise<void> {
     if (this.fetchingAll) {
-      vscode.window.setStatusBarMessage('GitMetro: Fetch All is still running', 3000);
+      vscode.window.setStatusBarMessage('Git Spirit: Fetch All is still running', 3000);
       return;
     }
     // Taken before anything is awaited: two quick clicks start one Fetch All.
@@ -386,8 +386,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       if (failed.length) {
         void vscode.window.showErrorMessage(`Fetch failed in ${names(failed.map((f) => f.root))}: ${readableGitError(failed[0].message)}`, 'Show Log').then((b) => b && this.log.show());
       }
-      if (busy.length) vscode.window.showInformationMessage(`GitMetro: not fetched, busy with another command: ${names(busy)}. Fetch again when it is done.`);
-      vscode.window.setStatusBarMessage(`GitMetro: fetched ${fetched} of ${roots.length} ${roots.length === 1 ? 'repository' : 'repositories'}${cancelled ? ' (cancelled)' : ''}`, 5000);
+      if (busy.length) vscode.window.showInformationMessage(`Git Spirit: not fetched, busy with another command: ${names(busy)}. Fetch again when it is done.`);
+      vscode.window.setStatusBarMessage(`Git Spirit: fetched ${fetched} of ${roots.length} ${roots.length === 1 ? 'repository' : 'repositories'}${cancelled ? ' (cancelled)' : ''}`, 5000);
     } finally {
       this.fetchingAll = false;
     }
@@ -395,16 +395,16 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   private configChanged(e: vscode.ConfigurationChangeEvent): void {
     this.actions.configChanged(e);
-    if (e.affectsConfiguration('gitmetro.githubActions.showUnderRepositories')) {
+    if (e.affectsConfiguration('git-spirit.githubActions.showUnderRepositories')) {
       for (const v of this.views.values()) if (v.mode === 'sidebar') v.reply(this.actionsMessage());
     }
-    if (e.affectsConfiguration('gitmetro.palette')) {
+    if (e.affectsConfiguration('git-spirit.palette')) {
       for (const v of this.views.values()) v.webview.postMessage(this.settings());
     }
-    if (e.affectsConfiguration('gitmetro.gitPath')) {
+    if (e.affectsConfiguration('git-spirit.gitPath')) {
       this.gitMissingShown = false;
       void this.rebuildSessions();
-    } else if (e.affectsConfiguration('gitmetro.pageSize') || e.affectsConfiguration('gitmetro.order')) {
+    } else if (e.affectsConfiguration('git-spirit.pageSize') || e.affectsConfiguration('git-spirit.order')) {
       for (const s of this.sessions.values()) if (this.visible(s)) void s.reloadLog();
     }
   }
@@ -420,7 +420,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   config(): Config {
-    const c = vscode.workspace.getConfiguration('gitmetro');
+    const c = vscode.workspace.getConfiguration('git-spirit');
     return {
       pageSize: Math.max(100, Number.isFinite(+c.get<number>('pageSize', 3000)) ? Math.floor(+c.get<number>('pageSize', 3000)) : 3000),
       order: c.get<'date' | 'topo'>('order', 'date'),
@@ -469,7 +469,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   /**
-   * A log tab's icon, on no background: GitMetro's mark, or the repository list's orange dot while the
+   * A log tab's icon, on no background: Git Spirit's mark, or the repository list's orange dot while the
    * repository has files not committed yet. One for light themes, one for dark.
    */
   private tabIcon(root: string): { light: vscode.Uri; dark: vscode.Uri } {
@@ -521,7 +521,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   /**
    * VS Code's Git extension, started if it hasn't yet; undefined when it is disabled. It finds
-   * repositories over time (scanning subfolders, a repository created later), so GitMetro
+   * repositories over time (scanning subfolders, a repository created later), so Git Spirit
    * follows its events rather than asking once at startup, when it may not have looked yet.
    */
   private async builtinGit(): Promise<BuiltinGit | undefined> {
@@ -550,7 +550,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       const root = norm(r.rootUri.fsPath);
       found.add(root);
       builtinRoots.add(root);
-      // VS Code's Git watches the working tree: its status changes tell GitMetro that files
+      // VS Code's Git watches the working tree: its status changes tell Git Spirit that files
       // were edited, so the uncommitted-changes row stays current.
       if (!this.followed.has(root)) this.followed.set(root, r.state.onDidChange(() => this.sessions.get(root)?.scheduleLocalRefresh(300, () => builtinView(r.state))));
     }
@@ -571,18 +571,18 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     }
     this.repos = [...new Set([...found, ...this.sessions.keys()])].sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
     // Views and menus only show where there is a repository to show.
-    void vscode.commands.executeCommand('setContext', 'gitmetro.hasRepo', this.repos.length > 0);
+    void vscode.commands.executeCommand('setContext', 'git-spirit.hasRepo', this.repos.length > 0);
     // The views use the inverse: before activation they must count as shown, or VS Code
     // won't restore the side bar on reload. And only "no repository" once VS Code's Git has
     // finished scanning, or the icon would vanish for a moment and close the side bar.
     const settled = !builtin || builtin.state === 'initialized';
     this.scanning = !settled;
     this.log.debug(`repositories: ${this.repos.length}${settled ? '' : ' (VS Code Git still scanning)'}`);
-    if (this.repos.length || settled) void vscode.commands.executeCommand('setContext', 'gitmetro.noRepo', this.repos.length === 0);
+    if (this.repos.length || settled) void vscode.commands.executeCommand('setContext', 'git-spirit.noRepo', this.repos.length === 0);
     this.onReposChanged?.(this.repos.length);
     const saved = this.ctx.workspaceState.get<string>(REPO_KEY);
     if (!this.active || !this.repos.includes(this.active)) this.active = (saved && this.repos.includes(saved) ? saved : undefined) ?? this.repoOfActiveEditor() ?? this.repos[0];
-    // Sessions (a watcher and a few git commands each) only once GitMetro is on screen: at
+    // Sessions (a watcher and a few git commands each) only once Git Spirit is on screen: at
     // startup the status bar just needs to know there is a repository. The repositories on screen
     // first; the rest (their branch and ahead/behind for the list) a few at a time, behind them.
     if (this.views.size) {
@@ -658,15 +658,15 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   // --------------------------------------------------------------- views
 
-  /** The side bar view (gitmetro.branches): the repositories and branches. */
+  /** The side bar view (git-spirit.branches): the repositories and branches. */
   resolveWebviewView(view: vscode.WebviewView): void {
     const v = this.attach(view.webview, () => view.visible, view.onDidChangeVisibility, view.onDidDispose, 'sidebar');
     v.focus = () => view.show(false);
     // The side bar is too narrow for the log: showing it can bring up the log tab too, when the
-    // user asks for it (gitmetro.openLogFromSidebar). By default it shows only the repositories
+    // user asks for it (git-spirit.openLogFromSidebar). By default it shows only the repositories
     // and branches, and the user picks what to open.
     const openLog = () => {
-      if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('gitmetro').get('openLogFromSidebar', false)) void this.openInEditor(undefined, true);
+      if (view.visible && !this.editors.size && vscode.workspace.getConfiguration('git-spirit').get('openLogFromSidebar', false)) void this.openInEditor(undefined, true);
     };
     openLog();
     const sub = view.onDidChangeVisibility(() => {
@@ -677,7 +677,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     view.onDidDispose(() => sub.dispose());
   }
 
-  /** A log tab's title: the repository's folder name and its branch, 'rsm-billing [main]'; the GitMetro icon marks the tab. */
+  /** A log tab's title: the repository's folder name and its branch, 'rsm-billing [main]'; the Git Spirit icon marks the tab. */
   private tabTitle(root: string): string {
     const s = this.sessions.get(root)?.summary;
     const where = s?.branch || (s?.head ? `detached ${s.head.slice(0, 7)}` : '');
@@ -693,7 +693,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     let target: string | undefined = (root && norm(root)) || this.repoOfActiveEditor() || this.active || this.repos[0];
     if (target && !this.repos.includes(target) && !(await this.allowed(target))) target = undefined;
     if (!target) {
-      vscode.window.showInformationMessage('GitMetro: no Git repository in this workspace.');
+      vscode.window.showInformationMessage('Git Spirit: no Git repository in this workspace.');
       return undefined;
     }
     const open = this.editors.get(target);
@@ -702,7 +702,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       return this.views.get(open.webview);
     }
     const dist = vscode.Uri.joinPath(this.ctx.extensionUri, 'dist');
-    const panel = vscode.window.createWebviewPanel('gitmetro.editor', this.tabTitle(target), { viewColumn: vscode.ViewColumn.Active, preserveFocus }, {
+    const panel = vscode.window.createWebviewPanel('git-spirit.editor', this.tabTitle(target), { viewColumn: vscode.ViewColumn.Active, preserveFocus }, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [dist],
@@ -733,7 +733,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return folders.find((w) => w.startsWith(root + path.sep)) ?? root;
   }
 
-  /** A repository root GitMetro may run git in: the top of a repository inside a workspace folder. */
+  /** A repository root Git Spirit may run git in: the top of a repository inside a workspace folder. */
   private async allowed(root: string): Promise<boolean> {
     const inside = (vscode.workspace.workspaceFolders ?? []).some((f) => {
       const w = norm(f.uri.fsPath);
@@ -804,7 +804,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const message = e instanceof Error ? e.message : String(e);
     this.log.error(message);
     if (/spawn .*ENOENT/.test(message)) return this.gitMissing();
-    vscode.window.showErrorMessage(`GitMetro: ${readableGitError(message)}`);
+    vscode.window.showErrorMessage(`Git Spirit: ${readableGitError(message)}`);
   }
 
   /** Where a diff should open: beside the log when the log is itself an editor tab, so it stays in view. */
@@ -950,7 +950,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const root = norm(top);
     if (!this.repos.includes(root)) {
       if (!(await this.allowed(root))) {
-        vscode.window.showInformationMessage('GitMetro only opens repositories inside the workspace.');
+        vscode.window.showInformationMessage('Git Spirit only opens repositories inside the workspace.');
         return undefined;
       }
       this.repos.push(root);
@@ -960,7 +960,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   /**
-   * The repository, revision and file of a file version GitMetro shows (a side of the review tab),
+   * The repository, revision and file of a file version Git Spirit shows (a side of the review tab),
    * when it belongs to a repository of this workspace.
    */
   private revisionOf(uri: vscode.Uri | undefined): { root: string; ref: string; file: string; change?: Change } | undefined {
@@ -1001,7 +1001,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const fromMenu = arg instanceof vscode.Uri && (arg.scheme === SCHEME || arg.scheme === 'file');
     const uri = fromMenu ? arg : this.reviewTab.active ? vscode.window.activeTextEditor?.document.uri : undefined;
     const found = root && uri && this.reviewTab.shows(uri) ? this.localSide(root, uri) : undefined;
-    if (!found && !quiet) vscode.window.showInformationMessage('GitMetro acts on the files of the review of uncommitted changes: right-click inside one of its diffs.');
+    if (!found && !quiet) vscode.window.showInformationMessage('Git Spirit acts on the files of the review of uncommitted changes: right-click inside one of its diffs.');
     return found;
   }
 
@@ -1052,7 +1052,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   /**
-   * gitmetro.fileState: the uncommitted state of the file in front in the review of uncommitted
+   * git-spirit.fileState: the uncommitted state of the file in front in the review of uncommitted
    * changes (staged, unstaged, partial, untracked, conflicted), for its title buttons.
    */
   private async syncFileState(): Promise<void> {
@@ -1064,7 +1064,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       const s = await this.sessions.get(f.root)?.git.fileState(f.file).catch(() => undefined);
       state = !s ? '' : s.conflicted ? 'conflicted' : s.staged && s.unstaged ? 'partial' : s.untracked ? 'untracked' : s.staged ? 'staged' : 'unstaged';
     }
-    if (run === this.fileStateRun) void vscode.commands.executeCommand('setContext', 'gitmetro.fileState', state);
+    if (run === this.fileStateRun) void vscode.commands.executeCommand('setContext', 'git-spirit.fileState', state);
   }
 
   /** Opens a file version from the review tab in an editor of its own; the working copy as it is. */
@@ -1135,14 +1135,14 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   async reload(): Promise<void> {
     await this.discover();
     if (!this.repos.length) {
-      vscode.window.showInformationMessage('GitMetro: no Git repository in this workspace.');
+      vscode.window.showInformationMessage('Git Spirit: no Git repository in this workspace.');
       return;
     }
     for (const v of this.views.values()) if (!v.session) await this.bind(v, v.fixedRoot ?? this.active);
     this.actions.refresh();
     await Promise.all([...this.sessions.values()].filter((s) => this.visible(s)).map((s) => s.reload()));
     // The repository list too (branch, ↑↓, the dot), a few at a time: without VS Code's Git, or
-    // with its auto refresh off, nothing else tells GitMetro about files edited there.
+    // with its auto refresh off, nothing else tells Git Spirit about files edited there.
     void mapLimit([...this.sessions.values()].filter((s) => !this.visible(s)), SESSION_STARTS, (s) => s.loadState().catch(() => undefined));
   }
 

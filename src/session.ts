@@ -9,7 +9,7 @@ import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } fr
 import { GraphLayout } from './graph';
 import type { Commit, FileChange, LogFilter, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from './protocol';
 
-export const FAVORITES_KEY = 'gitmetro.favorites';
+export const FAVORITES_KEY = 'git-spirit.favorites';
 /** For git commands given a single file: its path is a name, never a pattern or a magic pathspec. */
 const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: '1' };
 /** git runs at a time for an action on many commits. */
@@ -73,9 +73,9 @@ export interface SessionHost {
   repoProblem(session: RepoSession, message: string): void;
   /**
    * The uncommitted files may have changed (a status run finished): their diffs, which review
-   * comments are on, are read again. `byGitMetro`: a file was staged or discarded from GitMetro.
+   * comments are on, are read again. `byGitSpirit`: a file was staged or discarded from Git Spirit.
    */
-  filesChanged(session: RepoSession, byGitMetro: boolean): Promise<void>;
+  filesChanged(session: RepoSession, byGitSpirit: boolean): Promise<void>;
 }
 
 /**
@@ -138,7 +138,7 @@ export class RepoSession implements vscode.Disposable {
     this.post({ type: 'busy', busy: false });
     // The repository went away (.git deleted, folder moved): let the provider re-check.
     if (/not a git repository|no longer exists|ENOENT/.test(message)) this.host.repoProblem(this, message);
-    else vscode.window.showErrorMessage(`GitMetro (${this.name}): ${readableGitError(message)}`);
+    else vscode.window.showErrorMessage(`Git Spirit (${this.name}): ${readableGitError(message)}`);
   }
 
   /** Starts watching and loads the summary. */
@@ -184,7 +184,7 @@ export class RepoSession implements vscode.Disposable {
   private localTimer?: NodeJS.Timeout;
   /** Status runs started. Only the latest run's counts are kept: an older one finishing later can't overwrite them. */
   private statusRuns = 0;
-  /** The conflicts as of the last status run, to notice ones VS Code's Git sees before GitMetro's watchers do. */
+  /** The conflicts as of the last status run, to notice ones VS Code's Git sees before Git Spirit's watchers do. */
   private conflictsKey = '[]';
   private conflictCount = 0;
   /** It has files not committed yet: the dot by its name in the repository list. */
@@ -617,16 +617,16 @@ export class RepoSession implements vscode.Disposable {
     // Each line ends with its path after a tab: only this very path, in any conflict stage.
     const paths = (out: string) => out.split('\0').filter(Boolean).map((l) => l.slice(l.indexOf('\t') + 1));
     const gitlink = /^160000 /.test(index) || /^160000 /.test(head);
-    if ([...paths(index), ...paths(head)].some((p) => p !== file)) throw new Error(`${file} holds several files now; GitMetro stages one file at a time`);
+    if ([...paths(index), ...paths(head)].some((p) => p !== file)) throw new Error(`${file} holds several files now; Git Spirit stages one file at a time`);
     if (worktree && !gitlink && (await fs.lstat(path.join(this.root, file)).catch(() => undefined))?.isDirectory()) {
-      throw new Error(`${file} is a folder now; GitMetro stages one file at a time`);
+      throw new Error(`${file} is a folder now; Git Spirit stages one file at a time`);
     }
   }
 
   /** Runs a quick change to one uncommitted file, then shows the files as they are now. */
   private async fileAction(title: string, run: () => Promise<unknown>): Promise<void> {
     if (this.busy) {
-      vscode.window.setStatusBarMessage(`GitMetro: ${this.busy} is still running`, 3000);
+      vscode.window.setStatusBarMessage(`Git Spirit: ${this.busy} is still running`, 3000);
       return;
     }
     this.busy = title;
@@ -649,7 +649,7 @@ export class RepoSession implements vscode.Disposable {
     const git = this.git;
     // One command at a time per repository: a double-click on Push must not push twice.
     if (this.busy) {
-      vscode.window.setStatusBarMessage(`GitMetro: ${this.busy} is still running`, 3000);
+      vscode.window.setStatusBarMessage(`Git Spirit: ${this.busy} is still running`, 3000);
       return false;
     }
     this.busy = title;
@@ -666,7 +666,7 @@ export class RepoSession implements vscode.Disposable {
       return true;
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError') {
-        vscode.window.setStatusBarMessage(`GitMetro: ${title} cancelled`, 3000);
+        vscode.window.setStatusBarMessage(`Git Spirit: ${title} cancelled`, 3000);
         return false;
       }
       const msg = readableGitError(e instanceof Error ? e.message : String(e));
@@ -675,7 +675,7 @@ export class RepoSession implements vscode.Disposable {
       const op = await git.operation(branch);
       if (op?.conflicts.length) {
         vscode.window.showWarningMessage(`${title} stopped: ${op.conflicts.length} conflict${op.conflicts.length === 1 ? '' : 's'} to resolve. They are listed at the top of the Git log.`);
-        vscode.commands.executeCommand('gitmetro.openEditor', this.root);
+        vscode.commands.executeCommand('git-spirit.openEditor', this.root);
       } else if (/is now empty|nothing to commit/.test(msg) && op && op.kind !== 'conflicts') {
         // The change is already there: the only way on is to skip it.
         const skip = await vscode.window.showWarningMessage(`${title}: this commit changes nothing here, it is already applied.`, 'Skip It', 'Abort');
@@ -701,7 +701,7 @@ export class RepoSession implements vscode.Disposable {
   private async checkout(target: string, extra: string[] = []): Promise<boolean> {
     const git = this.git;
     if (this.busy) {
-      vscode.window.setStatusBarMessage(`GitMetro: ${this.busy} is still running`, 3000);
+      vscode.window.setStatusBarMessage(`Git Spirit: ${this.busy} is still running`, 3000);
       return false;
     }
     try {
@@ -722,7 +722,7 @@ export class RepoSession implements vscode.Disposable {
           'Force Checkout',
         );
         if (pick === 'Smart Checkout') {
-          if (!(await this.exec('Smart checkout', ['stash', 'push', '--include-untracked', '-m', `gitmetro smart checkout to ${target}`], { refreshLog: false }))) return false;
+          if (!(await this.exec('Smart checkout', ['stash', 'push', '--include-untracked', '-m', `git-spirit smart checkout to ${target}`], { refreshLog: false }))) return false;
           const ok = await this.exec(`Checkout ${target}`, ['checkout', ...extra, target, '--'], { refreshLog: false });
           if (!ok) {
             // Don't leave the user's work in the stash because the switch failed.
@@ -764,7 +764,7 @@ export class RepoSession implements vscode.Disposable {
   }
 
   private terminal(cmd: string): void {
-    const t = vscode.window.createTerminal({ name: 'Git', cwd: this.git.root });
+    const t = vscode.window.createTerminal({ name: 'Git Spirit', cwd: this.git.root });
     t.show();
     t.sendText(cmd);
   }
@@ -1018,7 +1018,7 @@ export class RepoSession implements vscode.Disposable {
       .filter((full) => full && full !== srcFull && full !== `${prefix}HEAD` && !others.some((o) => full.startsWith(o)));
     if (!candidates.length) return undefined;
     const defaultBranch = (await git.run(['symbolic-ref', '-q', `${prefix}HEAD`], { allowFail: true })).trim();
-    // One rev-list per branch: for-each-ref's ahead-behind needs git 2.41, GitMetro supports 2.24.
+    // One rev-list per branch: for-each-ref's ahead-behind needs git 2.41, Git Spirit supports 2.24.
     // A branch that went away meanwhile counts nothing and drops out.
     const counted = await mapLimit(candidates, GIT_PARALLEL, async (full) => {
       const [own, missing] = (await git.run(['rev-list', '--count', '--left-right', `${full}...${srcFull}`], { allowFail: true })).trim().split(/\s+/).map(Number);

@@ -117,9 +117,9 @@ export class BlameAnnotations implements vscode.Disposable {
         hover = new vscode.MarkdownString(undefined, true);
         if (fresh) hover.appendMarkdown('**Not committed yet**');
         else {
-          hover.isTrusted = { enabledCommands: ['gitmetro.revealCommit'] };
+          hover.isTrusted = { enabledCommands: ['git-spirit.revealCommit'] };
           const args = encodeURIComponent(JSON.stringify([root, c.hash]));
-          hover.appendMarkdown(`**${md(c.summary)}**\n\n${md(c.author)} · ${new Date(c.authorTime * 1000).toLocaleString()}\n\n\`${c.hash.slice(0, 8)}\` · [Show in GitMetro](command:gitmetro.revealCommit?${args})`);
+          hover.appendMarkdown(`**${md(c.summary)}**\n\n${md(c.author)} · ${new Date(c.authorTime * 1000).toLocaleString()}\n\n\`${c.hash.slice(0, 8)}\` · [Show in Git Spirit](command:git-spirit.revealCommit?${args})`);
         }
         hovers.set(c.hash, hover);
       }

@@ -1,8 +1,8 @@
 // End-to-end: installs the packaged extension into a throwaway VS Code profile, opens a
-// generated demo repository, and drives GitMetro the way a user would. Every step is
+// generated demo repository, and drives Git Spirit the way a user would. Every step is
 // checked against git itself. Linux/macOS with `code` on PATH.
 //
-//   npm run package && node test/e2e/run.mjs [gitmetro-x.y.z.vsix]
+//   npm run package && node test/e2e/run.mjs [git-spirit-x.y.z.vsix]
 import { execFileSync } from 'child_process';
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -10,14 +10,14 @@ import path from 'path';
 import { VSCode, waitFor } from './vscode.mjs';
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-const vsix = path.resolve(process.argv[2] || `gitmetro-${pkg.version}.vsix`);
+const vsix = path.resolve(process.argv[2] || `git-spirit-${pkg.version}.vsix`);
 if (!existsSync(vsix)) throw new Error(`${vsix} not found: run npm run package first`);
 
-const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'gitmetro-e2e-')));
+const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'git-spirit-e2e-')));
 // Keep the user's global git config (signing, hooks) away from the demo and from the extension under test.
 writeFileSync(path.join(root, 'gitconfig'), '[user]\n\tname = Ada Park\n\temail = ada@lumen.example\n');
 process.env.GIT_CONFIG_GLOBAL = path.join(root, 'gitconfig');
-const out = process.env.GITMETRO_E2E_OUT || path.join(root, 'shots');
+const out = process.env.GIT_SPIRIT_E2E_OUT || path.join(root, 'shots');
 const repo = path.join(root, 'demo');
 // The log tab is titled with the repository's folder name and its branch; logTab() finds it by the name.
 const LOG_TAB = path.basename(repo);
@@ -37,12 +37,12 @@ const settings = {
   'chat.disableAIFeatures': true,
   'window.dialogStyle': 'custom',
   // The walk-through starts from the log tab beside the branches; multi-root.mjs covers the default.
-  'gitmetro.openLogFromSidebar': true,
+  'git-spirit.openLogFromSidebar': true,
 };
 const vs = new VSCode(root);
 vs.install(vsix, settings);
 
-// Runs inside the GitMetro webview.
+// Runs inside the Git Spirit webview.
 const H = `(() => {
   // Commit rows only: the uncommitted-changes row has no data-i.
   const rows = () => [...document.querySelectorAll('#viewport .row[data-i]')];
@@ -93,7 +93,7 @@ const H = `(() => {
     },
     async toggleMeta() { document.getElementById('tView').click(); await menu('Author and Date'); return true; },
     async scrollToRow(i) { document.getElementById('list').scrollTop = i * rowH(); await frame(); return true; },
-    // Hovers a control (its icon, if it has one) and returns the hint that GitMetro draws.
+    // Hovers a control (its icon, if it has one) and returns the hint that Git Spirit draws.
     async tip(sel) {
       const el = document.querySelector(sel);
       (el.querySelector('svg') ?? el).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
@@ -201,28 +201,28 @@ try {
 
   let log, side;
 
-  await check('status bar shows the GitMetro mark', async () => {
+  await check('status bar shows the Git Spirit mark', async () => {
     const item = await waitFor(
-      () => vs.eval(`(() => { const i = [...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('GitMetro')); return i ? i.innerHTML : null; })()`),
+      () => vs.eval(`(() => { const i = [...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('Git Spirit')); return i ? i.innerHTML : null; })()`),
       { what: 'status bar item' },
     );
     ok(item.includes('codicon-source-control'), `status bar icon is not the Source Control mark: ${item.slice(0, 200)}`);
   });
 
-  await check('the Git view opens branches in the side bar and the log in an editor tab', async () => {
+  await check('the Git Spirit view opens branches in the side bar and the log in an editor tab', async () => {
     await vs.showSideView();
     side = await vs.webview('sidebar');
     ctxMode.set(side, 'sidebar');
     log = logCtx = await vs.webview('log');
     ctxMode.set(log, 'log');
-    ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro editor tab');
+    ok((await vs.logTabs()).includes(LOG_TAB), 'no Git Spirit editor tab');
     // Each shows its own half only: the log tab has no branch column, the side bar no log.
     const shown = (ctx) => vs.eval(`['.sidebar', '.log'].map((s) => getComputedStyle(document.querySelector(s)).display !== 'none')`, ctx);
     eq(await shown(side), [true, false], 'side bar view: branches only');
     eq(await shown(log), [false, true], 'log tab: the log only');
-    // The Git view starts in the Secondary Side Bar (a new profile has no layout of its own).
+    // The Git Spirit view starts in the Activity Bar (a new profile has no layout of its own).
     // Webviews float above the workbench, so look for the view's title or tab, not its iframe.
-    ok(await vs.eval(`[...document.querySelectorAll('.part.auxiliarybar .title-label h2, .part.auxiliarybar .action-label')].some((e) => /^Git\\b/.test(e.getAttribute('aria-label') || e.textContent || ''))`), 'the Git view is not in the Secondary Side Bar');
+    ok(await vs.eval(`[...document.querySelectorAll('.part.activitybar .action-label')].some((e) => /^Git Spirit\\b/.test(e.getAttribute('aria-label') || e.textContent || ''))`), 'the Git Spirit view is not in the Activity Bar');
   });
 
   await check('log lists every commit, newest first', async () => {
@@ -349,7 +349,7 @@ try {
     await sleep(900);
     await vs.key('Enter');
     await waitFor(async () => (await vs.editorTabs()).includes('queue.ts') && !(await vs.quickInputVisible()), { what: 'file opened' });
-    await vs.command('GitMetro: Show File History in GitMetro');
+    await vs.command('Git Spirit: Show File History in Git Spirit');
     log = logCtx = await vs.webview('log');
     ctxMode.set(log, 'log');
     const expected = git('log', '--format=%H', '--full-history', '--simplify-merges', '--branches', '--remotes', '--tags', 'HEAD', '--', 'src/sync/queue.ts').split('\n').length;
@@ -502,7 +502,7 @@ try {
   await check('palette setting switches the line colours live', async () => {
     const before = await gm(log, 'lineColors()');
     const s = JSON.parse(readFileSync(path.join(vs.ud, 'User', 'settings.json'), 'utf8'));
-    s['gitmetro.palette'] = 'atom';
+    s['git-spirit.palette'] = 'atom';
     writeFileSync(path.join(vs.ud, 'User', 'settings.json'), JSON.stringify(s, null, 2));
     await waitFor(async () => (await gm(log, 'palette()')) === 'atom', { what: 'palette applied' });
     const after = await gm(log, 'lineColors()');
@@ -513,16 +513,16 @@ try {
     await vs.command('View: Close All Editors');
     // The exported patch and the aborted merge editor are unsaved: don't keep either.
     for (let i = 0; i < 4; i++) if (!(await vs.dialogButton("Don't Save", 2500).catch(() => false))) break;
-    await vs.eval(`[...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('GitMetro')).querySelector('a, .statusbar-item-label').click()`);
+    await vs.eval(`[...document.querySelectorAll('.statusbar-item')].find((e) => e.textContent.includes('Git Spirit')).querySelector('a, .statusbar-item-label').click()`);
     await vs.webview('log');
-    ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro tab');
+    ok((await vs.logTabs()).includes(LOG_TAB), 'no Git Spirit tab');
   });
 
   await check('Open Git Log opens the log tab', async () => {
     await vs.closeTab((await vs.editorTabs()).find((t) => t.replace(/ \[[^\]]*\]$/, '') === LOG_TAB));
-    await vs.command('GitMetro: Open Git Log');
+    await vs.command('Git Spirit: Open Git Log');
     await vs.webview('log');
-    ok((await vs.logTabs()).includes(LOG_TAB), 'no GitMetro tab');
+    ok((await vs.logTabs()).includes(LOG_TAB), 'no Git Spirit tab');
   });
 
   await check('blame annotations show who wrote each line', async () => {
@@ -532,7 +532,7 @@ try {
     await sleep(900);
     await vs.key('Enter');
     await waitFor(async () => (await vs.editorTabs()).includes('queue.ts') && !(await vs.quickInputVisible()), { what: 'file opened' });
-    await vs.command('GitMetro: Toggle Blame Annotations');
+    await vs.command('Git Spirit: Toggle Blame Annotations');
     const author = git('log', '-1', '--format=%an', '--', 'src/sync/queue.ts');
     // Decorations draw their text with CSS `content:`, so look in the stylesheets, not the DOM.
     await waitFor(async () => (await vs.eval(`[...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch { return []; } }).join(' ')`)).replace(/\\a0|\u00a0/g, ' ').includes(author.slice(0, 13)), { what: `${author} in the annotations` });
@@ -540,7 +540,7 @@ try {
 
   await check('history of the line under the cursor', async () => {
     await vs.showTab('queue.ts');
-    await vs.command('GitMetro: Show History for Selection in GitMetro');
+    await vs.command('Git Spirit: Show History for Selection in Git Spirit');
     log = logCtx = await vs.webview('log');
     ctxMode.set(log, 'log');
     const expected = git('log', '-L1,1:src/sync/queue.ts', '--no-patch', '--format=%H', 'HEAD').split('\n').filter(Boolean).length;
@@ -554,19 +554,19 @@ try {
     eq(errors, [], 'error notifications');
   });
 
-  await check('no uncaught errors in the GitMetro webviews', async () => {
-    const own = vs.pageErrors.filter((e) => /webview\.js|gitmetro/i.test(e) || !/vscode-file|workbench/.test(e));
+  await check('no uncaught errors in the Git Spirit webviews', async () => {
+    const own = vs.pageErrors.filter((e) => /webview\.js|git[- ]spirit/i.test(e) || !/vscode-file|workbench/.test(e));
     eq(own, [], 'webview errors');
   });
 
-  await check('no errors from GitMetro in the extension host log', async () => {
+  await check('no errors from Git Spirit in the extension host log', async () => {
     const logs = path.join(vs.ud, 'logs');
     const lines = [];
     const walk = (d) => {
       for (const f of readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, f.name);
         if (f.isDirectory()) walk(p);
-        else if (f.name.endsWith('.log')) for (const l of readFileSync(p, 'utf8').split('\n')) if (/\[error\]/.test(l) && /gitmetro/i.test(l)) lines.push(l);
+        else if (f.name.endsWith('.log')) for (const l of readFileSync(p, 'utf8').split('\n')) if (/\[error\]/.test(l) && /git[- ]spirit/i.test(l)) lines.push(l);
       }
     };
     walk(logs);
@@ -580,6 +580,6 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
-if (!failed.length && !process.env.GITMETRO_E2E_OUT) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+if (!failed.length && !process.env.GIT_SPIRIT_E2E_OUT) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 console.log(`\n${results.length - failed.length}/${results.length} passed${failed.length ? `, ${failed.length} failed` : ''}. Screenshots: ${out}`);
 process.exit(failed.length ? 1 : 0);

@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { Git, INDEX, isSafeRev } from './git';
 
-export const SCHEME = 'gitmetro';
+export const SCHEME = 'git-spirit';
 /** Stands for the working tree on the right-hand side of a diff. */
 export const WORKTREE = 'WORKTREE';
 
@@ -50,7 +50,7 @@ function ownPath(root: string, file: string, layer?: unknown): string {
   return path.join(`${path.resolve(root)} (staged)`, path.dirname(file), `[staged] ${path.basename(file)}`);
 }
 
-/** A file version's repository, revision, file and raw query, read from a URI GitMetro made. */
+/** A file version's repository, revision, file and raw query, read from a URI Git Spirit made. */
 export interface Revision {
   root: string;
   ref: string;

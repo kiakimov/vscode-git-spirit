@@ -10,7 +10,7 @@ import Module, { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 import { testRepo } from './fixture.mjs';
 const SOURCE = testRepo();
-const tmp = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'gitmetro-')));
+const tmp = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'git-spirit-')));
 const repo = path.join(tmp, 'repo');
 execFileSync('git', ['clone', '-q', SOURCE, repo]);
 const g = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
@@ -31,18 +31,18 @@ const ctx = {
   workspaceState: { get: (k) => store.get(k), update: (k, v) => (store.set(k, v), Promise.resolve()) },
 };
 activate(ctx);
-const provider = globalThis.__providers['gitmetro.branches'];
-const content = globalThis.__providers['gitmetro'];
+const provider = globalThis.__providers['git-spirit.branches'];
+const content = globalThis.__providers['git-spirit'];
 let msgs = [];
 // The side bar view: most tests talk to the host through it (send() without a view goes to the first one).
 const webview = { options: {}, html: '', cspSource: 'vscode-resource:', asWebviewUri: (u) => u, postMessage: (m) => msgs.push(m), onDidReceiveMessage: () => ({ dispose() {} }) };
-provider.resolveWebviewView({ viewType: 'gitmetro.branches', title: 'Branches', webview, visible: true, show() {}, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
-/** The title and files GitMetro last showed in the review tab. */
+provider.resolveWebviewView({ viewType: 'git-spirit.branches', title: 'Branches', webview, visible: true, show() {}, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: () => ({ dispose() {} }) });
+/** The title and files Git Spirit last showed in the review tab. */
 const reviewed = () => globalThis.__changes;
 const query = (u) => JSON.parse(u.query);
 /** The right side of a file in the review tab: a version, and the change that led to it. */
 const changeUri = (ref, file, base, renamedFrom) =>
-  vscode.Uri.from({ scheme: 'gitmetro', path: '/' + file, query: JSON.stringify({ root: repo, ref, change: { base, ...(renamedFrom ? { renamedFrom } : {}) } }) });
+  vscode.Uri.from({ scheme: 'git-spirit', path: '/' + file, query: JSON.stringify({ root: repo, ref, change: { base, ...(renamedFrom ? { renamedFrom } : {}) } }) });
 
 /**
  * Runs `fn` with `repo`'s log tab open and loaded, as the user opens it: what only a shown log
@@ -51,7 +51,7 @@ const changeUri = (ref, file, base, renamedFrom) =>
  */
 async function withLogTab(fn) {
   const opened = !provider.editors.has(repo);
-  const tab = await globalThis.__commands['gitmetro.openEditor'](repo);
+  const tab = await globalThis.__commands['git-spirit.openEditor'](repo);
   try {
     await provider.onMessage({ type: 'ready' }, tab.webview);
     await fn(tab.webview.sent);
@@ -121,18 +121,18 @@ test('what commit rows show is one choice for every view, kept for the workspace
     await provider.onMessage({ type: 'setViewOptions', view }, webview);
     eq(last('settings').view, view, 'the view that changed it');
     eq(lastIn(sent, 'settings').view, view, 'and the log tab');
-    eq(store.get('gitmetro.logView'), view, 'kept in the workspace state');
+    eq(store.get('git-spirit.logView'), view, 'kept in the workspace state');
     // What a webview sends is untrusted: anything but three booleans changes nothing.
     sent.length = 0;
     await provider.onMessage({ type: 'setViewOptions', view: { showHash: 'yes', showMeta: true, showBody: true } }, webview);
     await provider.onMessage({ type: 'setViewOptions', view: null }, webview);
     eq(lastIn(sent, 'settings'), undefined, 'nothing sent');
-    eq(store.get('gitmetro.logView'), view, 'nothing kept');
+    eq(store.get('git-spirit.logView'), view, 'nothing kept');
     msgs = [];
     await provider.onMessage({ type: 'ready' }, webview);
     eq(last('settings').view, view, 'a view that loads later starts with it');
   });
-  store.delete('gitmetro.logView');
+  store.delete('git-spirit.logView');
 });
 
 test('reviewing a merge shows its changes against the first parent', async () => {
@@ -181,15 +181,15 @@ test('text, user and path filters', async () => {
 test('new branch from a commit, checkout back, delete', async () => {
   const base = g('symbolic-ref', '--short', 'HEAD');
   const at = g('rev-parse', 'HEAD~3');
-  answer('gitmetro-test');
+  answer('git-spirit-test');
   await send({ type: 'commitAction', action: 'newBranch', hashes: [at] });
-  assert.equal(g('symbolic-ref', '--short', 'HEAD'), 'gitmetro-test');
+  assert.equal(g('symbolic-ref', '--short', 'HEAD'), 'git-spirit-test');
   assert.equal(g('rev-parse', 'HEAD'), at);
   await send({ type: 'refAction', action: 'checkout', ref: `refs/heads/${base}` });
   assert.equal(g('symbolic-ref', '--short', 'HEAD'), base);
   answer('Delete');
-  await send({ type: 'refAction', action: 'delete', ref: 'refs/heads/gitmetro-test' });
-  assert.equal(g('branch', '--list', 'gitmetro-test'), '');
+  await send({ type: 'refAction', action: 'delete', ref: 'refs/heads/git-spirit-test' });
+  assert.equal(g('branch', '--list', 'git-spirit-test'), '');
 });
 
 test('remote branch checkout creates a tracking branch', async () => {
@@ -205,11 +205,11 @@ test('remote branch checkout creates a tracking branch', async () => {
 test('smart checkout keeps local changes', async () => {
   const head = g('rev-parse', 'HEAD');
   const file = g('diff', '--name-only', 'HEAD~1', 'HEAD').split('\n')[0];
-  g('branch', 'gitmetro-old', 'HEAD~1');
+  g('branch', 'git-spirit-old', 'HEAD~1');
   appendFileSync(path.join(repo, file), '\n// local edit\n');
   answer('Smart Checkout');
-  await send({ type: 'refAction', action: 'checkout', ref: 'refs/heads/gitmetro-old' });
-  assert.equal(g('symbolic-ref', '--short', 'HEAD'), 'gitmetro-old');
+  await send({ type: 'refAction', action: 'checkout', ref: 'refs/heads/git-spirit-old' });
+  assert.equal(g('symbolic-ref', '--short', 'HEAD'), 'git-spirit-old');
   assert.match(readFileSync(path.join(repo, file), 'utf8'), /local edit/);
   // If the edit clashes with the target, the pop leaves conflicts for the banner instead of failing.
   await send({ type: 'refresh' });
@@ -241,12 +241,12 @@ test('commit actions: copy, cherry-pick, revert, hard reset, tag', async () => {
   answer(2, 'Reset');
   await send({ type: 'commitAction', action: 'reset', hashes: [start] });
   assert.equal(g('rev-parse', 'HEAD'), start);
-  answer('v-gitmetro');
+  answer('v-git-spirit');
   await send({ type: 'commitAction', action: 'newTag', hashes: [start] });
-  assert.equal(g('rev-parse', 'v-gitmetro^{commit}'), start);
+  assert.equal(g('rev-parse', 'v-git-spirit^{commit}'), start);
   answer('Delete');
-  await send({ type: 'refAction', action: 'delete', ref: 'refs/tags/v-gitmetro' });
-  assert.equal(g('tag', '-l', 'v-gitmetro'), '');
+  await send({ type: 'refAction', action: 'delete', ref: 'refs/tags/v-git-spirit' });
+  assert.equal(g('tag', '-l', 'v-git-spirit'), '');
 });
 
 test('Fetch Tags (Force) replaces a local tag that differs, and only tags; a tag is deleted here and on the remote at once', async () => {
@@ -426,7 +426,7 @@ test('a pull request goes into the branch it most likely started from, or into t
   }
 });
 
-test("a repository's menu and the log toolbar select its folder in the Explorer view, only for a repository GitMetro shows", async () => {
+test("a repository's menu and the log toolbar select its folder in the Explorer view, only for a repository Git Spirit shows", async () => {
   const mk = (dir) => {
     execFileSync('git', ['init', '-q', '-b', 'main', dir]);
     mkdirSync(path.join(dir, 'pkg'), { recursive: true });
@@ -447,9 +447,9 @@ test("a repository's menu and the log toolbar select its folder in the Explorer 
     const from = vlog.length;
     await send({ type: 'revealRepo', root: other });
     await send({ type: 'revealRepo', root: outer });
-    await send({ type: 'revealRepo', root: tmp }); // not a repository GitMetro shows
+    await send({ type: 'revealRepo', root: tmp }); // not a repository Git Spirit shows
     // The log toolbar's button: the repository of its own tab, not the side bar's.
-    tab = await globalThis.__commands['gitmetro.openEditor'](other);
+    tab = await globalThis.__commands['git-spirit.openEditor'](other);
     await provider.onMessage({ type: 'ready' }, tab.webview);
     await provider.onMessage({ type: 'revealRepo' }, tab.webview);
     eq(reveals(from), [`file:${other}`, `file:${path.join(outer, 'pkg')}`, `file:${other}`]);
@@ -647,8 +647,8 @@ test("the review tab's collapse/expand toggle runs VS Code's own commands, on th
   const before = vlog.length;
   // The toolbar's arguments: the editor's resource and its group.
   const uri = vscode.Uri.parse('multi-diff-editor:/review');
-  await globalThis.__commands['gitmetro.collapseAllDiffs'](uri, { groupId: 2 });
-  await globalThis.__commands['gitmetro.expandAllDiffs'](uri, { groupId: 2 });
+  await globalThis.__commands['git-spirit.collapseAllDiffs'](uri, { groupId: 2 });
+  await globalThis.__commands['git-spirit.expandAllDiffs'](uri, { groupId: 2 });
   eq(vlog.slice(before).filter(([k]) => k === 'command'), [
     ['command', 'multiDiffEditor.collapseAll', String(uri), '{"groupId":2}'],
     ['command', 'multiDiffEditor.expandAll', String(uri), '{"groupId":2}'],
@@ -658,15 +658,15 @@ test("the review tab's collapse/expand toggle runs VS Code's own commands, on th
 test("the review tab's wrap button sets the user's diffEditor.wordWrap, never the workspace's", async () => {
   const config = () => vlog.filter(([k]) => k === 'config').map(([, ...a]) => a);
   const before = config().length;
-  await globalThis.__commands['gitmetro.wrapDiffLines']();
-  await globalThis.__commands['gitmetro.unwrapDiffLines']();
+  await globalThis.__commands['git-spirit.wrapDiffLines']();
+  await globalThis.__commands['git-spirit.unwrapDiffLines']();
   eq(config().slice(before), [
     ['diffEditor.wordWrap', 'on', vscode.ConfigurationTarget.Global],
     ['diffEditor.wordWrap', 'off', vscode.ConfigurationTarget.Global],
   ]);
   // A workspace's own value wins over the user's: the project's setting is left alone, and said so.
   globalThis.__workspaceConfig = { 'diffEditor.wordWrap': 'off' };
-  await globalThis.__commands['gitmetro.wrapDiffLines']();
+  await globalThis.__commands['git-spirit.wrapDiffLines']();
   delete globalThis.__workspaceConfig;
   delete globalThis.__config['diffEditor.wordWrap'];
   eq(config().length, before + 2, 'nothing written');
@@ -753,29 +753,29 @@ test('merge conflict: mark resolved warns on markers, abort restores', async () 
 });
 
 test('crafted revision URIs and webview messages are refused', async () => {
-  const evil = vscode.Uri.from({ scheme: 'gitmetro', path: '/x', query: JSON.stringify({ root: repo, ref: '--output=/tmp/gitmetro-pwned' }) });
+  const evil = vscode.Uri.from({ scheme: 'git-spirit', path: '/x', query: JSON.stringify({ root: repo, ref: '--output=/tmp/git-spirit-pwned' }) });
   assert.equal(await content.provideTextDocumentContent(evil), '');
-  const outside = vscode.Uri.from({ scheme: 'gitmetro', path: '/etc/passwd', query: JSON.stringify({ root: '/', ref: 'HEAD' }) });
+  const outside = vscode.Uri.from({ scheme: 'git-spirit', path: '/etc/passwd', query: JSON.stringify({ root: '/', ref: 'HEAD' }) });
   assert.equal(await content.provideTextDocumentContent(outside), '');
   await assert.rejects(provider.onMessage({ type: 'review', hashes: ['--output=/tmp/x'] }));
   // A URI showing one file but naming another in its query: nothing is served, nothing applied.
   const head = g('rev-parse', 'HEAD');
   const [shownFile, otherFile] = g('ls-files').split('\n');
-  const swapped = vscode.Uri.file(path.join(repo, shownFile)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: head, file: otherFile, change: { base: 'HEAD~1' } }) });
+  const swapped = vscode.Uri.file(path.join(repo, shownFile)).with({ scheme: 'git-spirit', query: JSON.stringify({ root: repo, ref: head, file: otherFile, change: { base: 'HEAD~1' } }) });
   eq(await content.provideTextDocumentContent(swapped), '');
   vlog.length = 0;
-  await globalThis.__commands['gitmetro.cherryPickFile'](swapped);
+  await globalThis.__commands['git-spirit.cherryPickFile'](swapped);
   ok(!vlog.some((l) => l[0] === 'progress'), 'a URI that names another file than it shows runs nothing');
-  const back = vscode.Uri.from({ scheme: 'gitmetro', path: '/x', query: JSON.stringify({ root: repo, ref: head, file: '..\\..\\etc\\passwd' }) });
+  const back = vscode.Uri.from({ scheme: 'git-spirit', path: '/x', query: JSON.stringify({ root: repo, ref: head, file: '..\\..\\etc\\passwd' }) });
   eq(await content.provideTextDocumentContent(back), '', 'a .. with a backslash is refused too');
   mkdirSync(path.join(repo, 'not-a-root'), { recursive: true });
-  const inner = vscode.Uri.file(path.join(repo, 'not-a-root', shownFile)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: path.join(repo, 'not-a-root'), ref: head, file: shownFile }) });
+  const inner = vscode.Uri.file(path.join(repo, 'not-a-root', shownFile)).with({ scheme: 'git-spirit', query: JSON.stringify({ root: path.join(repo, 'not-a-root'), ref: head, file: shownFile }) });
   eq(await content.provideTextDocumentContent(inner), '', 'a folder inside the repository is not a root: git would read the file of the top folder');
   rmSync(path.join(repo, 'not-a-root'), { recursive: true, force: true });
   vlog.length = 0;
-  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri('HEAD', 'README.md', '--output=/tmp/gitmetro-pwned'));
+  await globalThis.__commands['git-spirit.cherryPickFile'](changeUri('HEAD', 'README.md', '--output=/tmp/git-spirit-pwned'));
   ok(!vlog.some((l) => l[0] === 'progress'), 'a crafted base runs no git command');
-  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri('HEAD', '../../etc/passwd', 'HEAD~1'));
+  await globalThis.__commands['git-spirit.cherryPickFile'](changeUri('HEAD', '../../etc/passwd', 'HEAD~1'));
   ok(!vlog.some((l) => l[0] === 'progress'), 'a path outside the repository runs no git command');
   await assert.rejects(provider.onMessage({ type: 'fileCounts', hashes: ['--output=/tmp/x'] }));
   await assert.rejects(provider.onMessage({ type: 'setFilter', filter: { branches: ['--exec=touch /tmp/x'] } }));
@@ -783,7 +783,7 @@ test('crafted revision URIs and webview messages are refused', async () => {
 
 test('the log also opens as an editor tab; views of the same repository share its log', async () => {
   await send({ type: 'setFilter', filter: { authors: ['Nobody Atall'] } });
-  await globalThis.__commands['gitmetro.openEditor']();
+  await globalThis.__commands['git-spirit.openEditor']();
   const panel = globalThis.__panel;
   assert.match(panel.webview.html, /Content-Security-Policy/);
   assert.match(panel.webview.html, /data-mode="log"/, 'a log tab shows the log only');
@@ -812,12 +812,12 @@ test('several repositories: one session each, a log tab per repository', async (
   for (let i = 0; i < 100 && !(entry = last('repos').repos.find((r) => r.root === second && r.branch)); i++) await new Promise((r) => setTimeout(r, 20));
   eq([entry?.name, entry?.branch], ['second', 'main']);
   // Each repository's log tab shows only its own commits.
-  await globalThis.__commands['gitmetro.openEditor'](second);
+  await globalThis.__commands['git-spirit.openEditor'](second);
   const tab2 = globalThis.__panel;
   await provider.onMessage({ type: 'ready' }, tab2.webview);
   eq(tab2.title, 'second [main]', 'the repository and its branch');
   eq(tab2.webview.sent.filter((m) => m.type === 'log').pop().rows.map((r) => r.subject), ['only commit in second']);
-  await globalThis.__commands['gitmetro.openEditor'](repo);
+  await globalThis.__commands['git-spirit.openEditor'](repo);
   const tab1 = globalThis.__panel;
   assert.notEqual(tab1, tab2, 'a second tab, not the same one');
   await provider.onMessage({ type: 'ready' }, tab1.webview);
@@ -868,23 +868,23 @@ test('with OpenCode installed, a repository in the list and a log tab in view st
     eq(chats(from), [chat(second)], 'the repository clicked');
     from = vlog.length;
     await send({ type: 'openCodeChat', root: tmp });
-    eq(chats(from), [], 'only a repository GitMetro shows');
+    eq(chats(from), [], 'only a repository Git Spirit shows');
     // The "…" menu: the log tab in view, whichever editor group is active.
-    await globalThis.__commands['gitmetro.openEditor'](repo);
+    await globalThis.__commands['git-spirit.openEditor'](repo);
     const tab1 = globalThis.__panel;
     tab1.visible = false;
     from = vlog.length;
-    await globalThis.__commands['gitmetro.newOpenCodeChat']();
+    await globalThis.__commands['git-spirit.newOpenCodeChat']();
     eq(chats(from), [], 'no log tab in view');
     tab1.visible = true;
-    await globalThis.__commands['gitmetro.newOpenCodeChat']();
+    await globalThis.__commands['git-spirit.newOpenCodeChat']();
     eq(chats(from), [chat(repo)], "the log tab's repository");
     // Two log tabs in view: the menu does not tell which, so the user picks.
-    await globalThis.__commands['gitmetro.openEditor'](second);
+    await globalThis.__commands['git-spirit.openEditor'](second);
     const tab2 = globalThis.__panel;
     from = vlog.length;
     answer(1);
-    await globalThis.__commands['gitmetro.newOpenCodeChat']();
+    await globalThis.__commands['git-spirit.newOpenCodeChat']();
     eq(chats(from), [chat(second)], 'the repository picked');
     tab1.dispose();
     tab2.dispose();
@@ -896,7 +896,7 @@ test('with OpenCode installed, a repository in the list and a log tab in view st
   eq(last('settings').openCode, false, 'without OpenCode, no chat in the menu');
   const from = vlog.length;
   await send({ type: 'openCodeChat', root: repo });
-  eq(vlog.slice(from), [['info', 'GitMetro: OpenCode is not installed.']]);
+  eq(vlog.slice(from), [['info', 'Git Spirit: OpenCode is not installed.']]);
 });
 
 /**
@@ -972,8 +972,8 @@ test('Fetch All fetches every repository with a remote, once per shared git dire
     ok(!calls.includes(e) && !provider.sessions.has(e), 'the repository that left the workspace: no fetch, no new session');
     const seen = vlog.slice(from);
     eq(seen.filter((l) => l[0] === 'progress'), [['progress', 'Fetching 6 repositories']], 'one progress for all');
-    ok(seen.some((l) => l[0] === 'status' && l[1] === 'GitMetro: Fetch All is still running'), 'the second click waits');
-    ok(seen.some((l) => l[0] === 'status' && l[1] === 'GitMetro: fetched 4 of 6 repositories'), 'repo, fa-a with its worktree and fa-b; not fa-c (no remote) nor fa-e');
+    ok(seen.some((l) => l[0] === 'status' && l[1] === 'Git Spirit: Fetch All is still running'), 'the second click waits');
+    ok(seen.some((l) => l[0] === 'status' && l[1] === 'Git Spirit: fetched 4 of 6 repositories'), 'repo, fa-a with its worktree and fa-b; not fa-c (no remote) nor fa-e');
     eq(seen.filter((l) => l[0] === 'info' || l[0] === 'error'), [], 'no message about the repository without a remote');
   });
 });
@@ -995,7 +995,7 @@ test('Fetch All names busy repositories and failures once, and stops when cancel
     const errors = seen.filter((l) => l[0] === 'error');
     eq(errors.length, 1, 'one message for the failures');
     assert.match(errors[0][1], /^Fetch failed in fa-a, fa-d: /, 'the repository and its worktree');
-    eq(seen.filter((l) => l[0] === 'info'), [['info', 'GitMetro: not fetched, busy with another command: fa-b. Fetch again when it is done.']]);
+    eq(seen.filter((l) => l[0] === 'info'), [['info', 'Git Spirit: not fetched, busy with another command: fa-b. Fetch again when it is done.']]);
 
     // Cancelled before any repository's turn: none is fetched.
     const ref = trackingRef(b);
@@ -1010,7 +1010,7 @@ test('Fetch All names busy repositories and failures once, and stops when cancel
     }
     seen = vlog.slice(from);
     ok(!hasRef(b, ref), 'nothing fetched');
-    ok(seen.some((l) => l[0] === 'status' && /^GitMetro: fetched 0 of \d+ repositories \(cancelled\)$/.test(l[1])), 'said so');
+    ok(seen.some((l) => l[0] === 'status' && /^Git Spirit: fetched 0 of \d+ repositories \(cancelled\)$/.test(l[1])), 'said so');
     await provider.onMessage({ type: 'fetchAll' });
     ok(hasRef(b, ref), 'the next Fetch All brings it back');
   });
@@ -1026,7 +1026,7 @@ test('diffs work when the workspace is opened through a symlink', async () => {
   const saved = vscode.workspace.workspaceFolders;
   vscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file(link) }];
   const file = g('ls-files').split('\n')[0];
-  const uri = vscode.Uri.from({ scheme: 'gitmetro', path: '/' + file, query: JSON.stringify({ root: repo, ref: 'HEAD' }) });
+  const uri = vscode.Uri.from({ scheme: 'git-spirit', path: '/' + file, query: JSON.stringify({ root: repo, ref: 'HEAD' }) });
   assert.equal(await content.provideTextDocumentContent(uri), g('show', `HEAD:${file}`) + '\n');
   vscode.workspace.workspaceFolders = saved;
 });
@@ -1036,7 +1036,7 @@ test('side bar view: showing it shows only the branches; a click on a branch ope
     const webview = { options: {}, html: '', cspSource: '', asWebviewUri: (u) => u, sent: [], postMessage(m) { this.sent.push(m); }, onDidReceiveMessage: () => ({ dispose() {} }) };
     // Closed at the end, so the view leaves the provider and later tests don't post to it.
     const disposed = new vscode.EventEmitter();
-    return { viewType: 'gitmetro.branches', title: 'Branches', webview, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: disposed.event, dispose: () => disposed.fire() };
+    return { viewType: 'git-spirit.branches', title: 'Branches', webview, visible: true, onDidChangeVisibility: () => ({ dispose() {} }), onDidDispose: disposed.event, dispose: () => disposed.fire() };
   };
   // Asked for in the settings: the log tab comes up with the side bar, as before.
   globalThis.__panel = undefined;
@@ -1061,7 +1061,7 @@ test('side bar view: showing it shows only the branches; a click on a branch ope
   eq(globalThis.__panel, undefined, 'by default no log tab: the user picks what to open');
   await provider.onMessage({ type: 'ready' }, side);
   eq(globalThis.__panel, undefined, 'not once the view is loaded either');
-  // The view keeps its own title: VS Code shows it as the container's, "Git".
+  // The view keeps its own title: VS Code shows it as the container's, "Git Spirit".
   const initialTitle = view.title;
   const titleStays = async (what) => {
     await new Promise((r) => setTimeout(r, 200));
@@ -1109,7 +1109,7 @@ test('side bar view: showing it shows only the branches; a click on a branch ope
 });
 
 test('the review tab opens right of the log tab; from the side bar view, in the active editor group', async () => {
-  await globalThis.__commands['gitmetro.openEditor']();
+  await globalThis.__commands['git-spirit.openEditor']();
   const panel = globalThis.__panel;
   panel.viewColumn = 1;
   let refocused = 0;
@@ -1144,7 +1144,7 @@ test('the review tab loads many file versions a few at a time', async () => {
     return p;
   };
   try {
-    const texts = await Promise.all(files.map((f) => content.provideTextDocumentContent(vscode.Uri.from({ scheme: 'gitmetro', path: '/' + f, query: JSON.stringify({ root: repo, ref: head }) }))));
+    const texts = await Promise.all(files.map((f) => content.provideTextDocumentContent(vscode.Uri.from({ scheme: 'git-spirit', path: '/' + f, query: JSON.stringify({ root: repo, ref: head }) }))));
     eq(texts.map((t, i) => t === g('show', `${head}:${files[i]}`) + '\n' || t.startsWith('Binary file')).every(Boolean), true);
   } finally {
     cp.spawn = original;
@@ -1162,7 +1162,7 @@ test('file versions VS Code no longer wants are not loaded', async () => {
   const cancelled = { isCancellationRequested: true };
   try {
     // The first six take the free slots before anything is cancelled; the rest wait, and are.
-    const asked = files.map((f, i) => content.provideTextDocumentContent(vscode.Uri.from({ scheme: 'gitmetro', path: '/' + f, query: JSON.stringify({ root: repo, ref: head }) }), i < 6 ? undefined : cancelled));
+    const asked = files.map((f, i) => content.provideTextDocumentContent(vscode.Uri.from({ scheme: 'git-spirit', path: '/' + f, query: JSON.stringify({ root: repo, ref: head }) }), i < 6 ? undefined : cancelled));
     const texts = await Promise.all(asked);
     eq(texts.slice(6).every((t) => t === ''), true);
   } finally {
@@ -1223,7 +1223,7 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', () =
     await send({ type: 'reviewLocal', focus: true });
     const { title, resources } = reviewed();
     eq(title, 'Uncommitted changes');
-    const staged = resources.filter(([, , r]) => r?.scheme === 'gitmetro');
+    const staged = resources.filter(([, , r]) => r?.scheme === 'git-spirit');
     const unstaged = resources.filter(([, , r]) => r?.scheme === 'file');
     eq(staged.map(([, , r]) => query(r).file).sort(), [a, c].sort(), 'the staged block: HEAD to the index');
     ok(unstaged.every(([, l, r]) => !l || l.path === r.path), 'the index and the working copy have the same path: no rename');
@@ -1233,11 +1233,11 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', () =
     eq(new Set(resources.map(([n]) => n.toString())).size, resources.length, 'a file in both blocks stays two files');
     // Unstaged first, staged below: VS Code orders the files by path, so the staged versions'
     // paths are in a folder beside the repository's, which sorts after it, named "[staged] …".
-    eq(resources.map(([, , r]) => r?.scheme), [...unstaged.map(() => 'file'), ...staged.map(() => 'gitmetro')], 'the unstaged block first');
+    eq(resources.map(([, , r]) => r?.scheme), [...unstaged.map(() => 'file'), ...staged.map(() => 'git-spirit')], 'the unstaged block first');
     const stagedPath = (f) => path.join(`${repo} (staged)`, path.dirname(f), `[staged] ${path.basename(f)}`);
     ok(staged.every(([n, l, r]) => [n, l, r].every((u) => u.path === stagedPath(query(r).file))), 'staged versions: "<repo> (staged)/…/[staged] <name>"');
     // A staged version an earlier build made (the working copy's path), as a restored tab keeps it.
-    const old = vscode.Uri.file(path.join(repo, c)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: ':index', file: c, layer: 'staged' }) });
+    const old = vscode.Uri.file(path.join(repo, c)).with({ scheme: 'git-spirit', query: JSON.stringify({ root: repo, ref: ':index', file: c, layer: 'staged' }) });
     eq(await content.provideTextDocumentContent(old), g('show', `:${c}`) + '\n', 'an old staged version is still served');
     const index = staged.find(([, , r]) => query(r).file === c)[2];
     eq(await content.provideTextDocumentContent(index), g('show', `:${c}`) + '\n', 'the staged version is served');
@@ -1350,7 +1350,7 @@ test('from the review of uncommitted changes: stage, unstage and discard a file;
   const sides = () => {
     const rs = reviewed().resources;
     return {
-      staged: rs.find(([, , r]) => r?.scheme === 'gitmetro' && query(r).file === file),
+      staged: rs.find(([, , r]) => r?.scheme === 'git-spirit' && query(r).file === file),
       unstaged: rs.find(([, , r]) => r?.scheme === 'file' && r.path === path.join(repo, file)),
     };
   };
@@ -1361,22 +1361,22 @@ test('from the review of uncommitted changes: stage, unstage and discard a file;
     const [, left, right] = sides().unstaged;
     eq(query(left).layer, 'unstaged', 'the index as the unstaged diff\x27s left side');
     vlog.length = 0;
-    await globalThis.__commands['gitmetro.stageFile'](right);
+    await globalThis.__commands['git-spirit.stageFile'](right);
     eq(g('diff', '--cached', '--name-only'), file);
     ok(sides().staged && !sides().unstaged, 'the review shows it staged now');
     ok(!vlog.some((l) => l[1] === 'multiDiffEditor.collapseAll'), 'without collapsing the files again');
     const stagedRight = sides().staged[2];
     eq([query(stagedRight).ref, query(stagedRight).layer], [':index', 'staged']);
-    await globalThis.__commands['gitmetro.unstageFile'](stagedRight);
+    await globalThis.__commands['git-spirit.unstageFile'](stagedRight);
     eq(g('diff', '--cached', '--name-only'), '');
     ok(sides().unstaged && !sides().staged, 'and unstaged again');
-    await globalThis.__commands['gitmetro.unstageFile'](sides().unstaged[2]);
+    await globalThis.__commands['git-spirit.unstageFile'](sides().unstaged[2]);
     ok(vlog.some((l) => l[0] === 'info' && /no staged changes to unstage/.test(l[1])), 'nothing staged: says so');
     answer('Discard Changes');
-    await globalThis.__commands['gitmetro.discardFile'](sides().unstaged[2]);
+    await globalThis.__commands['git-spirit.discardFile'](sides().unstaged[2]);
     eq(g('status', '--porcelain', '--', file), '', 'the edit is gone');
     answer('Delete File');
-    await globalThis.__commands['gitmetro.discardFile'](vscode.Uri.file(path.join(repo, 'untracked-one.txt')));
+    await globalThis.__commands['git-spirit.discardFile'](vscode.Uri.file(path.join(repo, 'untracked-one.txt')));
     ok(!existsSync(path.join(repo, 'untracked-one.txt')), 'an untracked file is deleted (to the trash in VS Code)');
   } finally {
     restore();
@@ -1397,7 +1397,7 @@ test('file actions in the review: only its files, renames whole, no folders, not
     await send({ type: 'reviewLocal', focus: true });
     writeFileSync(path.join(repo, 'outsider.txt'), 'x\n');
     vlog.length = 0;
-    await globalThis.__commands['gitmetro.stageFile'](vscode.Uri.file(path.join(repo, 'outsider.txt')));
+    await globalThis.__commands['git-spirit.stageFile'](vscode.Uri.file(path.join(repo, 'outsider.txt')));
     eq(cached(), '', 'a file the review does not show is not staged');
     ok(/acts on the files of the review/.test(info()));
     rmSync(path.join(repo, 'outsider.txt'));
@@ -1405,7 +1405,7 @@ test('file actions in the review: only its files, renames whole, no folders, not
     const original = vscode.window.showWarningMessage;
     vscode.window.showWarningMessage = (...x) => (appendFileSync(path.join(repo, a), 'newer edit\n'), Promise.resolve('Discard Changes'));
     try {
-      await globalThis.__commands['gitmetro.discardFile'](local().find(([, , r]) => r?.scheme === 'file')[2]);
+      await globalThis.__commands['git-spirit.discardFile'](local().find(([, , r]) => r?.scheme === 'file')[2]);
     } finally {
       vscode.window.showWarningMessage = original;
     }
@@ -1417,7 +1417,7 @@ test('file actions in the review: only its files, renames whole, no folders, not
     await send({ type: 'reviewLocal', focus: true });
     const [, headSide] = local().find(([, , r]) => r && query(r).file === 'renamed.txt');
     eq(query(headSide).file, a);
-    await globalThis.__commands['gitmetro.unstageFile'](headSide);
+    await globalThis.__commands['git-spirit.unstageFile'](headSide);
     eq(cached(), '', 'both paths left the index');
     g('reset', '-q', '--hard');
     rmSync(path.join(repo, 'renamed.txt'), { force: true });
@@ -1432,7 +1432,7 @@ test('file actions in the review: only its files, renames whole, no folders, not
     writeFileSync(path.join(repo, b, 'inside.txt'), 'x\n');
     await send({ type: 'reviewLocal', focus: true });
     vlog.length = 0;
-    await globalThis.__commands['gitmetro.stageFile'](local().find(([n]) => n.path === path.join(repo, b))[1]);
+    await globalThis.__commands['git-spirit.stageFile'](local().find(([n]) => n.path === path.join(repo, b))[1]);
     eq(cached(), '', 'nothing staged');
     ok(/is a folder now/.test(info()));
   } finally {
@@ -1459,11 +1459,11 @@ test('a refresh of the review after a file action never replaces a review asked 
     await send({ type: 'reviewLocal', focus: true });
     const working = reviewed().resources.find(([, , r]) => r?.scheme === 'file')[2];
     // A staged version's path is in a folder beside the repository's.
-    const index = vscode.Uri.file(path.join(`${repo} (staged)`, path.dirname(file), `[staged] ${path.basename(file)}`)).with({ scheme: 'gitmetro', query: JSON.stringify({ root: repo, ref: ':index', file, layer: 'staged' }) });
+    const index = vscode.Uri.file(path.join(`${repo} (staged)`, path.dirname(file), `[staged] ${path.basename(file)}`)).with({ scheme: 'git-spirit', query: JSON.stringify({ root: repo, ref: ':index', file, layer: 'staged' }) });
     vscode.workspace.textDocuments.push({ uri: index });
     const fired = [];
     const sub = content.onDidChange((u) => fired.push(String(u)));
-    await globalThis.__commands['gitmetro.stageFile'](working);
+    await globalThis.__commands['git-spirit.stageFile'](working);
     sub.dispose();
     ok(fired.includes(String(index)), 'the staged version is read again');
   } finally {
@@ -1529,7 +1529,7 @@ test('review comments on uncommitted changes go to the OpenCode chat draft, and 
     appendFileSync(full, 'unstaged line\n');
     await send({ type: 'reviewLocal', focus: true });
     const rs = reviewed().resources;
-    const stagedRight = rs.find(([, , r]) => r?.scheme === 'gitmetro' && query(r).file === file)[2];
+    const stagedRight = rs.find(([, , r]) => r?.scheme === 'git-spirit' && query(r).file === file)[2];
     const [, unstagedLeft, working] = rs.find(([, , r]) => r?.scheme === 'file' && r.path === full);
     ok(stagedRight.toString() !== unstagedLeft.toString(), 'the index is two documents, one per diff');
     const t = (u) => { const x = provider.comments.target(u); return x && [x.layer, x.side]; };
@@ -1548,7 +1548,7 @@ test('review comments on uncommitted changes go to the OpenCode chat draft, and 
     eq(thread.label, 'Unstaged change, new side');
     // A comment on the whole file, from the menu on the staged side.
     answer('The staged part looks off');
-    await globalThis.__commands['gitmetro.commentOnFile'](stagedRight);
+    await globalThis.__commands['git-spirit.commentOnFile'](stagedRight);
     await Promise.all(provider.comments.all().map((c) => c.queue));
     eq([added[1].source, added[1].lineRanges, added[1].comment], ['staged', [], 'The staged part looks off']);
     const fileThread = threads.at(-1);
@@ -1586,7 +1586,7 @@ test('an edit seen by VS Code Git recounts the uncommitted files only, and says 
 }));
 
 test('a repository with uncommitted files gets a dot in the list and on its log tab', async () => {
-  await globalThis.__commands['gitmetro.openEditor'](repo);
+  await globalThis.__commands['git-spirit.openEditor'](repo);
   const panel = globalThis.__panel;
   await provider.onMessage({ type: 'ready' }, panel.webview);
   // The list comes a moment after a change: summaries are batched.
@@ -1641,7 +1641,7 @@ test('the dot of a repository no log shows: VS Code Git seeing nothing is checke
     eq(entry().dirty, false, 'cleared once git confirms');
     // A log tab of a dirty repository switching to the clean one, which has no tab yet.
     appendFileSync(path.join(repo, 'README.md'), 'edited\n');
-    await globalThis.__commands['gitmetro.openEditor'](repo);
+    await globalThis.__commands['git-spirit.openEditor'](repo);
     const panel = globalThis.__panel;
     await provider.onMessage({ type: 'ready' }, panel.webview);
     await provider.sessions.get(repo).refreshLocal();
@@ -1827,7 +1827,7 @@ test('cherry-pick one file of a commit from the review tab', async () => {
   g('commit', '-qam', 'Touch README and app');
   const pick = g('rev-parse', 'HEAD');
   g('checkout', '-q', home);
-  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(pick, 'src/app.ts', g('rev-parse', `${pick}~1`)));
+  await globalThis.__commands['git-spirit.cherryPickFile'](changeUri(pick, 'src/app.ts', g('rev-parse', `${pick}~1`)));
   eq(g('rev-parse', 'HEAD'), before); // applied to the working tree, not committed
   const changed = g('status', '--porcelain').split('\n').map((l) => l.slice(3));
   eq(changed, ['src/app.ts']);
@@ -1835,7 +1835,7 @@ test('cherry-pick one file of a commit from the review tab', async () => {
   g('reset', '-q', '--hard');
   // The left side has no change to apply: nothing happens, and the user is told where to click.
   vlog.length = 0;
-  await globalThis.__commands['gitmetro.cherryPickFile'](vscode.Uri.from({ scheme: 'gitmetro', path: '/src/app.ts', query: JSON.stringify({ root: repo, ref: pick }) }));
+  await globalThis.__commands['git-spirit.cherryPickFile'](vscode.Uri.from({ scheme: 'git-spirit', path: '/src/app.ts', query: JSON.stringify({ root: repo, ref: pick }) }));
   ok(vlog.some((l) => l[0] === 'info' && /right side/.test(l[1])), 'explained');
   eq(g('status', '--porcelain'), '');
   g('branch', '-q', '-D', 'e2e/two-files');
@@ -1857,7 +1857,7 @@ test('cherry-picking a copied file leaves its source alone', async () => {
   g('checkout', '-q', home);
   g('checkout', '-q', base, '--', 'orig.txt');
   g('reset', '-q');
-  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(pick, 'copy.txt', base));
+  await globalThis.__commands['git-spirit.cherryPickFile'](changeUri(pick, 'copy.txt', base));
   ok(existsSync(path.join(repo, 'copy.txt')), 'copy applied');
   ok(!readFileSync(path.join(repo, 'orig.txt'), 'utf8').includes('CHANGED'), 'source untouched');
   g('reset', '-q', '--hard', before);
@@ -1873,15 +1873,15 @@ test('per-file actions take the path as a name: no patterns, folders or made-up 
   const progress = () => vlog.filter((l) => l[0] === 'progress').length;
   const before = progress();
   // A glob, a folder and a rename that the diff doesn't have: nothing is applied.
-  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(head, '*', parent));
-  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(head, path.dirname(changed) === '.' ? 'src' : path.dirname(changed), parent));
-  await globalThis.__commands['gitmetro.cherryPickFile'](changeUri(head, changed, parent, 'README.md'));
+  await globalThis.__commands['git-spirit.cherryPickFile'](changeUri(head, '*', parent));
+  await globalThis.__commands['git-spirit.cherryPickFile'](changeUri(head, path.dirname(changed) === '.' ? 'src' : path.dirname(changed), parent));
+  await globalThis.__commands['git-spirit.cherryPickFile'](changeUri(head, changed, parent, 'README.md'));
   eq(progress(), before);
   eq(g('status', '--porcelain'), '');
   // Restore refuses a folder or a pattern; it never gets as far as asking.
   for (const p of ['src', ':(glob)**']) {
     vlog.length = 0;
-    await globalThis.__commands['gitmetro.restoreRevision'](vscode.Uri.from({ scheme: 'gitmetro', path: '/' + p, query: JSON.stringify({ root: repo, ref: head }) }));
+    await globalThis.__commands['git-spirit.restoreRevision'](vscode.Uri.from({ scheme: 'git-spirit', path: '/' + p, query: JSON.stringify({ root: repo, ref: head }) }));
     ok(!vlog.some((l) => l[0] === 'warning'), `no confirmation for ${p}`);
   }
 });
@@ -1894,7 +1894,7 @@ test('restore replaces the working copy only; what is staged stays', async () =>
   const staged = g('show', `:${file}`);
   appendFileSync(path.join(repo, file), 'unstaged line\n');
   answer('Replace');
-  await globalThis.__commands['gitmetro.restoreRevision'](vscode.Uri.from({ scheme: 'gitmetro', path: '/' + file, query: JSON.stringify({ root: repo, ref: old }) }));
+  await globalThis.__commands['git-spirit.restoreRevision'](vscode.Uri.from({ scheme: 'git-spirit', path: '/' + file, query: JSON.stringify({ root: repo, ref: old }) }));
   eq(readFileSync(path.join(repo, file), 'utf8'), g('show', `${old}:${file}`) + '\n');
   eq(g('show', `:${file}`), staged, 'the index keeps the staged version');
   g('reset', '-q', '--hard');
@@ -1966,7 +1966,7 @@ test('a restored log tab comes back on its repository', async () => {
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'restored commit'], { cwd: second });
   const saved = vscode.workspace.workspaceFolders;
   vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(second) }];
-  const ser = globalThis.__providers['serializer:gitmetro.editor'];
+  const ser = globalThis.__providers['serializer:git-spirit.editor'];
   ok(ser, 'serializer registered');
   const listeners = [];
   // Saved by an older version, with the "GitMetro:" prefix.
@@ -1994,7 +1994,7 @@ test('a log tab whose repository is deleted does not switch to another repositor
   const saved = vscode.workspace.workspaceFolders;
   vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(gone) }];
   await send({ type: 'ready' });
-  await globalThis.__commands['gitmetro.openEditor'](gone);
+  await globalThis.__commands['git-spirit.openEditor'](gone);
   const tab = globalThis.__panel;
   await provider.onMessage({ type: 'ready' }, tab.webview);
   eq(tab.webview.sent.filter((m) => m.type === 'log').pop()?.rows.map((r) => r.subject), ['vanishing commit']);
@@ -2076,7 +2076,7 @@ test('GitHub Actions: the latest runs listed in the side bar, opened in the brow
     return Response.json({ workflow_runs: runs }, { headers: { etag } });
   };
   globalThis.__githubSession = { accessToken: 'token-1', account: { label: 'me' } };
-  globalThis.__config = { ...globalThis.__config, 'gitmetro.githubActions.enabled': true };
+  globalThis.__config = { ...globalThis.__config, 'git-spirit.githubActions.enabled': true };
   const groups = () => last('actions')?.groups;
   try {
     msgs = [];
@@ -2084,10 +2084,10 @@ test('GitHub Actions: the latest runs listed in the side bar, opened in the brow
     const listed = await until(() => groups()?.[0]?.runs.length && groups(), 'the runs were listed');
     eq(listed.map((gr) => [gr.key, gr.roots, gr.runs.map((r) => [r.id, r.state])]), [['acme/widgets', [repo], [[2, 'running'], [3, 'failed'], [5, 'done']]]]);
     eq(last('actions').underRepos, false, 'in a section of their own by default');
-    globalThis.__config['gitmetro.githubActions.showUnderRepositories'] = true;
+    globalThis.__config['git-spirit.githubActions.showUnderRepositories'] = true;
     await send({ type: 'ready' });
     eq(last('actions').underRepos, true, 'or under the repositories, when asked for');
-    delete globalThis.__config['gitmetro.githubActions.showUnderRepositories'];
+    delete globalThis.__config['git-spirit.githubActions.showUnderRepositories'];
     eq(requests[0].url, 'https://api.github.com/repos/acme/widgets/actions/runs?per_page=100');
     eq(requests[0].headers.Authorization, 'Bearer token-1', "the VS Code GitHub sign-in's token");
 
@@ -2123,8 +2123,8 @@ test('GitHub Actions: the latest runs listed in the side bar, opened in the brow
     eq(groups()[0].runs.map((r) => [r.id, r.state]), [[2, 'failed'], [3, 'failed'], [5, 'done']], 'the latest failure first');
 
     // Only mine: someone else's failure is not told; a success is told only when asked for.
-    globalThis.__config['gitmetro.githubActions.notifyOnlyMine'] = true;
-    globalThis.__config['gitmetro.githubActions.notifyOnSuccess'] = true;
+    globalThis.__config['git-spirit.githubActions.notifyOnlyMine'] = true;
+    globalThis.__config['git-spirit.githubActions.notifyOnSuccess'] = true;
     runs = [...runs, run(6, { head_branch: 'other', status: 'in_progress', conclusion: null, actor: { login: 'someone' } }), run(7, { head_branch: 'mine', status: 'queued', conclusion: null })];
     etag = '"3"';
     provider.actions.refresh();
@@ -2141,29 +2141,29 @@ test('GitHub Actions: the latest runs listed in the side bar, opened in the brow
     await send({ type: 'hideRun', id: 999, attempt: 1 });
     await send({ type: 'hideRun', id: 5, attempt: 2 });
     await send({ type: 'hideRun', id: 5 });
-    eq(store.get('gitmetro.githubActions.hidden'), undefined, 'nothing hidden');
+    eq(store.get('git-spirit.githubActions.hidden'), undefined, 'nothing hidden');
     await send({ type: 'hideRun', id: 3, attempt: 1 });
     eq(groups()[0].runs.map((r) => r.id).includes(3), false, 'run 3 hidden');
     ok(groups()[0].runs.some((r) => r.id === 5), 'run 5 still listed');
-    eq(store.get('gitmetro.githubActions.hidden'), ['3:1']);
+    eq(store.get('git-spirit.githubActions.hidden'), ['3:1']);
     runs = runs.map((r) => (r.id === 3 ? { ...r, run_attempt: 2, status: 'in_progress', conclusion: null, updated_at: iso(2) } : r));
     etag = '"5"';
     provider.actions.refresh();
     await until(() => groups()?.[0]?.runs.some((r) => r.id === 3), 'the re-run listed again');
 
     // Turned off: the section goes.
-    globalThis.__config['gitmetro.githubActions.enabled'] = false;
+    globalThis.__config['git-spirit.githubActions.enabled'] = false;
     await provider.actions.restart();
     eq(groups(), []);
   } finally {
     globalThis.fetch = savedFetch;
     globalThis.__githubSession = undefined;
     globalThis.__builtinCommands = undefined;
-    for (const k of ['enabled', 'notifyOnlyMine', 'notifyOnSuccess']) delete globalThis.__config[`gitmetro.githubActions.${k}`];
-    store.delete('gitmetro.githubActions.hidden');
+    for (const k of ['enabled', 'notifyOnlyMine', 'notifyOnSuccess']) delete globalThis.__config[`git-spirit.githubActions.${k}`];
+    store.delete('git-spirit.githubActions.hidden');
     await provider.actions.restart();
     g('remote', 'set-url', 'origin', origin);
-    // The failure notifications this test asked for are not errors of GitMetro.
+    // The failure notifications this test asked for are not errors of Git Spirit.
     for (let i = vlog.length - 1; i >= 0; i--) if (vlog[i][0] === 'error' && /^GitHub Actions:/.test(vlog[i][1])) vlog.splice(i, 1);
   }
 });
@@ -2211,7 +2211,7 @@ test('GitHub Actions: rate limit and a refused sign-in stop the round; a restart
   const onRejection = (e) => rejections.push(e);
   process.on('unhandledRejection', onRejection);
   globalThis.__githubSession = { accessToken: 'token-2', account: { label: 'me' } };
-  globalThis.__config = { ...globalThis.__config, 'gitmetro.githubActions.enabled': true };
+  globalThis.__config = { ...globalThis.__config, 'git-spirit.githubActions.enabled': true };
   const keys = ['acme/r1', 'acme/r2', 'acme/r3', 'acme/r4', 'acme/r5'];
   try {
     await send({ type: 'ready' });
@@ -2321,7 +2321,7 @@ test('GitHub Actions: rate limit and a refused sign-in stop the round; a restart
     mode = 'ok';
     execFileSync('git', ['remote', 'set-url', 'origin', 'git@github.com:acme/moved.git'], { cwd: roots[4] });
     requests = [];
-    await globalThis.__commands['gitmetro.refresh']();
+    await globalThis.__commands['git-spirit.refresh']();
     await until(() => requests.includes('acme/moved'), 'the new remote asked');
     await settle();
     ok(!requests.includes('acme/r5'), 'the replaced remote not asked');
@@ -2330,7 +2330,7 @@ test('GitHub Actions: rate limit and a refused sign-in stop the round; a restart
     process.off('unhandledRejection', onRejection);
     globalThis.fetch = savedFetch;
     globalThis.__githubSession = undefined;
-    delete globalThis.__config['gitmetro.githubActions.enabled'];
+    delete globalThis.__config['git-spirit.githubActions.enabled'];
     await provider.actions.restart();
     vscode.workspace.workspaceFolders = saved;
     await send({ type: 'ready' });
