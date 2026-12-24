@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- GitHub Actions: a run under way has a blinking blue dot (it was green), and a successful run a
-  steady green one (it had none). A failed run still blinks red; a cancelled or skipped one has
+- GitHub Actions: a run under way has a spinning ring, as OpenCode marks a running session (it
+  had a blinking green dot), and a successful run a steady green dot (it had none). A failed run still blinks red; a cancelled or skipped one has
   no dot.
 
 - A commit's menu has **Rebase <current branch> onto This Commit** (`git rebase <commit>`).

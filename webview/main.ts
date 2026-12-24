@@ -461,12 +461,12 @@ function renderSidebar(): void {
 }
 
 /** A blinking dot for a run under way (green) or failed (red); none for one that ended otherwise. */
-/** A run's dot: blue and blinking under way, red and blinking failed, green once it succeeded; none otherwise. */
+/** A run's mark: a spinning ring under way, a blinking red dot failed, a green dot once it succeeded; none otherwise. */
 function runDot(state: ActionRun['state'], succeeded = false): string {
   if (state === 'done') return succeeded ? '<span class="run-dot succeeded" role="img" aria-label="Succeeded"></span>' : '<span class="run-dot"></span>';
-  const label = state === 'running' ? 'Running' : 'Failed';
-  // Every dot blinks in step, though the list is redrawn between blinks.
-  return `<span class="run-dot ${state}" style="animation-delay:-${Date.now() % 1600}ms" role="img" aria-label="${label}"></span>`;
+  // Every ring spins, and every dot blinks, in step, though the list is redrawn in between.
+  if (state === 'running') return `<span class="run-dot running" style="animation-delay:-${Date.now() % 850}ms" role="img" aria-label="Running"></span>`;
+  return `<span class="run-dot failed" style="animation-delay:-${Date.now() % 1600}ms" role="img" aria-label="Failed"></span>`;
 }
 
 /** How a run without a dot ended, unless it succeeded: [cancelled], [skipped]… */

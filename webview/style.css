@@ -84,14 +84,15 @@ button { font: inherit; color: inherit; }
 /* Uncommitted changes in another repository: an orange dot in place of its mark, as a session with a question is marked in the OpenCode chats. */
 .node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-orange, #d18616); box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-charts-orange, #d18616) 40%, transparent); }
 
-/* A GitHub Actions run: blue and blinking while under way, red and blinking once failed, green once it
-   succeeded, no dot once it ended otherwise (cancelled, skipped). */
+/* A GitHub Actions run: a spinning ring while under way (as OpenCode marks a running session), a
+   blinking red dot once failed, a green dot once it succeeded, none once it ended otherwise
+   (cancelled, skipped). */
 .node .muted-ic:has(.run-dot) { width: 14px; justify-content: center; }
 .node .run-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.node .run-dot.running { --c: var(--vscode-charts-blue, #3794ff); }
+.node .run-dot.running { box-sizing: border-box; width: 10px; height: 10px; border: 1.5px solid color-mix(in srgb, var(--fg) 24%, transparent); border-top-color: var(--fg); animation: run-spin 0.85s linear infinite; }
+@keyframes run-spin { to { transform: rotate(360deg); } }
 .node .run-dot.succeeded { background: var(--vscode-charts-green, #89d185); }
-.node .run-dot.failed { --c: var(--vscode-charts-red, #f14c4c); }
-.node .run-dot.running, .node .run-dot.failed { background: var(--c); box-shadow: 0 0 6px color-mix(in srgb, var(--c) 50%, transparent); animation: run-blink 1.6s ease-in-out infinite; }
+.node .run-dot.failed { --c: var(--vscode-charts-red, #f14c4c); background: var(--c); box-shadow: 0 0 6px color-mix(in srgb, var(--c) 50%, transparent); animation: run-blink 1.6s ease-in-out infinite; }
 @keyframes run-blink { 50% { opacity: 0.25; } }
 /* When a run started, at the end of its row. */
 .node.run .run-age { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; padding-left: 6px; }
@@ -103,7 +104,8 @@ button { font: inherit; color: inherit; }
 .node.run:hover .run-hide, .node.run.sel .run-hide { display: inline-flex; }
 /* A folded repository's runs: one dot among its badges. */
 .badges .run-dot { align-self: center; }
-@media (prefers-reduced-motion: reduce) { .node .run-dot { animation: none !important; } }
+/* Reduced motion stops the blinking; the ring keeps turning, as OpenCode's does: it is what says a run is under way. */
+@media (prefers-reduced-motion: reduce) { .node .run-dot.failed { animation: none !important; } }
 
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); background: var(--bg); }
 .dot.on, .current .dot { background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
