@@ -665,10 +665,16 @@ function refMenu(r: Ref): MenuItem[] {
     { label: `Merge into ${cur} (No Fast-Forward)`, run: act('mergeNoFf') },
     { label: `Squash Merge into ${cur}`, run: act('mergeSquash') },
   ];
-  // On the remote's website: a remote branch, or a local one through its upstream.
+  // On the remote's website: a remote branch, or a local one through its upstream. Create Pull
+  // Request guesses the branch it goes into; another branch than the current one can also go into
+  // the current one, when that one is on a remote too.
+  // The host checks that the branch named here is still the current one.
+  const curRef = currentBranch();
+  const into = (name: string) => () => post({ type: 'refAction', action: 'createPRInto', ref: r.full, into: name });
   const onWeb = (disabled: boolean): MenuItem[] => [
     { label: 'Open on Remote', run: act('browse'), disabled },
     { label: 'Create Pull Request', run: act('createPR'), disabled },
+    ...(r.current || !curRef ? [] : [{ label: `Create Pull Request into ${curRef.name}`, run: into(curRef.name), disabled: disabled || !curRef.upstream || !!curRef.gone || (r.kind === 'remote' ? r.name : r.upstream) === curRef.upstream }]),
   ];
   // What a pull would bring, in the review tab.
   const incoming: MenuItem = { label: `What's New on ${r.upstream ?? 'Upstream'}`, run: act('compareUpstream'), disabled: !r.behind };

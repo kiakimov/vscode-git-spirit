@@ -201,7 +201,8 @@ export type ToHost =
   /** How many files these commits changed, each against its first parent. */
   | { type: 'fileCounts'; hashes: string[] }
   | { type: 'commitAction'; action: string; hashes: string[] }
-  | { type: 'refAction'; action: string; ref: string }
+  /** `into`: for createPRInto, the current branch the menu named. */
+  | { type: 'refAction'; action: string; ref: string; into?: string }
   | { type: 'toggleFavorite'; ref: string }
   | { type: 'pickPaths' }
   | { type: 'pickDate' }

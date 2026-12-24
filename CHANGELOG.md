@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Create Pull Request** opens the page with the branch it goes into filled in, not the
+  website's default branch: the remote's branch with the fewest of the branch's commits missing,
+  the default branch on a tie. Branches other than the current one also offer **Create Pull
+  Request into** the current one (when it has a branch on the same remote).
+
 - Branch and tag labels in the log light up under the pointer: right-click one for its own menu.
 
 - **Fetch Tags (Force)**, a button next to Fetch in the log toolbar, fetches

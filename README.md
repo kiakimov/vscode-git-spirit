@@ -119,7 +119,11 @@ lists every conflicted file:
   pull (fast-forward, merge or rebase), push, force push (with lease), fetch one remote
   branch, rename, tag its tip, copy its name or delete it. See *what's new since* your branch,
   or what a pull would bring from the upstream (as of the last fetch), in the review tab. Open a branch on GitHub,
-  GitLab or Bitbucket, or start a pull request from it. A tag's menu also has **Delete Tag
+  GitLab or Bitbucket, or start a pull request from it. **Create Pull Request** fills in the
+  branch it goes into: git does not record where a branch started, so GitMetro takes the
+  remote's branch with the fewest of its commits missing (the default branch on a tie); change it
+  on the page if the guess is wrong. Another branch than the current one also offers **Create
+  Pull Request into** the current one. A tag's menu also has **Delete Tag
   Locally and on Remote…**: it deletes the tag on the default remote, then here (if the remote
   fails, the local tag stays). Right-click a branch or tag label in the log for the same menu;
   a label lights up under the pointer to show it has one.

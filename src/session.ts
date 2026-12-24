@@ -991,6 +991,66 @@ export class RepoSession implements vscode.Disposable {
     return { remote, branch: name.slice(remote.length + 1) };
   }
 
+  /**
+   * The branch a pull request from `srcFull` (refs/remotes/<remote>/…) most likely goes into, on
+   * `remote`: git does not record where a branch started, so it is the remote's branch with the
+   * fewest of the source's commits missing. Branches that hold all of them, or share no history
+   * with it, are not candidates; ties go to the remote's default branch, then to the one with fewer
+   * commits of its own. None when nothing fits: the website picks its default branch then.
+   */
+  private async guessPrBase(remote: string, srcFull: string): Promise<string | undefined> {
+    const git = this.git;
+    const prefix = `refs/remotes/${remote}/`;
+    // Read now, not from the last refresh: a fetch may have pruned some. Not those of a remote
+    // whose name extends this one's (origin/team under origin).
+    const others = (await git.remotes()).filter((r) => r.startsWith(`${remote}/`)).map((r) => `refs/remotes/${r}/`);
+    const candidates = (await git.run(['for-each-ref', '--format=%(refname)', prefix]))
+      .split('\n')
+      .filter((full) => full && full !== srcFull && full !== `${prefix}HEAD` && !others.some((o) => full.startsWith(o)));
+    if (!candidates.length) return undefined;
+    const defaultBranch = (await git.run(['symbolic-ref', '-q', `${prefix}HEAD`], { allowFail: true })).trim();
+    // One rev-list per branch: for-each-ref's ahead-behind needs git 2.41, GitMetro supports 2.24.
+    // A branch that went away meanwhile counts nothing and drops out.
+    const counted = await mapLimit(candidates, GIT_PARALLEL, async (full) => {
+      const [own, missing] = (await git.run(['rev-list', '--count', '--left-right', `${full}...${srcFull}`], { allowFail: true })).trim().split(/\s+/).map(Number);
+      return { full, own, missing };
+    });
+    const ranked = counted
+      .filter((c) => c.missing > 0)
+      .sort((a, b) => a.missing - b.missing || Number(b.full === defaultBranch) - Number(a.full === defaultBranch) || a.own - b.own);
+    // Without a common commit (an orphan branch such as gh-pages) it can't be where the source started.
+    for (const c of ranked) {
+      if ((await git.run(['merge-base', c.full, srcFull], { allowFail: true })).trim()) return c.full.slice(prefix.length);
+    }
+    return undefined;
+  }
+
+  /**
+   * The branch on `remote` of the current branch, which the menu named `expected`, for a pull
+   * request into it from `src`; undefined, after saying why, when there is none.
+   */
+  private async currentBranchOn(remote: string, src: string, expected: string | undefined): Promise<string | undefined> {
+    // Read now: HEAD may have moved since the menu showed its name.
+    const head = await this.headRef();
+    const name = head.slice('refs/heads/'.length);
+    if (!head || name !== expected) {
+      vscode.window.showInformationMessage(`${head ? `The current branch is now ${name}` : 'HEAD is detached now'}. Open the menu again.`);
+      return undefined;
+    }
+    // A ref name has no spaces.
+    const [upstream, track] = (await this.git.run(['for-each-ref', '--format=%(upstream:short) %(upstream:track)', head])).trim().split(' ');
+    const up = upstream?.startsWith(`${remote}/`) && !track?.includes('gone') ? await this.remoteBranch(upstream) : undefined;
+    if (!up || up.remote !== remote) {
+      vscode.window.showInformationMessage(`${name} has no branch on ${remote}. Push it first.`);
+      return undefined;
+    }
+    if (up.branch === src) {
+      vscode.window.showInformationMessage(`${name} is that branch on ${remote}: a pull request needs two branches.`);
+      return undefined;
+    }
+    return up.branch;
+  }
+
   /** The current branch's full name (refs/heads/…), '' when HEAD is detached. Not --short: a tag of the same name would make it heads/…. */
   private async headRef(): Promise<string> {
     return (await this.git.run(['symbolic-ref', '-q', 'HEAD'], { allowFail: true })).trim();
@@ -1000,7 +1060,7 @@ export class RepoSession implements vscode.Disposable {
     vscode.window.showInformationMessage(`${ref.name}'s upstream ${ref.upstream} was deleted on the remote. Push to recreate it, or delete the local branch.`);
   }
 
-  private async refAction(action: string, full: string, reply: (msg: ToView) => void, review: ReviewOpener): Promise<void> {
+  private async refAction(action: string, full: string, reply: (msg: ToView) => void, review: ReviewOpener, into?: string): Promise<void> {
     const git = this.git;
     // The ref may have been created outside the view since the last refresh.
     if (!this.findRef(full) && full !== 'HEAD') this.refs = await git.refs();
@@ -1090,7 +1150,8 @@ export class RepoSession implements vscode.Disposable {
         vscode.window.setStatusBarMessage(`Copied ${name}`, 2000);
         return;
       case 'browse':
-      case 'createPR': {
+      case 'createPR':
+      case 'createPRInto': {
         // The branch on its remote: a remote branch itself, or a local branch's upstream.
         if (ref.gone) return this.upstreamGone(ref);
         const src = ref.kind === 'remote' ? name : ref.kind === 'local' ? ref.upstream : undefined;
@@ -1104,7 +1165,11 @@ export class RepoSession implements vscode.Disposable {
           vscode.window.showInformationMessage(`No supported web address for ${src}.`);
           return;
         }
-        await openWebPage(branchWebUrl(web, rb.branch, action === 'createPR'));
+        if (action === 'browse') return openWebPage(branchWebUrl(web, rb.branch, false));
+        const base = action === 'createPRInto' ? await this.currentBranchOn(rb.remote, rb.branch, into) : await this.guessPrBase(rb.remote, `refs/remotes/${src}`);
+        // Into the current branch, and it has no branch on that remote: say so, open nothing.
+        if (action === 'createPRInto' && !base) return;
+        await openWebPage(branchWebUrl(web, rb.branch, true, base));
         return;
       }
       case 'update': {
@@ -1356,7 +1421,7 @@ export class RepoSession implements vscode.Disposable {
         await this.commitAction(m.action, m.hashes, column, review);
         return;
       case 'refAction':
-        await this.refAction(m.action, m.ref, reply, review);
+        await this.refAction(m.action, m.ref, reply, review, typeof m.into === 'string' ? m.into : undefined);
         return;
       case 'toggleFavorite': {
         const favs = this.favorites();
@@ -1432,14 +1497,19 @@ async function assertRestorable(root: string, file: string): Promise<void> {
 
 /**
  * A branch's page on its remote's website, or (`pr`) the page that opens a pull request (merge
- * request) from it: GitLab's and Bitbucket's forms, GitHub's for any other host.
+ * request) from it: GitLab's and Bitbucket's forms, GitHub's for any other host. `base`: the
+ * branch the pull request goes into; without it, the website picks its default branch.
  */
-function branchWebUrl(web: string, branch: string, pr: boolean): string {
-  const segs = branch.split('/').map(encodeURIComponent).join('/');
+function branchWebUrl(web: string, branch: string, pr: boolean, base?: string): string {
+  const segsOf = (b: string) => b.split('/').map(encodeURIComponent).join('/');
+  const segs = segsOf(branch);
   const host = webHost(web);
-  if (host === 'gitlab') return pr ? `${web}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${encodeURIComponent(branch)}` : `${web}/-/tree/${segs}`;
-  if (host === 'bitbucket') return pr ? `${web}/pull-requests/new?source=${encodeURIComponent(branch)}` : `${web}/branch/${segs}`;
-  return pr ? `${web}/compare/${segs}?expand=1` : `${web}/tree/${segs}`;
+  if (host === 'gitlab') {
+    const into = base ? `&merge_request%5Btarget_branch%5D=${encodeURIComponent(base)}` : '';
+    return pr ? `${web}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${encodeURIComponent(branch)}${into}` : `${web}/-/tree/${segs}`;
+  }
+  if (host === 'bitbucket') return pr ? `${web}/pull-requests/new?source=${encodeURIComponent(branch)}${base ? `&dest=${encodeURIComponent(base)}` : ''}` : `${web}/branch/${segs}`;
+  return pr ? `${web}/compare/${base ? `${segsOf(base)}...` : ''}${segs}?expand=1` : `${web}/tree/${segs}`;
 }
 
 /** Which website's URL forms to use, by the host name only (a repository's own name may say "gitlab"). */

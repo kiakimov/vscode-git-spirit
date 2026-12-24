@@ -347,6 +347,85 @@ test('branch menu: copy the name, open the branch and a pull request on the remo
   g('remote', 'remove', 'web');
 });
 
+test('a pull request goes into the branch it most likely started from, or into the current branch', async () => {
+  g('remote', 'add', 'web', 'git@github.com:acme/notes.git');
+  // A remote whose name extends web's: its branches are not web's. git remote add refuses such a
+  // name now, older git and the config file do not.
+  g('config', 'remote.web/team.url', 'git@github.com:acme/team.git');
+  const commit = (parent, m) => g('commit-tree', 'HEAD^{tree}', '-p', parent, '-m', m);
+  const d1 = commit('HEAD', 'develop');
+  const f0 = commit(d1, 'feature, first');
+  const f1 = commit(f0, 'feature, second');
+  const remote = {
+    main: 'HEAD', // the default branch, missing all three commits of feature
+    'dev/a#b&c': d1, // missing two: where feature started
+    'feature/x': f1,
+    later: commit(f1, 'on top of feature'), // holds all of feature: not a candidate
+    copy: 'HEAD', // level with main: the default branch wins the tie
+    hotfix: commit('HEAD', 'hotfix'),
+    merged: 'HEAD', // held by every other branch
+    pages: g('commit-tree', 'HEAD^{tree}', '-m', 'orphan'), // shares no history
+  };
+  for (const [b, at] of Object.entries(remote)) g('update-ref', `refs/remotes/web/${b}`, g('rev-parse', at));
+  g('update-ref', 'refs/remotes/web/team/near', f0); // missing one only, but on web/team
+  g('symbolic-ref', 'refs/remotes/web/HEAD', 'refs/remotes/web/main');
+  const home = g('symbolic-ref', '--short', 'HEAD');
+  const upstream = g('for-each-ref', '--format=%(upstream:short)', `refs/heads/${home}`);
+  const restoreUpstream = () => {
+    if (upstream) g('branch', '-q', '-u', upstream, home);
+    else if (g('for-each-ref', '--format=%(upstream)', `refs/heads/${home}`)) g('branch', '-q', '--unset-upstream', home);
+  };
+  const opened = () => vlog.filter(([k, id]) => k === 'command' && id === 'vscode.open').map(([, , u]) => u);
+  const pr = (action, ref, into) => send({ type: 'refAction', action, ref, ...(into ? { into } : {}) });
+  try {
+    await send({ type: 'refresh' });
+    // Gone since the last refresh: not a candidate, and no error.
+    g('update-ref', '-d', 'refs/remotes/web/copy');
+    const before = opened().length;
+    await pr('createPR', 'refs/remotes/web/feature/x');
+    await pr('createPR', 'refs/remotes/web/hotfix');
+    await pr('createPR', 'refs/remotes/web/merged');
+    // The current branch, through its upstream.
+    g('branch', '-q', '-u', 'web/feature/x', home);
+    await send({ type: 'refresh' });
+    await pr('createPR', `refs/heads/${home}`);
+    g('branch', '-q', '-u', 'web/main', home);
+    await send({ type: 'refresh' });
+    await pr('createPRInto', 'refs/remotes/web/feature/x', home);
+    g('remote', 'set-url', 'web', 'https://gitlab.com/acme/notes.git');
+    await pr('createPR', 'refs/remotes/web/feature/x');
+    g('remote', 'set-url', 'web', 'https://bitbucket.org/acme/notes.git');
+    await pr('createPR', 'refs/remotes/web/feature/x');
+    eq(opened().slice(before), [
+      'https://github.com/acme/notes/compare/dev/a%23b%26c...feature/x?expand=1',
+      'https://github.com/acme/notes/compare/main...hotfix?expand=1',
+      'https://github.com/acme/notes/compare/merged?expand=1',
+      'https://github.com/acme/notes/compare/dev/a%23b%26c...feature/x?expand=1',
+      'https://github.com/acme/notes/compare/main...feature/x?expand=1',
+      'https://gitlab.com/acme/notes/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature%2Fx&merge_request%5Btarget_branch%5D=dev%2Fa%23b%26c',
+      'https://bitbucket.org/acme/notes/pull-requests/new?source=feature%2Fx&dest=dev%2Fa%23b%26c',
+    ]);
+    const says = async (into, text) => {
+      const from = vlog.length;
+      await pr('createPRInto', 'refs/remotes/web/feature/x', into);
+      ok(vlog.slice(from).some(([k, m]) => k === 'info' && m === text), text);
+    };
+    // The menu named another branch than the current one now.
+    await says('gm-elsewhere', `The current branch is now ${home}. Open the menu again.`);
+    // The current branch on another remote: no pull request between the two.
+    restoreUpstream();
+    await send({ type: 'refresh' });
+    await says(home, `${home} has no branch on web. Push it first.`);
+    eq(opened().length, before + 7, 'and opens nothing');
+  } finally {
+    restoreUpstream();
+    g('config', '--remove-section', 'remote.web/team');
+    g('update-ref', '-d', 'refs/remotes/web/team/near');
+    g('remote', 'remove', 'web');
+    await send({ type: 'refresh' });
+  }
+});
+
 test('merge a branch without a fast-forward, or squashed', async () => {
   const home = g('symbolic-ref', '--short', 'HEAD');
   const start = g('rev-parse', 'HEAD');
