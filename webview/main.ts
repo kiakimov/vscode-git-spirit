@@ -143,6 +143,7 @@ app.innerHTML = `
     <span class="chips" id="filters"></span>
     <span class="grow"></span>
     <select class="repo-select" id="repoSelect" title="Repository" aria-label="Repository" hidden></select>
+    <button class="iconbtn" id="tReveal" title="Reveal the repository in the Explorer view" aria-label="Reveal in Explorer View" disabled>${icons.reveal}</button>
     <button class="iconbtn" id="tBranch" title="Create a branch at the selected commit and switch to it">${icons.branchAdd}</button>
     <button class="iconbtn" id="tPull" title="Pull (Fast-Forward)" aria-label="Pull" disabled>${icons.pull}</button>
     <button class="iconbtn" id="tPush" title="Push" aria-label="Push" disabled>${icons.push}</button>
@@ -656,6 +657,7 @@ refTree.addEventListener('contextmenu', (e) => {
       { label: 'Open Git Log', run: () => post({ type: 'setRepo', root, openLog: true }) },
       { label: 'Show Branches Here', run: () => post({ type: 'setRepo', root }), disabled: root === currentRepo },
       { label: 'Open on Remote', run: () => post({ type: 'openRemote', root }) },
+      { label: 'Reveal in Explorer View', run: () => post({ type: 'revealRepo', root }) },
       ...(openCode ? ['sep' as const, { label: 'OpenCode: New Chat Here', run: () => post({ type: 'openCodeChat', root }) }] : []),
     ]);
     return;
@@ -1061,6 +1063,8 @@ function renderSyncButtons(): void {
   const cur = currentBranch();
   ($('tPull') as HTMLButtonElement).disabled = !cur?.upstream;
   ($('tPush') as HTMLButtonElement).disabled = !cur;
+  // No repository (gone, or none yet): nothing to reveal.
+  ($('tReveal') as HTMLButtonElement).disabled = !state;
 }
 
 const onCurrentBranch = (action: 'update' | 'push') => () => {
@@ -1080,6 +1084,7 @@ $('tBranch').addEventListener('click', () => {
 $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
 $('tFetchTags').addEventListener('click', () => post({ type: 'fetchTags' }));
+$('tReveal').addEventListener('click', () => post({ type: 'revealRepo' }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));
 
 // ------------------------------------------------------------------- log

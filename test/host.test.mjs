@@ -426,6 +426,40 @@ test('a pull request goes into the branch it most likely started from, or into t
   }
 });
 
+test("a repository's menu and the log toolbar select its folder in the Explorer view, only for a repository GitMetro shows", async () => {
+  const mk = (dir) => {
+    execFileSync('git', ['init', '-q', '-b', 'main', dir]);
+    mkdirSync(path.join(dir, 'pkg'), { recursive: true });
+    writeFileSync(path.join(dir, 'pkg', 'a.txt'), 'a\n');
+    execFileSync('git', ['add', '.'], { cwd: dir });
+    execFileSync('git', ['commit', '-q', '-m', 'first'], { cwd: dir });
+    return dir;
+  };
+  const other = mk(path.join(tmp, 'reveal-other'));
+  // Opened by a subfolder: the Explorer shows nothing above it, so that folder is the one selected.
+  const outer = mk(path.join(tmp, 'reveal-outer'));
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(other) }, { uri: vscode.Uri.file(path.join(outer, 'pkg')) }];
+  const reveals = (from) => vlog.slice(from).filter(([k, id]) => k === 'command' && id === 'revealInExplorer').map(([, , u]) => u);
+  let tab;
+  try {
+    await send({ type: 'ready' });
+    const from = vlog.length;
+    await send({ type: 'revealRepo', root: other });
+    await send({ type: 'revealRepo', root: outer });
+    await send({ type: 'revealRepo', root: tmp }); // not a repository GitMetro shows
+    // The log toolbar's button: the repository of its own tab, not the side bar's.
+    tab = await globalThis.__commands['gitmetro.openEditor'](other);
+    await provider.onMessage({ type: 'ready' }, tab.webview);
+    await provider.onMessage({ type: 'revealRepo' }, tab.webview);
+    eq(reveals(from), [`file:${other}`, `file:${path.join(outer, 'pkg')}`, `file:${other}`]);
+  } finally {
+    if (tab) provider.editors.get(other)?.dispose();
+    vscode.workspace.workspaceFolders = saved;
+    await send({ type: 'ready' });
+  }
+});
+
 test('the search box finds repositories by a branch or tag name, or a commit message on their current branch', async () => {
   const mk = (name, ...messages) => {
     const dir = path.join(tmp, name);

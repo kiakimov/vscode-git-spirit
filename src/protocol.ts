@@ -223,6 +223,8 @@ export type ToHost =
   | { type: 'openCodeChat'; root: string }
   /** Open this repository's page on its remote's website. */
   | { type: 'openRemote'; root: string }
+  /** Select the folder of this repository (by default, the one the view shows) in the Explorer view. */
+  | { type: 'revealRepo'; root?: string }
   /** Open a GitHub Actions run the side bar lists in the browser: its failed job's log when it failed. */
   | { type: 'openRun'; id: number }
   /** Take a GitHub Actions run off the side bar's list: the attempt of it the list shows. */

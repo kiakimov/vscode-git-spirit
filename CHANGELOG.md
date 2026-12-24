@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Reveal in Explorer View** selects a repository's folder in the Explorer and shows the
+  Explorer: in a repository's menu in the repository list, and as a button in the log toolbar for
+  the tab's repository.
+
 - With several repositories, the side bar's search box searches all of them: a repository is
   listed when its name, a branch or tag name, or a commit message on its current branch holds the
   text, in any case.

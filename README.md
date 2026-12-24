@@ -135,7 +135,11 @@ conflicts, like the Source Control view. The repository the views show has the l
 coloured mark in place of the plain one, or a yellow dot while it has files not committed yet. An orange dot in place of
 the mark shows another repository with files not committed yet; its log tab's icon shows it too; the log's repository list puts [?] after its name. Each repository gets its own log tab, so you can keep
 two open side by side, each with its own filters. Right-click a repository and pick **Open on
-Remote** to open its page on GitHub, GitLab or Bitbucket.
+Remote** to open its page on GitHub, GitLab or Bitbucket, or **Reveal in Explorer View** to
+select its folder in the Explorer; the log toolbar's file-with-arrow button does the same for the
+tab's repository. A repository opened by a subfolder selects that subfolder, the highest folder
+the Explorer shows; a repository that is the only folder of the window shows the Explorer
+without a selection, as the Explorer has no row for it.
 
 The side bar's search box then searches every repository: it lists those whose name, a branch
 (local or remote) or tag name, or a commit message on the current branch holds the text, in any

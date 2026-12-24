@@ -722,6 +722,17 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return v;
   }
 
+  /**
+   * What the Explorer can show for a repository: its folder, or, when a workspace folder lies inside
+   * the repository (a subfolder was opened), that workspace folder: the Explorer shows nothing above
+   * its workspace folders.
+   */
+  private explorerFolder(root: string): string {
+    const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => norm(f.uri.fsPath));
+    if (folders.some((w) => root === w || root.startsWith(w + path.sep))) return root;
+    return folders.find((w) => w.startsWith(root + path.sep)) ?? root;
+  }
+
   /** A repository root GitMetro may run git in: the top of a repository inside a workspace folder. */
   private async allowed(root: string): Promise<boolean> {
     const inside = (vscode.workspace.workspaceFolders ?? []).some((f) => {
@@ -817,7 +828,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     for (const p of ps) if (p !== undefined && (typeof p !== 'string' || path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || p.includes('\0'))) return;
     const lines = m.type === 'setFilter' ? m.filter.lines : undefined;
     if (lines && !(Number.isInteger(lines.start) && Number.isInteger(lines.end) && lines.start > 0)) return;
-    if ((m.type === 'setRepo' || m.type === 'openCodeChat' || m.type === 'openRemote') && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
+    if ((m.type === 'setRepo' || m.type === 'openCodeChat' || m.type === 'openRemote' || (m.type === 'revealRepo' && m.root !== undefined)) && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
     if (m.type === 'openCodeChat') return this.newOpenCodeChat(norm(m.root));
     if (m.type === 'openRemote') return this.openRemote(norm(m.root));
     if (m.type === 'fetchAll') return this.fetchAll();
@@ -829,6 +840,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
     const v = (from && this.views.get(from)) ?? [...this.views.values()][0];
     if (!v) return;
+    if (m.type === 'revealRepo') {
+      const root = m.root !== undefined ? norm(m.root) : v.session?.root;
+      if (root) await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(this.explorerFolder(root)));
+      return;
+    }
     if (m.type === 'searchRepos') return typeof m.query === 'string' && Number.isSafeInteger(m.seq) ? this.searchRepos(m.query.trim(), m.seq, v) : undefined;
     // No repository yet (none found, or git init since): Refresh looks again.
     if (m.type === 'refresh' && !v.session) {
