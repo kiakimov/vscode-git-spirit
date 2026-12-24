@@ -426,6 +426,52 @@ test('a pull request goes into the branch it most likely started from, or into t
   }
 });
 
+test('the search box finds repositories by a branch or tag name, or a commit message on their current branch', async () => {
+  const mk = (name, ...messages) => {
+    const dir = path.join(tmp, name);
+    execFileSync('git', ['init', '-q', '-b', 'main', dir]);
+    for (const m of messages) execFileSync('git', ['commit', '-q', '--allow-empty', '-m', m], { cwd: dir });
+    return dir;
+  };
+  const hit = mk('search-hit', 'first', 'Fix the Needle.Parser crash');
+  const other = mk('search-other', 'first');
+  // Only on another branch: not the current one's history.
+  execFileSync('git', ['checkout', '-q', '-b', 'side'], { cwd: other });
+  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'Needle.Parser on a side branch'], { cwd: other });
+  execFileSync('git', ['checkout', '-q', 'main'], { cwd: other });
+  const empty = mk('search-empty'); // no commits, no HEAD
+  const refs = mk('search-refs', 'first');
+  const r = (...a) => execFileSync('git', a, { cwd: refs });
+  r('branch', 'feature/Login-Form');
+  r('tag', 'release-2026');
+  r('update-ref', 'refs/remotes/upstream/hotfix-77', 'HEAD');
+  // origin/HEAD is no branch: its name says only the remote's.
+  r('update-ref', 'refs/remotes/zorigin/main', 'HEAD');
+  r('symbolic-ref', 'refs/remotes/zorigin/HEAD', 'refs/remotes/zorigin/main');
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, ...[hit, other, empty, refs].map((d) => ({ uri: vscode.Uri.file(d) }))];
+  try {
+    await send({ type: 'ready' });
+    let seq = 0;
+    const found = async (query) => (await send({ type: 'searchRepos', query, seq: ++seq })).find((m) => m.type === 'repoMatches');
+    eq(await found('needle.parser'), { type: 'repoMatches', query: 'needle.parser', seq, roots: [hit] }, 'any case, the current branch only');
+    eq((await found('needle.*parser')).roots, [], 'the text as it is, not a pattern');
+    // Among these repositories: the one under test may have such a commit too.
+    eq((await found('first')).roots.filter((x) => x.includes('search-')).sort(), [hit, other, refs].sort());
+    eq((await found('login-form')).roots, [refs], 'a local branch');
+    eq((await found('ELEASE-20')).roots, [refs], 'a tag');
+    eq((await found('upstream/hotfix')).roots, [refs], 'a remote branch, by its name in the list');
+    eq((await found('zorigin/head')).roots, [], 'not origin/HEAD');
+    eq(await found(''), undefined, 'an empty query only stops the search');
+    // A repository whose folder went away: the others still answer, and it is logged, not shown.
+    rmSync(other, { recursive: true, force: true });
+    eq((await found('needle')).roots, [hit]);
+  } finally {
+    vscode.workspace.workspaceFolders = saved;
+    await send({ type: 'ready' });
+  }
+});
+
 test('merge a branch without a fast-forward, or squashed', async () => {
   const home = g('symbolic-ref', '--short', 'HEAD');
   const start = g('rev-parse', 'HEAD');

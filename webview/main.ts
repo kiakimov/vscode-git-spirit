@@ -73,6 +73,14 @@ let repos: RepoSummary[] = [];
 let actionGroups: ActionGroup[] = [];
 /** The runs go under their repositories in the Repositories section (several repositories only). */
 let actionsUnderRepos = false;
+/** Repositories with a branch, tag or commit message (current branch) that holds `query`, as the host found them for the search box. */
+let searchMatches: { query: string; roots: Set<string> } | undefined;
+/** The host is looking for the box's text; `searchSeq` numbers the questions, so only the last answer counts. */
+let searchPending = false;
+let searchSeq = 0;
+/** searchBasisNow() when the host was last asked. */
+let searchBasis = '';
+let repoSearchTimer: ReturnType<typeof setTimeout> | undefined;
 let currentRepo = '';
 let rows: LogRow[] = [];
 let indexOf = new Map<string, number>();
@@ -280,7 +288,8 @@ function buildSidebar(): SNode[] {
   const underRepos = multi && actionsUnderRepos;
   if (multi) {
     const runsOf = (root: string) => groups.find((g) => g.roots.includes(root))?.runs ?? [];
-    const shown = repos.filter((r) => !q || r.name.toLowerCase().includes(q) || (underRepos && runsOf(r.root).length));
+    const byHost = searchMatches?.query.toLowerCase() === q ? searchMatches.roots : undefined;
+    const shown = repos.filter((r) => !q || r.name.toLowerCase().includes(q) || byHost?.has(r.root) || (underRepos && runsOf(r.root).length));
     const children = shown.map((r) => {
       const runs = underRepos ? runsOf(r.root) : [];
       return { id: 'r:' + r.root, label: r.name, kind: 'repo' as const, repo: r, runs, children: runs.map((run) => runNode(run, r.root + ':')) };
@@ -358,6 +367,9 @@ function showOnly(full: string): void {
 function renderSidebar(): void {
   // A log tab has no branch list.
   if (!SIDEBAR) return;
+  const multiSearch = repos.length > 1;
+  refSearch.placeholder = multiSearch ? 'Search repos, branches, tags, commits' : 'Filter branches and tags';
+  refSearch.title = multiSearch ? 'Lists the repositories whose name, a branch or tag name, or a commit message on the current branch holds the text' : '';
   const searching = !!refSearch.value.trim();
   const collapsed = new Set(ui.collapsed);
   sideFlat = [];
@@ -369,7 +381,7 @@ function renderSidebar(): void {
   };
   walk(buildSidebar(), 0);
   if (!sideFlat.length) {
-    refTree.innerHTML = `<div class="hint-empty">${!state ? esc(noRepoMessage) : refSearch.value.trim() ? 'No matching branches or tags' : 'No branches yet: make the first commit.'}</div>`;
+    refTree.innerHTML = `<div class="hint-empty">${!state ? esc(noRepoMessage) : refSearch.value.trim() ? (repos.length > 1 ? (searchPending ? 'Searching…' : 'Nothing matches') : 'No matching branches or tags') : 'No branches yet: make the first commit.'}</div>`;
     refTree.removeAttribute('aria-activedescendant');
     return;
   }
@@ -518,7 +530,43 @@ function selectSide(id: string, reveal = true, only = false): void {
   else if (reveal && r) showCommit(r.hash, false);
 }
 
-refSearch.addEventListener('input', renderSidebar);
+/**
+ * With several repositories, the search box also lists those with a branch or tag whose name, or a
+ * commit on the current branch whose message, holds the text: the host looks once typing pauses.
+ * `again`: the repositories changed, so the same text is looked for anew.
+ */
+function searchAllRepos(again = false): void {
+  clearTimeout(repoSearchTimer);
+  const q = refSearch.value.trim();
+  if (repos.length < 2 || !q) {
+    // Stops the host's search under way, if any.
+    if (searchPending) post({ type: 'searchRepos', query: '', seq: ++searchSeq });
+    searchMatches = undefined;
+    searchPending = false;
+    return;
+  }
+  if (!again && searchMatches?.query === q) return;
+  searchPending = true;
+  repoSearchTimer = setTimeout(() => {
+    searchBasis = searchBasisNow();
+    post({ type: 'searchRepos', query: q, seq: ++searchSeq });
+  }, 300);
+}
+
+/** What the host's answer depends on: the repositories, their branch and HEAD, and the shown one's refs. Not their dirty state. */
+function searchBasisNow(): string {
+  return [...repos.map((r) => `${r.root}\0${r.branch}\0${r.head}`), ...(state?.refs.map((r) => r.full) ?? [])].join('\n');
+}
+
+/** The repositories changed under a search: look again. */
+function searchIfChanged(): void {
+  if (repos.length > 1 && refSearch.value.trim() && searchBasisNow() !== searchBasis) searchAllRepos(true);
+}
+
+refSearch.addEventListener('input', () => {
+  searchAllRepos();
+  renderSidebar();
+});
 refSearch.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown') {
     e.preventDefault();
@@ -527,6 +575,7 @@ refSearch.addEventListener('keydown', (e) => {
     if (first) selectSide(first.node.id);
   } else if (e.key === 'Escape') {
     refSearch.value = '';
+    searchAllRepos();
     renderSidebar();
   }
 });
@@ -774,7 +823,11 @@ function refMenu(r: Ref): MenuItem[] {
 }
 
 $('sFetchAll').addEventListener('click', () => post({ type: 'fetchAll' }));
-$('sReload').addEventListener('click', () => post({ type: 'reloadAll' }));
+$('sReload').addEventListener('click', () => {
+  post({ type: 'reloadAll' });
+  // Branches and tags may have changed in any repository.
+  if (refSearch.value.trim()) searchAllRepos(true);
+});
 
 /** The GitHub Actions toggle: there only while GitHub repositories are watched; pressed while their runs show. */
 function renderActionsButton(): void {
@@ -1778,8 +1831,16 @@ $('opbar').addEventListener('dblclick', (e) => {
 window.addEventListener('message', (ev: MessageEvent<ToView>) => {
   const m = ev.data;
   switch (m.type) {
+    case 'repoMatches':
+      // An answer to an older question is dropped: the box or the repositories have moved on.
+      if (m.seq !== searchSeq) break;
+      searchMatches = { query: m.query, roots: new Set(m.roots) };
+      searchPending = false;
+      renderSidebar();
+      break;
     case 'repos':
       repos = m.repos;
+      searchIfChanged();
       if (m.current !== currentRepo) {
         currentRepo = m.current;
         // A highlighted repository row follows the repository now shown, so the list never
@@ -1831,6 +1892,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
     case 'state':
       noRepoMessage = '';
       state = m.state;
+      searchIfChanged();
       stateStale = false;
       indexRefs();
       renderSyncButtons();

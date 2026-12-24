@@ -137,6 +137,13 @@ the mark shows another repository with files not committed yet; its log tab's ic
 two open side by side, each with its own filters. Right-click a repository and pick **Open on
 Remote** to open its page on GitHub, GitLab or Bitbucket.
 
+The side bar's search box then searches every repository: it lists those whose name, a branch
+(local or remote) or tag name, or a commit message on the current branch holds the text, in any
+case. Repository names match as you type; branches, tags and commit messages are asked of git
+once typing pauses: a list of names and one `git log --grep` per repository, which stops at
+the first match. The search runs again when a repository changes branch or commit, and on
+**Reload**. The branches and tags of the repository shown are filtered as before.
+
 Web pages (a repository, a branch, a commit, a pull request, a GitHub Actions run) open in VS
 Code's integrated browser when your VS Code has one, otherwise in your default browser.
 

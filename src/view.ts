@@ -19,6 +19,8 @@ const DEFAULT_LOG_VIEW: LogViewOptions = { showHash: false, showMeta: true, show
 const SESSION_STARTS = 4;
 /** Repositories fetching at once in Fetch All. */
 const FETCH_ALL_PARALLEL = 4;
+/** Repositories searched at once for a commit message. */
+const REPO_SEARCH_PARALLEL = 6;
 
 /** One spelling per repository: on Windows the git extension says c:\\ where git says C:\\. */
 function norm(p: string): string {
@@ -125,6 +127,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   private gitMissingShown = false;
   /** Fetch All runs: a second click waits for it rather than fetching everything twice. */
   private fetchingAll = false;
+  /** The repository search under way, per view: a newer query stops it. */
+  private readonly repoSearches = new Map<vscode.Webview, AbortController>();
   /** View → Output → GitMetro: what refreshed and why, and every git command that failed. */
   readonly log = vscode.window.createOutputChannel('GitMetro', { log: true });
   /** One review tab for every view: the changes of the commits last selected in any of them. */
@@ -284,6 +288,46 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   /**
+   * Tells the view which repositories have a branch (local or remote) or tag whose name holds
+   * `query`, or a commit on their current branch whose message does, ignoring case. The names
+   * first, then `git log --grep`, a few repositories at a time. A newer query from the same view,
+   * an empty one included, stops this one, which then answers nothing.
+   */
+  private async searchRepos(query: string, seq: number, v: View): Promise<void> {
+    this.repoSearches.get(v.webview)?.abort();
+    this.repoSearches.delete(v.webview);
+    if (!query) return;
+    const abort = new AbortController();
+    this.repoSearches.set(v.webview, abort);
+    const { signal } = abort;
+    const roots = [...this.repos];
+    const needle = query.toLowerCase();
+    const matches = async (root: string): Promise<boolean> => {
+      if (signal.aborted) return false;
+      const git = this.sessions.get(root)?.git ?? new Git(root, this.gitBin());
+      try {
+        // Names as the branch list shows them: origin/x for a remote branch; not origin/HEAD.
+        const refs = await git.run(['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags'], { allowFail: true, signal });
+        const named = refs
+          .split('\n')
+          .filter((full) => full && !(full.startsWith('refs/remotes/') && full.endsWith('/HEAD')))
+          .some((full) => full.replace(/^refs\/(heads|remotes|tags)\//, '').toLowerCase().includes(needle));
+        if (named) return true;
+        // allowFail: a repository without commits has no HEAD.
+        const out = await git.run(['log', '-1', '--format=%H', '--fixed-strings', '--regexp-ignore-case', `--grep=${query}`, 'HEAD', '--'], { allowFail: true, signal });
+        return !!out.trim();
+      } catch (e) {
+        // One repository that can't be read (its folder deleted) leaves the others' answers.
+        if (!signal.aborted) this.log.error(`Repository search in ${root}: ${e instanceof Error ? e.message : e}`);
+        return false;
+      }
+    };
+    const found = await mapLimit(roots, REPO_SEARCH_PARALLEL, matches);
+    if (this.repoSearches.get(v.webview) === abort) this.repoSearches.delete(v.webview);
+    if (!signal.aborted) v.reply({ type: 'repoMatches', query, seq, roots: roots.filter((_, i) => found[i]) });
+  }
+
+  /**
    * Fetches every repository GitMetro found, a few at a time, under one progress notification;
    * failures, and repositories left out because they were busy, are told once, at the end.
    */
@@ -368,6 +412,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   dispose(): void {
     if (this.summaryTimer) clearTimeout(this.summaryTimer);
     if (this.discoverTimer) clearTimeout(this.discoverTimer);
+    this.repoSearches.forEach((a) => a.abort());
     this.sessions.forEach((s) => s.dispose());
     this.disposables.forEach((d) => d.dispose());
     this.followed.forEach((d) => d.dispose());
@@ -726,6 +771,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     ];
     onDispose(() => {
       this.views.delete(webview);
+      this.repoSearches.get(webview)?.abort();
+      this.repoSearches.delete(webview);
       subs.forEach((d) => d.dispose());
     });
     return v;
@@ -782,6 +829,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
     const v = (from && this.views.get(from)) ?? [...this.views.values()][0];
     if (!v) return;
+    if (m.type === 'searchRepos') return typeof m.query === 'string' && Number.isSafeInteger(m.seq) ? this.searchRepos(m.query.trim(), m.seq, v) : undefined;
     // No repository yet (none found, or git init since): Refresh looks again.
     if (m.type === 'refresh' && !v.session) {
       await this.discover();

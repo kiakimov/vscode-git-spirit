@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- With several repositories, the side bar's search box searches all of them: a repository is
+  listed when its name, a branch or tag name, or a commit message on its current branch holds the
+  text, in any case.
+
 - **Create Pull Request** opens the page with the branch it goes into filled in, not the
   website's default branch: the remote's branch with the fewest of the branch's commits missing,
   the default branch on a tie. Branches other than the current one also offer **Create Pull

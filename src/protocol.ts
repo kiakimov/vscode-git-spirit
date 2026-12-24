@@ -189,6 +189,12 @@ export type ToHost =
   | { type: 'fetchTags' }
   /** Fetch every repository GitMetro found, not only the one shown. */
   | { type: 'fetchAll' }
+  /**
+   * Which repositories have a branch or tag whose name, or a commit on their current branch whose
+   * message, holds `query` (any case); the webview matches repository names itself. An empty
+   * `query` stops the search under way. `seq` ties the answer to this question.
+   */
+  | { type: 'searchRepos'; query: string; seq: number }
   /** Reload everything, as the Reload command does: the repositories, their logs and the GitHub Actions runs. */
   | { type: 'reloadAll' }
   | { type: 'loadMore' }
@@ -227,6 +233,8 @@ export type ToHost =
 // extension -> webview
 export type ToView =
   | { type: 'repos'; repos: RepoSummary[]; current: string }
+  /** The answer to searchRepos `seq`: the roots of the repositories with such a branch, tag or commit. */
+  | { type: 'repoMatches'; query: string; seq: number; roots: string[] }
   /**
    * The GitHub Actions runs to list in the side bar; no groups when the feature is off.
    * `underRepos`: under each repository of the Repositories section, when it is shown.
