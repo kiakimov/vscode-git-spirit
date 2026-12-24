@@ -192,7 +192,6 @@ button { font: inherit; color: inherit; }
 /* A branch or tag label has its own menu (right-click): hovered, it fills and rings in its colour.
    The fill stops at 24% to keep the text at 4.5:1 on a selected row. The ring is an outline drawn
    inside: the label row clips anything outside the label. */
-.pill[data-ref] { cursor: context-menu; }
 .pill[data-ref]:hover { background: color-mix(in srgb, var(--c) 24%, transparent); outline: 1px solid var(--c); outline-offset: -1px; }
 .pill.head:not(.gone)[data-ref]:hover { background: var(--c); outline-color: var(--head-text, #fff); }
 /* Forced colours paint the border and the outline alike: a thicker ring in the highlight colour. */
