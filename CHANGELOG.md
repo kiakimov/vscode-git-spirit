@@ -57,9 +57,9 @@
 - Push Tag pushes that tag only: with `push.followTags` set, it also pushed annotated tags of
   older commits that the remote did not have.
 
-- Review comments and **OpenCode: New Chat Here** (was Varro: New Chat Here) now work with
-  [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`), the new ID of
-  the extension formerly called Varro (`koltyakov.varro`), which GitMetro no longer looks for.
+- Review comments and **OpenCode: New Chat Here** now work with
+  [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`). Git Spirit no
+  longer looks for the extension ID `koltyakov.varro`.
 
 - GitHub Actions: an error of GitHub (5xx, timeout) no longer stops watching a repository until
   Reload; its runs stay listed and it is asked again at its next turn. **Reload** is now the last
@@ -69,15 +69,15 @@
   press `Delete`, to hide that run now instead of waiting for it to age out. It stays hidden
   in the workspace; a re-run of it, or a newer run of its branch and workflow, shows again.
 
-- GitHub Actions: turn on `gitmetro.githubActions.enabled` and the side bar lists the latest run
+- GitHub Actions: turn on `git-spirit.githubActions.enabled` and the side bar lists the latest run
   of each branch and workflow of the workspace's github.com repositories, in a **GitHub
   Actions** section. A blinking green dot marks a run under way, a blinking red one a failed
   run. Click a run to open it; a failed run opens its failed job's log. Finished runs stay
-  listed for `gitmetro.githubActions.window` (an hour by default). GitMetro uses the GitHub
+  listed for `git-spirit.githubActions.window` (an hour by default). Git Spirit uses the GitHub
   account you sign in to VS Code with.
 - Each run says how long ago it started (`5m ago`, `2h ago`, `3d ago`), how long it took once finished
   (`90s`, `13m`), and whether it was cancelled or skipped (`[cancelled]`).
-  `gitmetro.githubActions.showLastSuccess` keeps each repository's latest successful run listed
+  `git-spirit.githubActions.showLastSuccess` keeps each repository's latest successful run listed
   outside the time window. A button in the side bar's toolbar
   hides or shows the runs for now, without changing a setting.
 - The repository the views show is marked in the repository list with the log tab's coloured
@@ -94,11 +94,11 @@
   that use them (layout switchers such as RuSwitcher).
 - The side bar's toolbar no longer has a Create Branch button: the branch and commit menus,
   and the log's toolbar, create branches.
-- With several repositories, `gitmetro.githubActions.showUnderRepositories` lists each
+- With several repositories, `git-spirit.githubActions.showUnderRepositories` lists each
   repository's runs under it in the Repositories section instead.
-- Notifications when a GitHub Actions run fails (`gitmetro.githubActions.notifyOnFailure`, on by
-  default) or succeeds (`gitmetro.githubActions.notifyOnSuccess`), optionally only for your own
-  runs (`gitmetro.githubActions.notifyOnlyMine`).
+- Notifications when a GitHub Actions run fails (`git-spirit.githubActions.notifyOnFailure`, on by
+  default) or succeeds (`git-spirit.githubActions.notifyOnSuccess`), optionally only for your own
+  runs (`git-spirit.githubActions.notifyOnlyMine`).
 - The repository list's context menu has **Open on Remote**.
 - Web pages (repositories, branches, commits, pull requests, runs) open in VS Code's integrated
   browser when there is one.
@@ -164,7 +164,7 @@
   on; closing one puts the focus back where it was. Tab closes a menu, and the first ↑ goes
   to its last item.
 - Buttons show hover hints again. Electron on macOS rarely shows native title tooltips in
-  webviews, so GitMetro draws its own. Fetch says it fetches this repository from its remotes.
+  webviews, so Git Spirit draws its own. Fetch says it fetches this repository from its remotes.
 - Files not committed yet show as a row at the top ("1 staged file, 7 unstaged files", and the
   branch); a double click or `Enter` reviews what is not staged (untracked files included), and
   below it what is. A staged file shows as `[staged] <name>`, in `<repository> (staged)`;
@@ -177,9 +177,9 @@
   double-clicked in the branch list) opens at most 300 files; `Enter` in the log opens any number.
 - Restore This Version replaces the working copy only: what is staged stays.
 - The review of uncommitted changes stages, unstages and discards a file, opens it, and takes
-  review comments for the Varro chat, as Flat Review does. After a change it shows the files
+  review comments for the OpenCode chat, as Flat Review does. After a change it shows the files
   as they are, without collapsing them again.
-- With Varro installed, Varro: New Chat Here starts a Varro chat in a repository: last in a
+- With OpenCode installed, OpenCode: New Chat Here starts an OpenCode chat in a repository: last in a
   repository's menu in the repository list, and last in the log tab's "…" menu (with several log
   tabs in view, it asks which repository).
 - The current-branch card is gone from the Git view. Its
@@ -189,14 +189,13 @@
 - The Git view is titled as the log tab of the repository it shows: `rsm-billing [main]`.
   Its container is called Git, so the title reads `Git: rsm-billing [main]`.
 - Showing the Git view no longer opens the log tab: it shows the repositories and
-  branches, and you pick what to open. `gitmetro.openLogFromSidebar` turns the old way back on.
+  branches, and you pick what to open. `git-spirit.openLogFromSidebar` turns the old way back on.
 - The Git view starts in the Secondary Side Bar, beside the log; drag it to the Activity Bar to
   keep it on the left. A window whose layout VS Code already saved keeps the view where it was
   until **View: Reset View Locations**. Needs VS Code 1.106 or later.
-- The bottom panel's GitMetro view is gone: the log is an editor tab, the branches are in the
+- The bottom panel's Git Spirit view is gone: the log is an editor tab, the branches are in the
   Git view. A log tab shows only the log: its branch column and Toggle Branches are gone too.
-  **GitMetro: Open Git Log** opens the log tab (it took the place of Open Git Log in Editor);
-  a keybinding to `gitmetro.show` still works.
+  **Git Spirit: Open Git Log** opens the log tab (it took the place of Open Git Log in Editor).
 - A log tab's title has the branch: `rsm-billing [main]`.
 - A new icon: VS Code's Source Control mark with the line in blue and the branch in red. The
   Git view's icon, the status bar and the branch list show the same mark in one colour. The log
@@ -212,7 +211,7 @@
   orange with files not committed yet. A log tab's icon is the orange dot while
   its repository has uncommitted files. The log toolbar's repository list puts [?] after its name.
 - In a narrow list, the conflict buttons wrap under the file name instead of hiding it.
-- A log tab is titled with just the repository's folder name, without "GitMetro"; the tab
+- A log tab is titled with just the repository's folder name, without "Git Spirit"; the tab
   icon still marks it.
 - Lighter on git: an edit or a save recounts only the uncommitted files, and only in
   repositories a view shows, instead of reloading branches, worktrees and status everywhere.
@@ -220,7 +219,7 @@
   longer wants. The repository on screen loads first; the others follow a few at a time.
   Exporting patches or cherry-picking many commits runs a few git commands at a time, not
   one per commit at once. Opening a filtered log no longer loads it twice.
-- A branch's upstream changed outside GitMetro (`git branch --set-upstream-to`) is picked up:
+- A branch's upstream changed outside Git Spirit (`git branch --set-upstream-to`) is picked up:
   Push goes where git would push.
 
 ## 0.2.2
@@ -237,7 +236,7 @@
   repository in a log tab, moves the branches and the current-branch card with it.
 - The highlighted row in Repositories always matches the repository shown.
 - A folder that holds several repositories (opened as one workspace folder) no longer loses
-  the GitMetro icon: repositories VS Code's Git finds while it scans, or that are created
+  the Git Spirit icon: repositories VS Code's Git finds while it scans, or that are created
   later, now show up without a reload, and the status bar button counts them too.
 
 ## 0.2.0
@@ -264,11 +263,11 @@ First public release.
 - Worktrees: list, create from a branch or commit, open, lock, remove, prune.
 - Cherry-pick with `-x`, and cherry-pick a single file's change from a commit.
 - File history from the Explorer and editor context menus.
-- `gitmetro.palette`: metro or Atom One Dark / One Light line colours.
+- `git-spirit.palette`: metro or Atom One Dark / One Light line colours.
 - Diffs and patches opened from the log tab open beside it, so the log stays in view;
   in a narrow log the commit details move under the list.
-- View → Output → GitMetro logs refreshes and git commands, for bug reports.
-- Light on resources: until GitMetro is opened it only checks for a repository; hidden side views release
+- View → Output → Git Spirit logs refreshes and git commands, for bug reports.
+- Light on resources: until Git Spirit is opened it only checks for a repository; hidden side views release
   their process, the log renders only the rows on screen, and refreshes only reload when
   refs move.
 - Off in Restricted Mode; refuses revisions that could be read as git options.
