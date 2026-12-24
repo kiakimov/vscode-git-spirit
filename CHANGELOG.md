@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- GitHub Actions: a run under way has a blinking blue dot (it was green), and a successful run a
+  steady green one (it had none). A failed run still blinks red; a cancelled or skipped one has
+  no dot.
+
 - A commit's menu has **Rebase <current branch> onto This Commit** (`git rebase <commit>`).
 - Double-click a branch label in the log to switch to that branch (a remote one: its local
   branch, tracking it), or a tag label to check the tag out (detached); double-clicking the rest

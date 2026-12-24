@@ -84,10 +84,12 @@ button { font: inherit; color: inherit; }
 /* Uncommitted changes in another repository: an orange dot in place of its mark, as a session with a question is marked in the OpenCode chats. */
 .node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-orange, #d18616); box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-charts-orange, #d18616) 40%, transparent); }
 
-/* A GitHub Actions run: green and blinking while under way, red and blinking once failed, no dot once it ended otherwise. */
+/* A GitHub Actions run: blue and blinking while under way, red and blinking once failed, green once it
+   succeeded, no dot once it ended otherwise (cancelled, skipped). */
 .node .muted-ic:has(.run-dot) { width: 14px; justify-content: center; }
 .node .run-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.node .run-dot.running { --c: var(--vscode-charts-green, #89d185); }
+.node .run-dot.running { --c: var(--vscode-charts-blue, #3794ff); }
+.node .run-dot.succeeded { background: var(--vscode-charts-green, #89d185); }
 .node .run-dot.failed { --c: var(--vscode-charts-red, #f14c4c); }
 .node .run-dot.running, .node .run-dot.failed { background: var(--c); box-shadow: 0 0 6px color-mix(in srgb, var(--c) 50%, transparent); animation: run-blink 1.6s ease-in-out infinite; }
 @keyframes run-blink { 50% { opacity: 0.25; } }

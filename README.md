@@ -168,8 +168,9 @@ A **GitHub Actions** section in the side bar lists the latest run of each branch
 with several GitHub repositories, under one node each, named `owner/repo`. With several
 repositories in the workspace, turn on `gitmetro.githubActions.showUnderRepositories` to list
 each repository's runs under it in the **Repositories** section instead; its chevron folds them,
-and a folded repository still shows a dot for a run under way or failed. A run under way has a blinking green dot,
-a failed run a blinking red one, and a run that ended otherwise no dot. Each run says how long
+and a folded repository still shows a dot for its most urgent run. A run under way has a blinking blue dot,
+a failed run a blinking red one, a successful run a steady green one, and a run that ended otherwise
+(cancelled, skipped) no dot. Each run says how long
 ago it started (`5m ago`, `2h ago`, `3d ago`) and, once finished, how long it took (`90s`, `13m`); one that
 was cancelled or skipped says so (`[cancelled] 50m ago · 40s`). The ▷ button in the side bar's toolbar hides or shows the runs
 for now, without changing any setting. Click a run to open it:

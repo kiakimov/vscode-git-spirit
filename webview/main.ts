@@ -429,7 +429,7 @@ function renderSidebar(): void {
       if (n.kind === 'run') {
         const run = n.run!;
         const tip = `${run.workflow} on ${run.branch}: ${run.status.replace(/_/g, ' ')}, started ${fullDate(run.started)}${run.state === 'running' ? '' : `, took ${took(run.updated - run.started)}`}${run.actor ? `, by ${run.actor}` : ''}${run.title ? `\n${run.title}` : ''}`;
-        return `<div ${item} class="node run${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${runDot(run.state)}</span><span class="name">${esc(run.branch)}</span><span class="repo-branch">${esc(run.workflow)}</span><span class="badges run-age">${outcome(run)}${timeAgo(run.started)}${run.state === 'running' ? '' : ` · ${took(run.updated - run.started)}`}</span>` +
+        return `<div ${item} class="node run${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${runDot(run.state, run.status === 'success')}</span><span class="name">${esc(run.branch)}</span><span class="repo-branch">${esc(run.workflow)}</span><span class="badges run-age">${outcome(run)}${timeAgo(run.started)}${run.state === 'running' ? '' : ` · ${took(run.updated - run.started)}`}</span>` +
           // On hover (or selected): takes the run off the list now, rather than when it ages out. Delete does too.
           `<button type="button" class="iconbtn run-hide" data-hide-run tabindex="-1" title="Hide this run (Delete)" aria-label="Hide this run">${icons.close}</button></div>`;
       }
@@ -461,8 +461,9 @@ function renderSidebar(): void {
 }
 
 /** A blinking dot for a run under way (green) or failed (red); none for one that ended otherwise. */
-function runDot(state: ActionRun['state']): string {
-  if (state === 'done') return '<span class="run-dot"></span>';
+/** A run's dot: blue and blinking under way, red and blinking failed, green once it succeeded; none otherwise. */
+function runDot(state: ActionRun['state'], succeeded = false): string {
+  if (state === 'done') return succeeded ? '<span class="run-dot succeeded" role="img" aria-label="Succeeded"></span>' : '<span class="run-dot"></span>';
   const label = state === 'running' ? 'Running' : 'Failed';
   // Every dot blinks in step, though the list is redrawn between blinks.
   return `<span class="run-dot ${state}" style="animation-delay:-${Date.now() % 1600}ms" role="img" aria-label="${label}"></span>`;
@@ -493,10 +494,10 @@ function timeAgo(sec: number): string {
 // The runs' "5m ago" keeps up with the clock between the host's updates.
 if (SIDEBAR) setInterval(() => actionGroups.some((g) => g.runs.length) && renderSidebar(), 30_000);
 
-/** The most urgent state of several runs: failed, then under way. */
+/** The most urgent state of several runs: failed, then under way, then one that succeeded. */
 function runsDot(runs: ActionRun[]): string {
   const states = new Set(runs.map((r) => r.state));
-  return runDot(states.has('failed') ? 'failed' : states.has('running') ? 'running' : 'done');
+  return runDot(states.has('failed') ? 'failed' : states.has('running') ? 'running' : 'done', runs.some((r) => r.status === 'success'));
 }
 
 function toggleNode(id: string, open?: boolean): void {
