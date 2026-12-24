@@ -897,7 +897,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     // Always answered, so the form never waits: no repository shown commits nothing.
     if (m.type === 'commit') {
       const session = v.session;
-      const ok = !!session && (await session.commitStaged(m.root, m.message));
+      const ok = !!session && (await session.commitStaged(m.root, m.message, m.mode, m.head));
       v.reply({ type: 'committed', ok });
       // An open review of the uncommitted files shows them as they are now; the keyboard stays in the log.
       if (ok) await this.filesChanged(session!, true, () => this.views.has(v.webview) && v.focus?.());

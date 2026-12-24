@@ -1258,6 +1258,48 @@ test('commit what is staged with the message written in the log; what is not sta
   }
 });
 
+test('the form amends the last commit with what is staged, or edits only its message, while HEAD is the commit it opened for', async () => {
+  const [a, b] = g('ls-files').split('\n');
+  const start = g('rev-parse', 'HEAD');
+  const parent = g('rev-parse', 'HEAD~1');
+  try {
+    // The form asks for the last commit's whole message.
+    eq((await send({ type: 'headMessage', seq: 7 })).find((m) => m.type === 'headMessage'), { type: 'headMessage', seq: 7, hash: start, message: g('log', '-1', '--format=%B') });
+    appendFileSync(path.join(repo, a), 'amended in\n');
+    g('add', a);
+    appendFileSync(path.join(repo, b), 'not staged\n');
+    // A mode the host doesn't know, or null, makes no commit even with files staged.
+    for (const mode of ['rewrite', null]) {
+      await send({ type: 'commit', root: repo, message: 'feat: x', mode, head: start });
+      eq([last('committed').ok, g('rev-parse', 'HEAD')], [false, start], `mode ${mode}`);
+    }
+    // HEAD moved since the form opened: nothing is rewritten.
+    await send({ type: 'commit', root: repo, message: 'feat: amended', mode: 'amend', head: parent });
+    eq([last('committed').ok, g('rev-parse', 'HEAD')], [false, start], 'another HEAD');
+    ok(vlog.some(([k, m]) => k === 'info' && /last commit changed since the form opened/.test(m)), 'says why');
+    // Amend: the staged file goes into the last commit, with the new message.
+    await send({ type: 'commit', root: repo, message: 'feat: amended\n\nWith a description.', mode: 'amend', head: start });
+    eq(last('committed'), { type: 'committed', ok: true });
+    eq([g('rev-parse', 'HEAD~1'), g('log', '-1', '--format=%B')], [parent, 'feat: amended\n\nWith a description.'], 'the same parent, the new message');
+    ok(g('diff', '--name-only', 'HEAD~1', 'HEAD').split('\n').includes(a), 'the staged file is in it');
+    eq([g('diff', '--cached', '--name-only'), g('diff', '--name-only')], ['', b], 'nothing staged left; the unstaged change stays');
+    // Reword: only the message; what is staged stays staged.
+    const amended = g('rev-parse', 'HEAD');
+    const tree = g('rev-parse', 'HEAD^{tree}');
+    g('add', b);
+    await send({ type: 'commit', root: repo, message: 'feat: reworded\n\nA new description.', mode: 'reword', head: amended });
+    eq(last('committed'), { type: 'committed', ok: true });
+    eq([g('rev-parse', 'HEAD~1'), g('rev-parse', 'HEAD^{tree}'), g('log', '-1', '--format=%B')], [parent, tree, 'feat: reworded\n\nA new description.']);
+    eq(g('diff', '--cached', '--name-only'), b, 'still staged');
+    // Amend with nothing staged: refused.
+    g('reset', '-q');
+    await send({ type: 'commit', root: repo, message: 'feat: x', mode: 'amend', head: g('rev-parse', 'HEAD') });
+    eq(last('committed').ok, false);
+  } finally {
+    g('reset', '-q', '--hard', start);
+  }
+});
+
 /** Makes each review VS Code opens an open, active tab, as the review tab looks for it; undo with the result. */
 function liveReviewTabs() {
   const groups = vscode.window.tabGroups;

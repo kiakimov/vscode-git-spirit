@@ -1,4 +1,4 @@
-import type { ActionGroup, ActionRun, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
+import type { ActionGroup, ActionRun, CommitMode, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
 import { icons } from './icons';
 import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker } from './ui';
 
@@ -156,7 +156,7 @@ app.innerHTML = `
   <div class="opbar" id="opbar" hidden></div>
   <div class="colhead"><span class="c-msg">Commit</span><span class="c-hash" id="hHash">Hash</span></div>
   <div class="list" id="list" tabindex="0" role="listbox" aria-label="Commits" aria-multiselectable="true"><div class="spacer" id="spacer"><div class="viewport" id="viewport"></div>
-    <form class="commitbox" id="commitBox" aria-label="Commit the staged changes" hidden></form></div></div>
+    <form class="commitbox" id="commitBox" aria-labelledby="cbTitle" hidden></form></div></div>
 </main>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -168,10 +168,18 @@ const viewport = $('viewport');
 const textFilter = $<HTMLInputElement>('textFilter');
 const repoSelect = $<HTMLSelectElement>('repoSelect');
 const commitBox = $<HTMLFormElement>('commitBox');
-/** The commit form under the uncommitted-changes row is open; it shows while that row does. */
+/** The commit form under the uncommitted-changes row is open; it shows while that row does (editing the last message: always). */
 let commitOpen = false;
-/** The repository a commit from the form is under way in: its button waits for the answer. */
+/** What the open form does; `commitHead`: the last commit it amends, and `commitLoaded`: its message is in the form. */
+let commitMode: CommitMode = 'commit';
+let commitHead = '';
+let commitLoaded = true;
+/** The last commit's message as loaded, whole and split; `headSeq` numbers the requests for it, so only the open form's answer counts. */
+let commitOrig = { message: '', summary: '', body: '' };
+let headSeq = 0;
+/** The repository a commit from the form is under way in: its button waits for the answer. `committingMode`: what it does. */
 let committing: string | null = null;
+let committingMode: CommitMode = 'commit';
 /** The form's height as last measured. */
 let commitH = 0;
 
@@ -1258,7 +1266,8 @@ function drawRows(): void {
   if (SIDEBAR) return; // rows are kept only to colour the branch dots
   const H = rowH();
   const top = localRows();
-  // First: an empty or filtered log has no uncommitted-changes row, and so no form under it.
+  // First: an empty or filtered log has no uncommitted-changes row, and so no commit form under it
+  // (editing the last message still shows, above the commits).
   placeCommitBox();
   spacer.dataset.rows = String(rows.length);
   // The uncommitted-changes row went away (committed, filtered out): so do its selection and its pending review.
@@ -1266,10 +1275,12 @@ function drawRows(): void {
     localSelected = false;
     clearTimeout(reviewTimer);
   }
+  const B0 = formH();
   // Before the first commit, the uncommitted-changes row is the whole list.
   if (!rows.length && !top) {
-    spacer.style.height = '0px';
-    viewport.style.transform = '';
+    // Below the form, when it shows.
+    spacer.style.height = `${B0}px`;
+    viewport.style.transform = B0 ? `translateY(${B0}px)` : '';
     viewport.innerHTML = `<div class="empty">${esc(emptyMessage || (filtered && Object.keys(filter).length ? 'No commits match these filters.' : 'Loading history…'))}</div>`;
     list.removeAttribute('aria-activedescendant');
     return;
@@ -1285,7 +1296,7 @@ function drawRows(): void {
   // Read once: a narrow list shows one ref label per row instead of two.
   const maxPills = list.clientWidth < 700 ? 1 : 2;
   // The form is drawn over a gap of its height, outside the rows: redrawing them keeps what is typed.
-  let html = withLocal ? localRowHtml() + (B ? formGapHtml(B) : '') : '';
+  let html = (withLocal ? localRowHtml() : '') + (first === 0 && B ? formGapHtml(B, withLocal) : '');
   for (let i = first; i < last; i++) {
     const r = rows[i];
     const cls = ['row'];
@@ -1310,7 +1321,8 @@ function drawRows(): void {
       `</div>`;
   }
   if (hasMore && last === rows.length) html += `<div class="more">Loading more…</div>`;
-  viewport.style.transform = `translateY(${withLocal ? 0 : base + first * H}px)`;
+  // From the top, the uncommitted-changes row and the form's gap are in the html: no offset on top of them.
+  viewport.style.transform = `translateY(${first === 0 ? 0 : base + first * H}px)`;
   viewport.innerHTML = html;
   if (localSelected && withLocal) list.setAttribute('aria-activedescendant', 'row-local');
   else if (cursor >= first && cursor < last) list.setAttribute('aria-activedescendant', `row-${cursor}`);
@@ -1347,7 +1359,8 @@ new ResizeObserver(() => {
 
 // ------------------------------------------------------------ commit form
 
-const commitShown = () => commitOpen && localRows() > 0;
+// Editing the last message needs no uncommitted changes: the form then sits above the commits.
+const commitShown = () => commitOpen && !!state && (localRows() > 0 || commitMode === 'reword');
 // Space between the form and the rows above and below it.
 const FORM_GAP_ABOVE = 4;
 const FORM_GAP_BELOW = 8;
@@ -1356,36 +1369,52 @@ function formH(): number {
   return commitShown() ? commitH : 0;
 }
 
-/** The gap the form is drawn over, with the dashed line from the uncommitted changes down to HEAD. */
-function formGapHtml(h: number): string {
+/** The gap the form is drawn over, with the dashed line from the uncommitted changes (`line`) down to HEAD. */
+function formGapHtml(h: number, line: boolean): string {
   const { head, x, c, width } = localStation();
-  return `<div class="form-gap" style="height:${h}px">${head ? `<svg class="g" width="${width}" height="${h}"><path d="M${x} 0V${h}" stroke="${c}" class="tail"/></svg>` : ''}</div>`;
+  return `<div class="form-gap" style="height:${h}px">${line && head ? `<svg class="g" width="${width}" height="${h}"><path d="M${x} 0V${h}" stroke="${c}" class="tail"/></svg>` : ''}</div>`;
 }
 
 const commitDraft = () => ui.commitDrafts?.[currentRepo] ?? { summary: '', body: '' };
 const commitField = <T extends HTMLElement>(name: string) => commitBox.querySelector<T>(`[name="${name}"]`);
 
-/** Opens the form under the uncommitted-changes row, with the message written so far. */
-function openCommitBox(): void {
-  if (stateStale) return;
+/** What each kind of form says: the verb of its button (and Ctrl+Enter), and that verb under way. */
+const COMMIT_VERBS: Record<CommitMode, [string, string]> = {
+  commit: ['Commit', 'Committing…'],
+  amend: ['Amend', 'Amending…'],
+  reword: ['Save Message', 'Saving…'],
+};
+
+/**
+ * Opens the form under the uncommitted-changes row. `commit`: with the message written so far;
+ * `amend` (the staged files into the last commit) and `reword` (only its message): with the last
+ * commit's message, asked of the host. A new commit's draft is kept apart from those.
+ */
+function openCommitBox(mode: CommitMode = 'commit'): void {
+  if (stateStale || (mode !== 'commit' && !state?.head)) return;
   commitOpen = true;
-  const d = commitDraft();
+  commitMode = mode;
+  commitHead = mode === 'commit' ? '' : state!.head;
+  commitLoaded = mode === 'commit';
+  const d = mode === 'commit' ? commitDraft() : { summary: '', body: '' };
   const mac = navigator.platform.startsWith('Mac');
+  const [verb] = COMMIT_VERBS[mode];
   commitBox.innerHTML = `
     <div class="cb-head"><span class="cb-title" id="cbTitle"></span><span class="grow"></span>
-      <button type="button" class="iconbtn" data-cb="close" title="Close; the message is kept (Escape)" aria-label="Close">${icons.close}</button></div>
+      <button type="button" class="iconbtn" data-cb="close" title="Close${mode === 'commit' ? '; the message is kept' : ''} (Escape)" aria-label="Close">${icons.close}</button></div>
     <input name="summary" placeholder="Summary" spellcheck="true" autocomplete="off" aria-label="Summary">
     <textarea name="body" rows="3" placeholder="Description (optional)" spellcheck="true" aria-label="Description"></textarea>
-    <div class="cb-actions"><span class="muted small">${mac ? '⌘' : 'Ctrl+'}Enter to commit</span><span class="grow"></span>
-      <button type="submit" class="mini primary" id="cbCommit">Commit</button></div>`;
+    <div class="cb-actions"><span class="muted small">${mac ? '⌘' : 'Ctrl+'}Enter: ${esc(verb)}</span><span class="grow"></span>
+      <button type="submit" class="mini primary" id="cbCommit">${esc(verb)}</button></div>`;
   commitField<HTMLInputElement>('summary')!.value = d.summary;
   commitField<HTMLTextAreaElement>('body')!.value = d.body;
+  if (mode !== 'commit') post({ type: 'headMessage', seq: ++headSeq });
   list.scrollTop = 0;
   drawRows();
   commitField<HTMLInputElement>('summary')!.focus();
 }
 
-/** Closes the form; what is written stays for next time. */
+/** Closes the form; a new commit's message stays for next time. */
 function closeCommitBox(): void {
   commitOpen = false;
   renderRows();
@@ -1397,31 +1426,62 @@ function placeCommitBox(): void {
   const shown = commitShown();
   commitBox.hidden = !shown;
   if (!shown) return;
-  commitBox.style.top = `${rowH() + FORM_GAP_ABOVE}px`;
+  commitBox.style.top = `${localRows() * rowH() + FORM_GAP_ABOVE}px`;
   // Right of the graph, where the rows' text begins (a row has 4px before its graph).
   commitBox.style.left = `${localStation().width + 4}px`;
   const n = state!.local.staged;
-  $('cbTitle').textContent = n ? `Commit ${n} staged file${n === 1 ? '' : 's'} to ${state!.branch || 'detached HEAD'}` : 'Nothing staged to commit';
+  const files = `${n} staged file${n === 1 ? '' : 's'}`;
+  const short = commitHead.slice(0, 8);
+  $('cbTitle').textContent =
+    commitMode === 'reword'
+      ? `Edit the message of ${short}`
+      : commitMode === 'amend'
+        ? n ? `Amend ${short} with ${files}` : 'Nothing staged to amend with'
+        : n ? `Commit ${files} to ${state!.branch || 'detached HEAD'}` : 'Nothing staged to commit';
   const button = $<HTMLButtonElement>('cbCommit');
-  button.disabled = !!committing || !n || !commitField<HTMLInputElement>('summary')!.value.trim();
-  button.textContent = committing ? 'Committing…' : 'Commit';
-  // While git commits, the message can be read and copied, not changed: what is sent is what it gets.
-  for (const name of ['summary', 'body']) commitField<HTMLInputElement>(name)!.readOnly = committing === currentRepo;
+  button.disabled = !commitReady();
+  button.textContent = COMMIT_VERBS[commitMode][committing ? 1 : 0];
+  // While git commits, or the last message is on its way, the fields can be read, not changed:
+  // what is sent is what it gets, and the message arriving replaces nothing typed.
+  for (const name of ['summary', 'body']) commitField<HTMLInputElement>(name)!.readOnly = committing === currentRepo || !commitLoaded;
   commitH = commitBox.offsetHeight + FORM_GAP_ABOVE + FORM_GAP_BELOW;
 }
 
+/**
+ * The message the form sends: summary and description, one blank line apart. The last commit's own
+ * message, to the letter, while neither field changed: amending only adds the staged files.
+ */
+function formMessage(): string {
+  const summaryField = commitField<HTMLInputElement>('summary')!.value;
+  const bodyField = commitField<HTMLTextAreaElement>('body')!.value;
+  if (commitMode !== 'commit' && summaryField === commitOrig.summary && bodyField === commitOrig.body) return commitOrig.message;
+  const summary = summaryField.trim();
+  const body = bodyField.trim();
+  return body ? `${summary}\n\n${body}` : summary;
+}
+
+/** The form can send: a summary, its message loaded, staged files to commit, and a changed message to save. */
+function commitReady(): boolean {
+  if (committing || !commitLoaded || !commitField<HTMLInputElement>('summary')!.value.trim()) return false;
+  // The same message again would still make a new commit (a new committer date) for nothing.
+  if (commitMode === 'reword') return formMessage() !== commitOrig.message;
+  return !!state?.local.staged;
+}
+
 function commitNow(): void {
-  const summary = commitField<HTMLInputElement>('summary')!.value.trim();
-  const body = commitField<HTMLTextAreaElement>('body')!.value.trim();
-  if (!summary || committing || stateStale || !commitShown() || !state?.local.staged) return;
+  if (stateStale || !commitShown() || !commitReady()) return;
   committing = currentRepo;
+  committingMode = commitMode;
   placeCommitBox();
-  post({ type: 'commit', root: currentRepo, message: body ? `${summary}\n\n${body}` : summary });
+  post({ type: 'commit', root: currentRepo, message: formMessage(), mode: commitMode, ...(commitHead ? { head: commitHead } : {}) });
 }
 
 commitBox.addEventListener('input', () => {
-  ui.commitDrafts = { ...ui.commitDrafts, [currentRepo]: { summary: commitField<HTMLInputElement>('summary')!.value, body: commitField<HTMLTextAreaElement>('body')!.value } };
-  save();
+  // Only a new commit's message is a draft; an amended one starts from the last commit each time.
+  if (commitMode === 'commit') {
+    ui.commitDrafts = { ...ui.commitDrafts, [currentRepo]: { summary: commitField<HTMLInputElement>('summary')!.value, body: commitField<HTMLTextAreaElement>('body')!.value } };
+    save();
+  }
   placeCommitBox();
 });
 commitBox.addEventListener('submit', (e) => {
@@ -1594,7 +1654,8 @@ list.addEventListener('contextmenu', (e) => {
     showMenu(at.x, at.y, [
       { label: 'Review Changes', run: () => reviewNow(), key: 'Enter' },
       'sep',
-      { label: `Commit Staged (${staged})…`, run: openCommitBox, disabled: !staged },
+      { label: `Commit Staged (${staged})…`, run: () => openCommitBox(), disabled: !staged },
+      { label: `Amend Last Commit with Staged (${staged})…`, run: () => openCommitBox('amend'), disabled: !staged || !state?.head },
     ]);
     return;
   }
@@ -1680,7 +1741,7 @@ function commitMenu(): MenuItem[] {
     'sep',
     { label: `Move ${state?.branch || 'HEAD'} Here (Reset)…`, run: act('reset'), disabled: !one },
     { label: 'Rebase Interactively from Here…', run: act('interactiveRebase'), disabled: !one },
-    { label: 'Amend Message…', run: act('rewordHead'), disabled: !isHead },
+    { label: 'Amend Message…', run: () => openCommitBox('reword'), disabled: !isHead },
     { label: 'Uncommit (Keep Changes)', run: act('undoCommit'), disabled: !isHead || (row?.parents.length ?? 0) > 1 },
     'sep',
     { label: 'Go to Parent', run: goParent, disabled: !one || !row?.parents.length, key: '→' },
@@ -1937,11 +1998,31 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
         if (!commitBox.contains(document.activeElement)) list.focus();
       }
       return;
+    case 'headMessage': {
+      // For the form open now (an older request's answer is dropped), amending the commit it was
+      // opened for: another HEAD, or none, means it can't go on.
+      if (m.seq !== headSeq || !commitOpen || commitMode === 'commit' || commitLoaded) return;
+      if (!m.hash || m.hash !== commitHead) {
+        commitOpen = false;
+        renderRows();
+        list.focus();
+        toast('The last commit changed. Open the form again.');
+        return;
+      }
+      // Summary and description as written: only the blank line between them goes.
+      const [summary, ...rest] = m.message.split('\n');
+      commitOrig = { message: m.message, summary, body: rest.join('\n').replace(/^\n+/, '') };
+      commitLoaded = true;
+      commitField<HTMLInputElement>('summary')!.value = commitOrig.summary;
+      commitField<HTMLTextAreaElement>('body')!.value = commitOrig.body;
+      placeCommitBox();
+      return;
+    }
     case 'committed': {
       // Made: its message is done with, and so is the form. The keyboard goes to the list only
       // from the form, not from wherever it went meanwhile.
       const typing = commitBox.contains(document.activeElement);
-      if (m.ok && committing && ui.commitDrafts) {
+      if (m.ok && committing && committingMode === 'commit' && ui.commitDrafts) {
         delete ui.commitDrafts[committing];
         save();
       }
@@ -1980,6 +2061,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
         // why it is empty.
         noRepoMessage = m.message;
         state = null;
+        commitOpen = false;
         renderSyncButtons();
         renderOperation();
         renderSidebar();

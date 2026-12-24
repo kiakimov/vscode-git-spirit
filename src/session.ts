@@ -822,12 +822,6 @@ export class RepoSession implements vscode.Disposable {
       case 'undoCommit':
         await this.exec('Undo commit', ['reset', '--soft', 'HEAD~1']);
         return;
-      case 'rewordHead': {
-        const body = (await git.run(['show', '-s', '--format=%B', 'HEAD'])).trim();
-        const msg = await vscode.window.showInputBox({ prompt: 'Edit commit message', value: body });
-        if (msg && msg.trim() !== body) await this.exec('Edit commit message', ['commit', '--amend', '--only', '-m', msg]);
-        return;
-      }
       case 'interactiveRebase': {
         const d = await git.commit(h);
         if (!d || !/^[0-9a-f]{40}$/.test(d.hash)) return;
@@ -1354,17 +1348,31 @@ export class RepoSession implements vscode.Disposable {
 
   /**
    * Commits what is staged, and only that, with the message written in the log; true once made.
-   * `root`: the repository the form was written for, which must be this one (the view may have
-   * switched since). Git runs the repository's hooks as usual; the message goes on stdin, so no
-   * editor opens.
+   * `amend`: puts what is staged into the last commit instead, with this message; `reword`:
+   * changes only the last commit's message. Both only while HEAD is `head`, the commit the form
+   * was opened for, checked just before git runs (separate git calls can't lock out other
+   * processes). `root`: the repository the form was written for, which must be this one (the view
+   * may have switched since). Git runs the repository's hooks as usual; the message goes on stdin,
+   * so no editor opens.
    */
-  async commitStaged(root: unknown, message: unknown): Promise<boolean> {
+  async commitStaged(root: unknown, message: unknown, mode: unknown = 'commit', head?: unknown): Promise<boolean> {
     if (root !== this.root || typeof message !== 'string' || !message.trim()) return false;
+    if (mode !== 'commit' && mode !== 'amend' && mode !== 'reword') return false;
     try {
-      if (!(await this.git.status('no')).staged) {
-        vscode.window.showInformationMessage('Nothing is staged to commit.');
+      if (mode !== 'reword' && !(await this.git.status('no')).staged) {
+        vscode.window.showInformationMessage(`Nothing is staged to ${mode === 'amend' ? 'amend the last commit with' : 'commit'}.`);
         return false;
       }
+      if (mode !== 'commit') {
+        const now = (await this.git.run(['rev-parse', '-q', '--verify', 'HEAD'], { allowFail: true })).trim();
+        if (!now || now !== head) {
+          vscode.window.showInformationMessage('The last commit changed since the form opened. Open it again.');
+          return false;
+        }
+      }
+      // --only with no paths: the message alone, whatever is staged stays staged.
+      if (mode === 'reword') return await this.exec('Edit commit message', ['commit', '--amend', '--only', '--file=-'], { input: message });
+      if (mode === 'amend') return await this.exec('Amend commit', ['commit', '--amend', '--file=-'], { input: message });
       return await this.exec('Commit', ['commit', '--file=-'], { input: message });
     } catch (e) {
       this.fail(e);
@@ -1381,6 +1389,15 @@ export class RepoSession implements vscode.Disposable {
    */
   async handle(m: ToHost, column: vscode.ViewColumn, reply: (msg: ToView) => void, others: (msg: ToView) => void, review: ReviewOpener): Promise<void> {
     switch (m.type) {
+      case 'headMessage': {
+        // Always answered, so the form never waits: an empty hash when there is no last commit.
+        const out = await this.git.run(['show', '-s', '--format=%H%n%B', 'HEAD'], { allowFail: true });
+        const nl = out.indexOf('\n');
+        const seq = Number.isSafeInteger(m.seq) ? m.seq : 0;
+        // The message as it is, but for the newlines git ends it with.
+        reply(nl > 0 ? { type: 'headMessage', seq, hash: out.slice(0, nl), message: out.slice(nl + 1).replace(/\n+$/, '') } : { type: 'headMessage', seq, hash: '', message: '' });
+        return;
+      }
       case 'refresh':
         await this.reload();
         return;

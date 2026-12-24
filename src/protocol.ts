@@ -180,6 +180,9 @@ export interface FileChange {
   oldPath?: string;
 }
 
+/** What the commit form does: a new commit, the staged files added to the last one, or its message changed. */
+export type CommitMode = 'commit' | 'amend' | 'reword';
+
 // webview -> extension
 export type ToHost =
   | { type: 'ready' }
@@ -214,8 +217,13 @@ export type ToHost =
   | { type: 'pickDate' }
   | { type: 'conflict'; action: 'open' | 'ours' | 'theirs' | 'resolved'; path: string }
   | { type: 'operation'; action: 'continue' | 'skip' | 'abort' }
-  /** Commit what is staged in this repository (the one the view shows), with this message. */
-  | { type: 'commit'; root: string; message: string }
+  /**
+   * Commit what is staged in this repository (the one the view shows), with this message. `amend`:
+   * replace the last commit, `head`, with what is staged; `reword`: replace only its message.
+   */
+  | { type: 'commit'; root: string; message: string; mode?: CommitMode; head?: string }
+  /** The last commit's whole message, for the form that amends it; `seq` ties the answer to the form that asked. */
+  | { type: 'headMessage'; seq: number }
   /** `review: false` selects the revealed commit without opening it in the review tab. */
   | { type: 'openLog'; reveal?: string; filter?: LogFilter; review?: boolean }
   | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string }
@@ -252,6 +260,8 @@ export type ToView =
   | { type: 'busy'; busy: boolean }
   /** The commit asked for is made (`ok`), or not: refused, failed or cancelled. */
   | { type: 'committed'; ok: boolean }
+  /** The answer to headMessage `seq`: HEAD and its message; `hash` is empty when there is no last commit. */
+  | { type: 'headMessage'; seq: number; hash: string; message: string }
   | { type: 'error'; message: string }
   /** `review: false`: select the commit only; the review tab stays as it is. */
   | { type: 'reveal'; hash: string; review?: boolean }

@@ -48,6 +48,12 @@ machine.
   in a form under the row: a summary and a description. It isn't a dialog: go and copy something,
   come back. Closed with `Escape`, the form keeps what you wrote; `Cmd+Enter` (`Ctrl+Enter`)
   commits what is staged, and only that.
+- **Amend Last Commit with Staged (N)…**, in the same menu, opens the form with the last commit's
+  message: **Amend** puts what is staged into that commit, with the message as you leave it.
+  **Amend Message…** on the last commit opens it too, above the commits when nothing is
+  uncommitted, and changes only the summary and description; what is staged stays staged. Both
+  refuse when the last commit is no longer the one the form opened for. A commit already pushed
+  then needs **Push (Force with Lease)**.
 - History loads in pages as you scroll. Tested on a repository with 26,000 commits and
   11,000 merges.
 

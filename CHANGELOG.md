@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The uncommitted-changes row's menu has **Amend Last Commit with Staged (N)…**: the commit form
+  opens with the last commit's message, and **Amend** puts what is staged into that commit.
+- **Amend Message…** on the last commit opens the same form (summary and description) instead of
+  a one-line box that dropped the description; it changes only the message.
+
 - **Reveal in Explorer View** selects a repository's folder in the Explorer and shows the
   Explorer: in a repository's menu in the repository list, and as a button in the log toolbar for
   the tab's repository.
