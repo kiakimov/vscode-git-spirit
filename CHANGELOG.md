@@ -11,10 +11,10 @@
   Git Log**. With several, it has neither: each repository's row opens its log and its page.
 - A repository's context menu in the list has **Color…**: its name takes one of 16 colours in the
   list, kept for the workspace.
-- The log tab's "…" menu has the repository list's menu for the tab's repository, with one
-  repository or several: **Show Branches Here**, **Open on Remote**, **Color…** and **Reveal in
-  Explorer View**. With one repository, it no longer has **OpenCode: New Chat Here**: the
-  OpenCode chat panel starts new chats.
+- With several repositories, the log tab's "…" menu has the repository list's menu for the
+  tab's repository: **Show Branches Here**, **Open on Remote**, **Color…** and **Reveal in
+  Explorer View**, then, with OpenCode installed, **OpenCode: New Chat Here**. With one
+  repository, the menu has none of them.
 - The log toolbar's buttons are grouped: create a branch; pull and push; fetch and fetch tags;
   the View menu, reveal in the Explorer and reload.
 

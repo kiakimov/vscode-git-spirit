@@ -96,9 +96,9 @@ menu of a repository in the repository list, and, with several repositories, las
 tab's "…" menu for the tab's own repository. With one repository, start it from the OpenCode
 chat panel. OpenCode starts chats only in folders of the open workspace.
 
-The log tab's "…" menu has the repository list's menu for the tab's own repository, with one
-repository or several: **Show Branches Here**, **Open on Remote**, **Color…** (in a quick pick)
-and **Reveal in Explorer View**. VS Code does not tell which tab's "…" menu was used: with
+With several repositories, the log tab's "…" menu has the repository list's menu for the tab's
+own repository: **Show Branches Here**, **Open on Remote**, **Color…** (in a quick pick) and
+**Reveal in Explorer View**. VS Code does not tell which tab's "…" menu was used: with
 several log tabs in view, Git Spirit asks which repository.
 
 ### Conflicts without the guesswork

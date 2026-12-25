@@ -499,22 +499,22 @@
         },
         {
           "command": "git-spirit.logTab.showBranches",
-          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.multiRepo",
           "group": "1_repo@1"
         },
         {
           "command": "git-spirit.logTab.openRemote",
-          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.multiRepo",
           "group": "1_repo@2"
         },
         {
           "command": "git-spirit.logTab.color",
-          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.multiRepo",
           "group": "1_repo@3"
         },
         {
           "command": "git-spirit.logTab.reveal",
-          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.multiRepo",
           "group": "1_repo@4"
         },
         {
@@ -629,7 +629,7 @@
             "Its GitHub Actions runs (pipelines on GitLab and Bitbucket)."
           ],
           "default": "home",
-          "markdownDescription": "The page of a repository's website that **Open on Remote** shows: in the repository list's context menu, its button on a repository, the side bar's title bar and the log tab's \"…\" menu."
+          "markdownDescription": "The page of a repository's website that **Open on Remote** shows: with one repository, in the side bar's title bar; with several, in a repository's context menu and its button in the repository list, and in the log tab's \"…\" menu."
         },
         "git-spirit.openRemote.showOnHover": {
           "type": "boolean",
