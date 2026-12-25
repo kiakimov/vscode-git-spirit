@@ -158,7 +158,6 @@ app.innerHTML = `
     <button class="iconbtn" id="tView" title="View options" aria-haspopup="menu">${icons.eye}</button>
     <button class="iconbtn" id="tReveal" title="Reveal the repository in the Explorer view" aria-label="Reveal in Explorer View" disabled>${icons.reveal}</button>
     <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
-    <button class="iconbtn" id="tChat" title="OpenCode: New Chat Here" aria-label="OpenCode: New Chat Here" hidden disabled>${icons.chat}</button>
   </div>
   <div class="progress" id="progress"></div>
   <div class="opbar" id="opbar" hidden></div>
@@ -1100,7 +1099,6 @@ function renderSyncButtons(): void {
   ($('tPush') as HTMLButtonElement).disabled = !cur;
   // No repository (gone, or none yet): nothing to reveal.
   ($('tReveal') as HTMLButtonElement).disabled = !state;
-  ($('tChat') as HTMLButtonElement).disabled = !state;
 }
 
 const onCurrentBranch = (action: 'update' | 'push') => () => {
@@ -1121,8 +1119,6 @@ $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
 $('tFetchTags').addEventListener('click', () => post({ type: 'fetchTags' }));
 $('tReveal').addEventListener('click', () => post({ type: 'revealRepo' }));
-// As the repository list's menu: a chat in this tab's repository.
-$('tChat').addEventListener('click', () => currentRepo && post({ type: 'openCodeChat', root: currentRepo }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));
 
 // ------------------------------------------------------------------- log
@@ -2012,7 +2008,6 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       return;
     case 'settings':
       openCode = m.openCode;
-      $('tChat').hidden = !openCode;
       openRemoteHover = m.openRemoteHover;
       palette = m.palette;
       applyPalette();

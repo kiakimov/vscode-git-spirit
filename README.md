@@ -92,8 +92,8 @@ on commits. With Flat Review installed, it comments on the working files and Git
 staged and index versions.
 
 With OpenCode installed, **OpenCode: New Chat Here** starts an OpenCode chat in a repository: last in the
-menu of a repository in the repository list, last in the log tab's "…" menu and its toolbar for
-the tab's own repository, and, with one repository, in the side bar's title bar. OpenCode starts
+menu of a repository in the repository list, last in the log tab's "…" menu for the tab's
+own repository, and, with one repository, in the side bar's title bar. OpenCode starts
 chats only in folders of the open workspace.
 
 The log tab's "…" menu has the repository list's menu for the tab's own repository, with one
@@ -238,8 +238,8 @@ commit on GitHub, GitLab or Bitbucket.
 
 The log's toolbar pulls (fast-forward) and pushes the current branch, and creates a branch at
 the selected commit (or HEAD) and switches to it. Its buttons come in groups: create a branch;
-pull and push; fetch and fetch tags; then the View menu, reveal in the Explorer, reload and,
-with OpenCode installed, a new OpenCode chat. Right-click a commit to switch to a branch
+pull and push; fetch and fetch tags; then the View menu, reveal in the Explorer and reload.
+Right-click a commit to switch to a branch
 on it, a remote one included (a local branch tracking it is created; one already tracking it
 from behind is switched to and pulled up to it), or to check out the commit itself.
 

@@ -16,8 +16,7 @@
   repository or several: **Show Branches Here**, **Open on Remote**, **Color…** and **Reveal in
   Explorer View**, then **OpenCode: New Chat Here**.
 - The log toolbar's buttons are grouped: create a branch; pull and push; fetch and fetch tags;
-  the View menu, reveal in the Explorer and reload. With OpenCode installed, a last button starts
-  an OpenCode chat in the tab's repository.
+  the View menu, reveal in the Explorer and reload.
 
 ## 2.0.1
 
