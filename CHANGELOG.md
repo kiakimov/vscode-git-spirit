@@ -8,13 +8,13 @@
 - With several repositories, a blue globe next to a repository's name under the pointer opens its
   page on the remote (`git-spirit.openRemote.showOnHover`, on by default).
 - With one repository, the side bar's title bar has an **Open on Remote** globe next to **Open
-  Git Log**, and, with OpenCode installed, **OpenCode: New Chat Here**. With several, it has none
-  of them: each repository's row opens its log, its page and its menu.
+  Git Log**. With several, it has neither: each repository's row opens its log and its page.
 - A repository's context menu in the list has **Color…**: its name takes one of 16 colours in the
   list, kept for the workspace.
 - The log tab's "…" menu has the repository list's menu for the tab's repository, with one
   repository or several: **Show Branches Here**, **Open on Remote**, **Color…** and **Reveal in
-  Explorer View**, then **OpenCode: New Chat Here**.
+  Explorer View**. With one repository, it no longer has **OpenCode: New Chat Here**: the
+  OpenCode chat panel starts new chats.
 - The log toolbar's buttons are grouped: create a branch; pull and push; fetch and fetch tags;
   the View menu, reveal in the Explorer and reload.
 

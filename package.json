@@ -94,11 +94,6 @@
         "icon": "$(globe)"
       },
       {
-        "command": "git-spirit.sidebar.newOpenCodeChat",
-        "title": "OpenCode: New Chat Here",
-        "icon": "$(comment-discussion)"
-      },
-      {
         "command": "git-spirit.logTab.showBranches",
         "title": "Show Branches Here"
       },
@@ -257,11 +252,6 @@
           "command": "git-spirit.sidebar.openRemote",
           "when": "view == git-spirit.branches && !git-spirit.multiRepo",
           "group": "navigation@2"
-        },
-        {
-          "command": "git-spirit.sidebar.newOpenCodeChat",
-          "when": "view == git-spirit.branches && !git-spirit.multiRepo && git-spirit.hasOpenCode",
-          "group": "navigation@3"
         }
       ],
       "explorer/context": [
@@ -306,10 +296,6 @@
         },
         {
           "command": "git-spirit.sidebar.openRemote",
-          "when": "false"
-        },
-        {
-          "command": "git-spirit.sidebar.newOpenCodeChat",
           "when": "false"
         },
         {
@@ -533,7 +519,7 @@
         },
         {
           "command": "git-spirit.newOpenCodeChat",
-          "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.hasOpenCode",
+          "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.hasOpenCode && git-spirit.multiRepo",
           "group": "z_opencode"
         }
       ],

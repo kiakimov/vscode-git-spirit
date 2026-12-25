@@ -36,7 +36,7 @@ function norm(p: string): string {
 type Mode = 'sidebar' | 'log';
 
 /** The items of the repository list's menu that VS Code's own menus offer too. */
-type RepoAction = 'showBranches' | 'openRemote' | 'color' | 'reveal' | 'openCodeChat';
+type RepoAction = 'showBranches' | 'openRemote' | 'color' | 'reveal';
 
 /** Compares tab icons, which are a URI or a light and a dark one. */
 function iconKey(icon: vscode.WebviewPanel['iconPath']): string {
@@ -322,8 +322,6 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       case 'reveal':
         await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(this.explorerFolder(root)));
         return;
-      case 'openCodeChat':
-        return this.newOpenCodeChat(root);
     }
   }
 
@@ -557,6 +555,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   /** Lists a repository found outside discovery: a restored tab's, or the one of a file opened. */
   private addRepo(root: string): void {
+    // Its callers looked before awaiting `allowed()`: another of them may have listed it meanwhile.
+    if (this.repos.includes(root)) return;
     this.repos.push(root);
     this.syncMultiRepo();
   }

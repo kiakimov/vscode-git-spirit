@@ -92,9 +92,9 @@ on commits. With Flat Review installed, it comments on the working files and Git
 staged and index versions.
 
 With OpenCode installed, **OpenCode: New Chat Here** starts an OpenCode chat in a repository: last in the
-menu of a repository in the repository list, last in the log tab's "…" menu for the tab's
-own repository, and, with one repository, in the side bar's title bar. OpenCode starts
-chats only in folders of the open workspace.
+menu of a repository in the repository list, and, with several repositories, last in the log
+tab's "…" menu for the tab's own repository. With one repository, start it from the OpenCode
+chat panel. OpenCode starts chats only in folders of the open workspace.
 
 The log tab's "…" menu has the repository list's menu for the tab's own repository, with one
 repository or several: **Show Branches Here**, **Open on Remote**, **Color…** (in a quick pick)

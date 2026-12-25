@@ -1029,12 +1029,6 @@ test('with OpenCode installed, a repository in the list and a log tab in view st
     from = vlog.length;
     await send({ type: 'openCodeChat', root: tmp });
     eq(chats(from), [], 'only a repository Git Spirit shows');
-    // The side bar's title (there with one repository): the repository it shows.
-    await send({ type: 'setRepo', root: second });
-    from = vlog.length;
-    await globalThis.__commands['git-spirit.sidebar.newOpenCodeChat']();
-    eq(chats(from), [chat(second)], "the side bar's repository");
-    await send({ type: 'setRepo', root: repo });
     // The "…" menu: the log tab in view, whichever editor group is active.
     await globalThis.__commands['git-spirit.openEditor'](repo);
     const tab1 = globalThis.__panel;
