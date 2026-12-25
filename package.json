@@ -2,7 +2,7 @@
   "name": "git-spirit",
   "displayName": "Git Spirit — Git Log, Commit Graph & Change Review",
   "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more, with your branches in the side bar.",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -86,6 +86,33 @@
         "title": "Open Git Log",
         "category": "Git Spirit",
         "icon": "$(link-external)"
+      },
+      {
+        "command": "git-spirit.sidebar.openRemote",
+        "title": "Open on Remote",
+        "category": "Git Spirit",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "git-spirit.sidebar.newOpenCodeChat",
+        "title": "OpenCode: New Chat Here",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "git-spirit.logTab.showBranches",
+        "title": "Show Branches Here"
+      },
+      {
+        "command": "git-spirit.logTab.openRemote",
+        "title": "Open on Remote"
+      },
+      {
+        "command": "git-spirit.logTab.color",
+        "title": "Color…"
+      },
+      {
+        "command": "git-spirit.logTab.reveal",
+        "title": "Reveal in Explorer View"
       },
       {
         "command": "git-spirit.refresh",
@@ -223,8 +250,18 @@
       "view/title": [
         {
           "command": "git-spirit.openEditor",
-          "when": "view == git-spirit.branches",
+          "when": "view == git-spirit.branches && !git-spirit.multiRepo",
           "group": "navigation@1"
+        },
+        {
+          "command": "git-spirit.sidebar.openRemote",
+          "when": "view == git-spirit.branches && !git-spirit.multiRepo",
+          "group": "navigation@2"
+        },
+        {
+          "command": "git-spirit.sidebar.newOpenCodeChat",
+          "when": "view == git-spirit.branches && !git-spirit.multiRepo && git-spirit.hasOpenCode",
+          "group": "navigation@3"
         }
       ],
       "explorer/context": [
@@ -265,6 +302,30 @@
         },
         {
           "command": "git-spirit.newOpenCodeChat",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.sidebar.openRemote",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.sidebar.newOpenCodeChat",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.logTab.showBranches",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.logTab.openRemote",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.logTab.color",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.logTab.reveal",
           "when": "false"
         },
         {
@@ -451,6 +512,26 @@
           "group": "navigation@99"
         },
         {
+          "command": "git-spirit.logTab.showBranches",
+          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "group": "1_repo@1"
+        },
+        {
+          "command": "git-spirit.logTab.openRemote",
+          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "group": "1_repo@2"
+        },
+        {
+          "command": "git-spirit.logTab.color",
+          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "group": "1_repo@3"
+        },
+        {
+          "command": "git-spirit.logTab.reveal",
+          "when": "activeWebviewPanelId == 'git-spirit.editor'",
+          "group": "1_repo@4"
+        },
+        {
           "command": "git-spirit.newOpenCodeChat",
           "when": "activeWebviewPanelId == 'git-spirit.editor' && git-spirit.hasOpenCode",
           "group": "z_opencode"
@@ -543,6 +624,31 @@
           ],
           "default": "metro",
           "description": "Colours for the lines in the commit graph and the branch labels."
+        },
+        "git-spirit.openRemote.target": {
+          "type": "string",
+          "enum": [
+            "home",
+            "pullRequests",
+            "actions"
+          ],
+          "enumItemLabels": [
+            "Home",
+            "Pull requests",
+            "Actions"
+          ],
+          "enumDescriptions": [
+            "The repository's home page.",
+            "Its pull requests (merge requests on GitLab).",
+            "Its GitHub Actions runs (pipelines on GitLab and Bitbucket)."
+          ],
+          "default": "home",
+          "markdownDescription": "The page of a repository's website that **Open on Remote** shows: in the repository list's context menu, its button on a repository, the side bar's title bar and the log tab's \"…\" menu."
+        },
+        "git-spirit.openRemote.showOnHover": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "With several repositories, show an **Open on Remote** button next to a repository's name when the pointer is on its row."
         },
         "git-spirit.githubActions.enabled": {
           "type": "boolean",

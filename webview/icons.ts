@@ -31,5 +31,8 @@ export const icons = {
   actions: svg('<circle cx="8" cy="8" r="5.8"/><path d="M6.6 5.6v4.8L10.4 8z"/>'),
   /** Reveal in Explorer View: a file with an arrow pointing into it, as VS Code's go-to-file. */
   reveal: svg('<path d="M9.5 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5z"/><path d="M9.5 1.5V5H13"/><path d="M5.5 10h4M8 7.5 10.5 10 8 12.5"/>'),
+  /** OpenCode: New Chat Here: a speech bubble, as VS Code's comment-discussion. */
+  chat: svg('<path d="M2.5 3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5h-.5a1 1 0 0 1-1-1z"/>'),
+  globe: svg('<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c-2.2 2.4-2.2 9.6 0 12M8 2c2.2 2.4 2.2 9.6 0 12"/>'),
   eye: svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>'),
 };

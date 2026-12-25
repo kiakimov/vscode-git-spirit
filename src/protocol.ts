@@ -102,7 +102,12 @@ export interface RepoSummary {
   conflicts: number;
   /** It has files not committed yet (staged, unstaged or untracked). */
   dirty: boolean;
+  /** The colour picked for its name in the repository list: an index into the view's repository palette. */
+  color?: number;
 }
+
+/** Which page of a repository's website Open on Remote shows. */
+export type RemotePage = 'home' | 'pullRequests' | 'actions';
 
 export interface RepoState {
   root: string;
@@ -232,6 +237,8 @@ export type ToHost =
   | { type: 'openCodeChat'; root: string }
   /** Open this repository's page on its remote's website. */
   | { type: 'openRemote'; root: string }
+  /** Colour this repository's name in the repository list; null: no colour. */
+  | { type: 'setRepoColor'; root: string; color: number | null }
   /** Select the folder of this repository (by default, the one the view shows) in the Explorer view. */
   | { type: 'revealRepo'; root?: string }
   /** Open a GitHub Actions run the side bar lists in the browser: its failed job's log when it failed. */
@@ -251,8 +258,11 @@ export type ToView =
    * `underRepos`: under each repository of the Repositories section, when it is shown.
    */
   | { type: 'actions'; groups: ActionGroup[]; underRepos: boolean }
-  /** `openCode`: OpenCode is installed, so the repository menu offers a new chat there. `view`: what commit rows show. */
-  | { type: 'settings'; palette: Palette; openCode: boolean; view: LogViewOptions }
+  /**
+   * `openCode`: OpenCode is installed, so the repository menu offers a new chat there. `view`: what commit rows show.
+   * `openRemoteHover`: a repository row shows an Open on Remote button under the pointer.
+   */
+  | { type: 'settings'; palette: Palette; openCode: boolean; view: LogViewOptions; openRemoteHover: boolean }
   | { type: 'state'; state: RepoState }
   | { type: 'log'; rows: LogRow[]; append: boolean; hasMore: boolean; filtered: boolean }
   | { type: 'fileCounts'; counts: Record<string, number> }

@@ -36,8 +36,11 @@ export function fullDate(sec: number): string {
 
 // ------------------------------------------------------------------ menus
 
-/** `checked` set on any item gives the menu a check column, for menus of on/off options. */
-export type MenuItem = { label: string; run: () => void; disabled?: boolean; key?: string; checked?: boolean } | 'sep';
+/**
+ * `checked` set on any item gives the menu a check column, for menus of on/off options.
+ * `swatch`: a CSS colour shown as a square before the label (the repository colour menu).
+ */
+export type MenuItem = { label: string; run: () => void; disabled?: boolean; key?: string; checked?: boolean; swatch?: string } | 'sep';
 
 let openPopup: HTMLElement | null = null;
 // Where the keyboard was before a popup took it: it goes back there when the popup closes.
@@ -77,7 +80,8 @@ export function showMenu(x: number, y: number, items: MenuItem[]): void {
       continue;
     }
     const check = checks ? `<span class="check" aria-hidden="true">${it.checked ? '✓' : ''}</span>` : '';
-    const row = el('div', 'item' + (it.disabled ? ' disabled' : ''), `${check}<span>${esc(it.label)}</span>${it.key ? `<span class="key">${esc(it.key)}</span>` : ''}`);
+    const swatch = it.swatch !== undefined ? `<span class="swatch" style="background:${esc(it.swatch)}" aria-hidden="true"></span>` : '';
+    const row = el('div', 'item' + (it.disabled ? ' disabled' : ''), `${check}${swatch}<span>${esc(it.label)}</span>${it.key ? `<span class="key">${esc(it.key)}</span>` : ''}`);
     // An action (Clear All Filters) in a menu of options stays a plain item.
     row.setAttribute('role', it.checked !== undefined ? 'menuitemcheckbox' : 'menuitem');
     row.tabIndex = -1;

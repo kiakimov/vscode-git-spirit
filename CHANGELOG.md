@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.0
+
+- `git-spirit.openRemote.target` picks the page **Open on Remote** shows for a repository: its
+  home (the default, as before), its pull requests, or its GitHub Actions runs (merge requests
+  and pipelines on GitLab, pipelines on Bitbucket).
+- With several repositories, a blue globe next to a repository's name under the pointer opens its
+  page on the remote (`git-spirit.openRemote.showOnHover`, on by default).
+- With one repository, the side bar's title bar has an **Open on Remote** globe next to **Open
+  Git Log**, and, with OpenCode installed, **OpenCode: New Chat Here**. With several, it has none
+  of them: each repository's row opens its log, its page and its menu.
+- A repository's context menu in the list has **Color…**: its name takes one of 16 colours in the
+  list, kept for the workspace.
+- The log tab's "…" menu has the repository list's menu for the tab's repository, with one
+  repository or several: **Show Branches Here**, **Open on Remote**, **Color…** and **Reveal in
+  Explorer View**, then **OpenCode: New Chat Here**.
+- The log toolbar's buttons are grouped: create a branch; pull and push; fetch and fetch tags;
+  the View menu, reveal in the Explorer and reload. With OpenCode installed, a last button starts
+  an OpenCode chat in the tab's repository.
+
 ## 2.0.1
 
 - GitHub Actions: a run that finished months ago no longer shows up as just finished, with a

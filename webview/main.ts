@@ -1,4 +1,5 @@
 import type { ActionGroup, ActionRun, CommitMode, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
+import { REPO_COLORS } from '../src/repoColors';
 import { icons } from './icons';
 import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker } from './ui';
 
@@ -55,6 +56,9 @@ function applyPalette(): void {
 applyPalette();
 /** OpenCode is installed: the repository menu offers a new chat there. */
 let openCode = false;
+/** A repository row shows an Open on Remote button under the pointer. */
+let openRemoteHover = true;
+const repoColor = (i: number | undefined): string | undefined => (i === undefined ? undefined : REPO_COLORS[i]?.[isLight() ? 'light' : 'dark']);
 // VS Code swaps the body's theme class when the user changes theme.
 let wasLight = isLight();
 new MutationObserver(() => {
@@ -143,14 +147,18 @@ app.innerHTML = `
     <span class="chips" id="filters"></span>
     <span class="grow"></span>
     <select class="repo-select" id="repoSelect" title="Repository" aria-label="Repository" hidden></select>
-    <button class="iconbtn" id="tReveal" title="Reveal the repository in the Explorer view" aria-label="Reveal in Explorer View" disabled>${icons.reveal}</button>
     <button class="iconbtn" id="tBranch" title="Create a branch at the selected commit and switch to it">${icons.branchAdd}</button>
+    <span class="tb-sep" aria-hidden="true"></span>
     <button class="iconbtn" id="tPull" title="Pull (Fast-Forward)" aria-label="Pull" disabled>${icons.pull}</button>
     <button class="iconbtn" id="tPush" title="Push" aria-label="Push" disabled>${icons.push}</button>
+    <span class="tb-sep" aria-hidden="true"></span>
     <button class="iconbtn" id="tFetch" title="Fetch this repository from its remotes">${icons.fetch}</button>
     <button class="iconbtn" id="tFetchTags" title="Fetch Tags (Force): take every tag from the remotes, replacing local tags that differ" aria-label="Fetch Tags (Force)">${icons.fetchTags}</button>
-    <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
+    <span class="tb-sep" aria-hidden="true"></span>
     <button class="iconbtn" id="tView" title="View options" aria-haspopup="menu">${icons.eye}</button>
+    <button class="iconbtn" id="tReveal" title="Reveal the repository in the Explorer view" aria-label="Reveal in Explorer View" disabled>${icons.reveal}</button>
+    <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
+    <button class="iconbtn" id="tChat" title="OpenCode: New Chat Here" aria-label="OpenCode: New Chat Here" hidden disabled>${icons.chat}</button>
   </div>
   <div class="progress" id="progress"></div>
   <div class="opbar" id="opbar" hidden></div>
@@ -413,6 +421,7 @@ function renderSidebar(): void {
         // Its GitHub Actions runs under it: a chevron folds them; folded, a dot still shows one under way or failed.
         const folds = n.children.length > 0;
         const runs = folds && !open ? runsDot(n.runs!) : '';
+        const color = repoColor(r.color);
         return `<div ${item}${folds ? ` aria-expanded="${open}"` : ''} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw">${folds ? (open ? icons.chevronDown : icons.chevronRight) : ''}</span>${
           // A dot or the coloured mark takes the mark's place, so the names stay in one column. The
           // repository shown: a yellow dot with files not committed yet, the log tab's coloured mark
@@ -424,7 +433,10 @@ function renderSidebar(): void {
             : r.dirty
               ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
               : `<span class="muted-ic">${icons.mark}</span>`
-        }<span class="name">${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}${runs}</span></div>`;
+        }${color ? `<span class="name colored" style="--repo-c:${color}">` : '<span class="name">'}${esc(r.name)}</span>${
+          // Under the pointer: opens its page on the remote's website, as its menu's Open on Remote does.
+          openRemoteHover ? `<button type="button" class="iconbtn repo-remote" data-open-remote tabindex="-1" title="Open on Remote" aria-label="Open on Remote">${icons.globe}</button>` : ''
+        }<span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}${runs}</span></div>`;
       }
       if (n.kind === 'run') {
         const run = n.run!;
@@ -624,6 +636,10 @@ refTree.addEventListener('click', (e) => {
     toggleNode(f.node.id);
     return;
   }
+  if (f.node.kind === 'repo' && (e.target as HTMLElement).closest('[data-open-remote]')) {
+    post({ type: 'openRemote', root: f.node.repo!.root });
+    return;
+  }
   if (f.node.kind === 'repo') {
     // Show its branches here and bring up its log tab.
     post({ type: 'setRepo', root: f.node.repo!.root, openLog: true });
@@ -665,6 +681,7 @@ refTree.addEventListener('contextmenu', (e) => {
     showMenu(at!.x, at!.y, [
       { label: 'Show Branches Here', run: () => post({ type: 'setRepo', root }), disabled: root === currentRepo },
       { label: 'Open on Remote', run: () => post({ type: 'openRemote', root }) },
+      { label: 'Color…', run: () => repoColorMenu(at!.x, at!.y, f.node.repo!) },
       { label: 'Reveal in Explorer View', run: () => post({ type: 'revealRepo', root }) },
       ...(openCode ? ['sep' as const, { label: 'OpenCode: New Chat Here', run: () => post({ type: 'openCodeChat', root }) }] : []),
     ]);
@@ -711,6 +728,16 @@ refTree.addEventListener('keydown', (e) => {
   }
   e.preventDefault();
 });
+
+/** The repository menu's Color…: a menu of the colours its name can take in the list, where that menu was. */
+function repoColorMenu(x: number, y: number, r: RepoSummary): void {
+  const set = (color: number | null) => () => post({ type: 'setRepoColor', root: r.root, color });
+  showMenu(x, y, [
+    { label: 'No Color', run: set(null), checked: r.color === undefined },
+    'sep',
+    ...REPO_COLORS.map((c, i): MenuItem => ({ label: c.name, run: set(i), checked: r.color === i, swatch: repoColor(i) })),
+  ]);
+}
 
 function refMenu(r: Ref): MenuItem[] {
   const cur = state?.branch || 'HEAD';
@@ -1073,6 +1100,7 @@ function renderSyncButtons(): void {
   ($('tPush') as HTMLButtonElement).disabled = !cur;
   // No repository (gone, or none yet): nothing to reveal.
   ($('tReveal') as HTMLButtonElement).disabled = !state;
+  ($('tChat') as HTMLButtonElement).disabled = !state;
 }
 
 const onCurrentBranch = (action: 'update' | 'push') => () => {
@@ -1093,6 +1121,8 @@ $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
 $('tFetchTags').addEventListener('click', () => post({ type: 'fetchTags' }));
 $('tReveal').addEventListener('click', () => post({ type: 'revealRepo' }));
+// As the repository list's menu: a chat in this tab's repository.
+$('tChat').addEventListener('click', () => currentRepo && post({ type: 'openCodeChat', root: currentRepo }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));
 
 // ------------------------------------------------------------------- log
@@ -1982,6 +2012,8 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       return;
     case 'settings':
       openCode = m.openCode;
+      $('tChat').hidden = !openCode;
+      openRemoteHover = m.openRemoteHover;
       palette = m.palette;
       applyPalette();
       applyView(m.view);

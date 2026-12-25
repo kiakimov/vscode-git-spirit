@@ -6,15 +6,19 @@ import { openWebPage } from './browser';
 import { ReviewComments } from './comments';
 import { Change, isRepoPath, Layer, readRevision, SCHEME, WORKTREE } from './content';
 import { assertRev, Git, INDEX, isSafeRev, readableGitError, setGitTrace } from './git';
-import type { LogFilter, LogViewOptions, Palette, RepoSummary, ToHost, ToView } from './protocol';
+import type { LogFilter, LogViewOptions, Palette, RemotePage, RepoSummary, ToHost, ToView } from './protocol';
+import { REPO_COLORS } from './repoColors';
 import { ReviewTab } from './review';
-import { Config, mapLimit, RepoSession, ReviewOpener, SessionHost } from './session';
+import { Config, mapLimit, RepoSession, repoPageUrl, ReviewOpener, SessionHost } from './session';
 import { OpenCodeSink } from './opencode';
 
 const REPO_KEY = 'git-spirit.repo';
 /** What commit rows show, shared by every log tab of the workspace. */
 const LOG_VIEW_KEY = 'git-spirit.logView';
 const DEFAULT_LOG_VIEW: LogViewOptions = { showHash: false, showMeta: true, showBody: false };
+/** The colour picked for each repository's name in the repository list, by root: an index into REPO_COLORS. */
+const REPO_COLORS_KEY = 'git-spirit.repoColors';
+const REMOTE_PAGES: readonly RemotePage[] = ['home', 'pullRequests', 'actions'];
 /** Repositories starting at once in the background: each runs several git commands. */
 const SESSION_STARTS = 4;
 /** Repositories fetching at once in Fetch All. */
@@ -30,6 +34,9 @@ function norm(p: string): string {
 
 /** 'sidebar': the side bar view, branches only; 'log': a log tab, the log only. */
 type Mode = 'sidebar' | 'log';
+
+/** The items of the repository list's menu that VS Code's own menus offer too. */
+type RepoAction = 'showBranches' | 'openRemote' | 'color' | 'reveal' | 'openCodeChat';
 
 /** Compares tab icons, which are a URI or a light and a dark one. */
 function iconKey(icon: vscode.WebviewPanel['iconPath']): string {
@@ -225,7 +232,22 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   private settings(): ToView {
     const view = { ...DEFAULT_LOG_VIEW, ...this.ctx.workspaceState.get<Partial<LogViewOptions>>(LOG_VIEW_KEY) };
-    return { type: 'settings', palette: this.config().palette, openCode: this.openCode.available(), view };
+    const openRemoteHover = vscode.workspace.getConfiguration('git-spirit.openRemote').get<boolean>('showOnHover', true);
+    return { type: 'settings', palette: this.config().palette, openCode: this.openCode.available(), view, openRemoteHover };
+  }
+
+  private repoColors(): Record<string, number> {
+    return { ...this.ctx.workspaceState.get<Record<string, number>>(REPO_COLORS_KEY) };
+  }
+
+  /** Colours a repository's name in the repository list, or (null) takes its colour off; every view follows. */
+  private async setRepoColor(root: string, color: unknown): Promise<void> {
+    if (color !== null && !(typeof color === 'number' && Number.isInteger(color) && color >= 0 && color < REPO_COLORS.length)) return;
+    const colors = this.repoColors();
+    if (color === null) delete colors[root];
+    else colors[root] = color;
+    await this.ctx.workspaceState.update(REPO_COLORS_KEY, colors);
+    for (const v of this.views.values()) this.postRepos(v);
   }
 
   /** One log tab's View menu changed what commit rows show: every view follows. */
@@ -268,11 +290,52 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     return remote ? git.remoteWebUrl(remote) : undefined;
   }
 
-  /** Opens a repository's page on its remote's website. */
+  /** Opens a repository's page on its remote's website: the one `git-spirit.openRemote.target` names. */
   private async openRemote(root: string): Promise<void> {
     const web = await this.webUrl(root);
-    if (web) await openWebPage(web);
-    else vscode.window.showInformationMessage(`${path.basename(root)} has no remote with a web address.`);
+    if (!web) {
+      vscode.window.showInformationMessage(`${path.basename(root)} has no remote with a web address.`);
+      return;
+    }
+    const target = vscode.workspace.getConfiguration('git-spirit.openRemote').get<string>('target', 'home');
+    await openWebPage(repoPageUrl(web, REMOTE_PAGES.find((p) => p === target) ?? 'home'));
+  }
+
+  /**
+   * An item of the repository list's menu, run from elsewhere: from the side bar's title, which has
+   * them with one repository (on the repository shown), or from a log tab's "…" menu (on its own).
+   */
+  async repoAction(action: RepoAction, from: 'sidebar' | 'logTab'): Promise<void> {
+    const root = from === 'sidebar' ? this.active : await this.shownLogRepo();
+    // A restored tab keeps the folder it was saved on, though that may have left the workspace.
+    if (!root || !this.repos.includes(root)) return;
+    switch (action) {
+      case 'showBranches':
+        await this.follow(root);
+        // The side bar may be hidden: bring it up, or the menu item would show nothing.
+        await vscode.commands.executeCommand('git-spirit.branches.focus');
+        return;
+      case 'openRemote':
+        return this.openRemote(root);
+      case 'color':
+        return this.pickRepoColor(root);
+      case 'reveal':
+        await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(this.explorerFolder(root)));
+        return;
+      case 'openCodeChat':
+        return this.newOpenCodeChat(root);
+    }
+  }
+
+  /** Color… where VS Code draws the menu: the colours by name, the current one marked. */
+  private async pickRepoColor(root: string): Promise<void> {
+    const current = this.repoColors()[root];
+    const items: { label: string; color: number | null; description?: string }[] = [
+      { label: 'No Color', color: null, description: current === undefined ? 'current' : undefined },
+      ...REPO_COLORS.map((c, i) => ({ label: c.name, color: i, description: current === i ? 'current' : undefined })),
+    ];
+    const picked = await vscode.window.showQuickPick(items, { placeHolder: `Colour of ${path.basename(root)} in the repository list` });
+    if (picked) await this.setRepoColor(root, picked.color);
   }
 
   /**
@@ -284,7 +347,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const shown = [...this.editors].filter(([, p]) => p.visible).map(([r]) => r);
     if (shown.length < 2) return shown[0];
     const items = shown.map((r) => ({ label: this.tabTitle(r), description: r, root: r }));
-    return (await vscode.window.showQuickPick(items, { placeHolder: 'Start an OpenCode chat in which repository?' }))?.root;
+    return (await vscode.window.showQuickPick(items, { placeHolder: 'Which repository?' }))?.root;
   }
 
   /**
@@ -398,7 +461,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (e.affectsConfiguration('git-spirit.githubActions.showUnderRepositories')) {
       for (const v of this.views.values()) if (v.mode === 'sidebar') v.reply(this.actionsMessage());
     }
-    if (e.affectsConfiguration('git-spirit.palette')) {
+    if (e.affectsConfiguration('git-spirit.palette') || e.affectsConfiguration('git-spirit.openRemote.showOnHover')) {
       for (const v of this.views.values()) v.webview.postMessage(this.settings());
     }
     if (e.affectsConfiguration('git-spirit.gitPath')) {
@@ -480,9 +543,22 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   private summaries(): RepoSummary[] {
-    return this.repos.map(
-      (root) => this.sessions.get(root)?.summary ?? { root, name: path.basename(root), branch: '', head: '', ahead: 0, behind: 0, conflicts: 0, dirty: false },
-    );
+    const colors = this.repoColors();
+    return this.repos.map((root) => {
+      const s = this.sessions.get(root)?.summary ?? { root, name: path.basename(root), branch: '', head: '', ahead: 0, behind: 0, conflicts: 0, dirty: false };
+      return colors[root] === undefined ? s : { ...s, color: colors[root] };
+    });
+  }
+
+  /** With several repositories, the view lists them, and their rows open each one's log and remote page: the view's title has neither button. */
+  private syncMultiRepo(): void {
+    void vscode.commands.executeCommand('setContext', 'git-spirit.multiRepo', this.repos.length > 1);
+  }
+
+  /** Lists a repository found outside discovery: a restored tab's, or the one of a file opened. */
+  private addRepo(root: string): void {
+    this.repos.push(root);
+    this.syncMultiRepo();
   }
 
   private postRepos(v: View): void {
@@ -572,6 +648,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.repos = [...new Set([...found, ...this.sessions.keys()])].sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
     // Views and menus only show where there is a repository to show.
     void vscode.commands.executeCommand('setContext', 'git-spirit.hasRepo', this.repos.length > 0);
+    this.syncMultiRepo();
     // The views use the inverse: before activation they must count as shown, or VS Code
     // won't restore the side bar on reload. And only "no repository" once VS Code's Git has
     // finished scanning, or the icon would vanish for a moment and close the side bar.
@@ -622,7 +699,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (root && !this.repos.includes(root)) {
       // A restored tab or a stale root: only bind to a repository that is still in the workspace.
       if (await this.allowed(root)) {
-        this.repos.push(root);
+        this.addRepo(root);
         this.summaryChanged();
       } else root = undefined;
     }
@@ -828,9 +905,10 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     for (const p of ps) if (p !== undefined && (typeof p !== 'string' || path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || p.includes('\0'))) return;
     const lines = m.type === 'setFilter' ? m.filter.lines : undefined;
     if (lines && !(Number.isInteger(lines.start) && Number.isInteger(lines.end) && lines.start > 0)) return;
-    if ((m.type === 'setRepo' || m.type === 'openCodeChat' || m.type === 'openRemote' || (m.type === 'revealRepo' && m.root !== undefined)) && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
+    if ((m.type === 'setRepo' || m.type === 'openCodeChat' || m.type === 'openRemote' || m.type === 'setRepoColor' || (m.type === 'revealRepo' && m.root !== undefined)) && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
     if (m.type === 'openCodeChat') return this.newOpenCodeChat(norm(m.root));
     if (m.type === 'openRemote') return this.openRemote(norm(m.root));
+    if (m.type === 'setRepoColor') return this.setRepoColor(norm(m.root), m.color);
     if (m.type === 'fetchAll') return this.fetchAll();
     if (m.type === 'reloadAll') return this.reload();
     if (m.type === 'setViewOptions') return this.setViewOptions(m.view);
@@ -953,7 +1031,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
         vscode.window.showInformationMessage('Git Spirit only opens repositories inside the workspace.');
         return undefined;
       }
-      this.repos.push(root);
+      this.addRepo(root);
       await this.session(root);
     }
     return root;
@@ -1125,7 +1203,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (!this.repos.includes(r)) {
       // Blame works on any workspace file; its repository may not be listed yet.
       if (!(await this.allowed(r))) return;
-      this.repos.push(r);
+      this.addRepo(r);
       this.summaryChanged();
     }
     // The commit may be hidden by whatever filter the log has: clear it.

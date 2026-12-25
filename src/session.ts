@@ -7,7 +7,7 @@ import { openWebPage } from './browser';
 import { Layer, revUri, shortRef, WORKTREE } from './content';
 import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
 import { GraphLayout } from './graph';
-import type { Commit, FileChange, LogFilter, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from './protocol';
+import type { Commit, FileChange, LogFilter, Palette, Ref, RemotePage, RepoState, RepoSummary, ToHost, ToView, Worktree } from './protocol';
 
 export const FAVORITES_KEY = 'git-spirit.favorites';
 /** For git commands given a single file: its path is a name, never a pattern or a magic pathspec. */
@@ -1542,6 +1542,17 @@ function branchWebUrl(web: string, branch: string, pr: boolean, base?: string): 
   }
   if (host === 'bitbucket') return pr ? `${web}/pull-requests/new?source=${encodeURIComponent(branch)}${base ? `&dest=${encodeURIComponent(base)}` : ''}` : `${web}/branch/${segs}`;
   return pr ? `${web}/compare/${base ? `${segsOf(base)}...` : ''}${segs}?expand=1` : `${web}/tree/${segs}`;
+}
+
+/** A page of a repository's website: its home, its pull requests, or its CI runs (GitHub Actions or the host's pipelines). */
+export function repoPageUrl(web: string, page: RemotePage): string {
+  if (page === 'home') return web;
+  // A remote URL may end in a slash (…/widgets.git/), which webUrlOf leaves as it is.
+  const base = web.replace(/\/+$/, '').replace(/\.git$/, '');
+  const host = webHost(base);
+  if (host === 'gitlab') return `${base}/-/${page === 'pullRequests' ? 'merge_requests' : 'pipelines'}`;
+  if (host === 'bitbucket') return `${base}/${page === 'pullRequests' ? 'pull-requests' : 'pipelines'}`;
+  return `${base}/${page === 'pullRequests' ? 'pulls' : 'actions'}`;
 }
 
 /** Which website's URL forms to use, by the host name only (a repository's own name may say "gitlab"). */

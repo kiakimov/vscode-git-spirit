@@ -506,6 +506,166 @@ test('the search box finds repositories by a branch or tag name, or a commit mes
   }
 });
 
+test("Open on Remote shows the page git-spirit.openRemote.target names, from the repository list and the view's title", async () => {
+  const origin = g('remote', 'get-url', 'origin');
+  const opened = (from) => vlog.slice(from).filter(([k, id]) => k === 'command' && id === 'vscode.open').map(([, , u]) => u);
+  const page = async (url, target) => {
+    g('remote', 'set-url', 'origin', url);
+    if (target) globalThis.__config['git-spirit.openRemote.target'] = target;
+    else delete globalThis.__config?.['git-spirit.openRemote.target'];
+    const from = vlog.length;
+    await send({ type: 'openRemote', root: repo });
+    return opened(from)[0];
+  };
+  globalThis.__config ??= {};
+  try {
+    eq(
+      [
+        await page('git@github.com:acme/widgets.git'),
+        await page('git@github.com:acme/widgets.git', 'home'),
+        await page('git@github.com:acme/widgets.git', 'pullRequests'),
+        await page('git@github.com:acme/widgets.git', 'actions'),
+        await page('https://gitlab.com/acme/notes.git', 'pullRequests'),
+        await page('https://gitlab.com/acme/notes.git', 'actions'),
+        await page('https://bitbucket.org/acme/notes.git', 'pullRequests'),
+        await page('https://bitbucket.org/acme/notes.git', 'actions'),
+        await page('https://git.example.com/acme/notes.git', 'pullRequests'),
+        await page('https://github.com/acme/widgets.git/', 'actions'),
+        await page('git@github.com:acme/widgets.git', 'bogus'),
+      ],
+      [
+        'https://github.com/acme/widgets',
+        'https://github.com/acme/widgets',
+        'https://github.com/acme/widgets/pulls',
+        'https://github.com/acme/widgets/actions',
+        'https://gitlab.com/acme/notes/-/merge_requests',
+        'https://gitlab.com/acme/notes/-/pipelines',
+        'https://bitbucket.org/acme/notes/pull-requests',
+        'https://bitbucket.org/acme/notes/pipelines',
+        'https://git.example.com/acme/notes/pulls',
+        'https://github.com/acme/widgets/actions',
+        'https://github.com/acme/widgets',
+      ],
+      'home by default and for an unknown value; the host decides the URL forms',
+    );
+    // The view title's button, there with one repository: the same page of the repository shown.
+    g('remote', 'set-url', 'origin', 'git@github.com:acme/widgets.git');
+    globalThis.__config['git-spirit.openRemote.target'] = 'pullRequests';
+    const from = vlog.length;
+    await globalThis.__commands['git-spirit.sidebar.openRemote']();
+    eq(opened(from), ['https://github.com/acme/widgets/pulls']);
+  } finally {
+    delete globalThis.__config['git-spirit.openRemote.target'];
+    g('remote', 'set-url', 'origin', origin);
+  }
+});
+
+test('several repositories: the view title drops Open Git Log and Open on Remote; repository names take a colour kept for the workspace', async () => {
+  const other = path.join(tmp, 'colour-other');
+  execFileSync('git', ['init', '-q', '-b', 'main', other]);
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'first'], { cwd: other });
+  const multi = () => vlog.filter(([k, id, key]) => k === 'command' && id === 'setContext' && key === 'git-spirit.multiRepo').at(-1)?.[3];
+  const saved = vscode.workspace.workspaceFolders;
+  try {
+    await send({ type: 'ready' });
+    eq(multi(), 'false', 'one repository: the title has both buttons');
+    eq(last('settings').openRemoteHover, true, 'the button on a repository row, by default');
+    globalThis.__config = { ...globalThis.__config, 'git-spirit.openRemote.showOnHover': false };
+    await send({ type: 'ready' });
+    eq(last('settings').openRemoteHover, false, 'or not, when turned off');
+    delete globalThis.__config['git-spirit.openRemote.showOnHover'];
+
+    vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(other) }];
+    await send({ type: 'ready' });
+    eq(multi(), 'true', 'several: neither');
+    const colour = (root, sent = msgs) => lastIn(sent, 'repos').repos.find((r) => r.root === root)?.color;
+    await withLogTab(async (tabSent) => {
+      await send({ type: 'setRepoColor', root: other, color: 7 });
+      eq([colour(other), colour(repo)], [7, undefined], 'the side bar gets the colour at once');
+      eq(colour(other, tabSent), 7, 'and the log tab');
+    });
+    eq(store.get('git-spirit.repoColors'), { [other]: 7 }, 'kept in the workspace state');
+    // Refused: a folder Git Spirit doesn't list, and anything but a palette index or null.
+    for (const m of [{ root: tmp, color: 1 }, { root: other, color: 16 }, { root: other, color: -1 }, { root: other, color: 1.5 }, { root: other, color: '3' }, { root: other }]) {
+      eq(await send({ type: 'setRepoColor', ...m }), [], JSON.stringify(m));
+    }
+    eq(store.get('git-spirit.repoColors'), { [other]: 7 }, 'nothing changed');
+    await send({ type: 'setRepoColor', root: other, color: null });
+    eq(colour(other), undefined, 'No Color takes it off');
+    eq(store.get('git-spirit.repoColors'), {});
+  } finally {
+    vscode.workspace.workspaceFolders = saved;
+    await send({ type: 'ready' });
+  }
+  eq(multi(), 'false', 'back to one');
+
+  // A repository listed outside discovery (a restored tab's, in a folder discovery doesn't look into) counts too.
+  const holder = path.join(tmp, 'colour-holder');
+  const inner = path.join(holder, 'inner');
+  mkdirSync(holder, { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main', inner]);
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'first'], { cwd: inner });
+  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(holder) }];
+  const panel = vscode.window.createWebviewPanel('git-spirit.editor', 'inner');
+  try {
+    await send({ type: 'ready' });
+    eq(multi(), 'false', 'discovery alone does not find it');
+    await globalThis.__providers['serializer:git-spirit.editor'].deserializeWebviewPanel(panel, { root: inner });
+    await provider.onMessage({ type: 'ready' }, panel.webview);
+    eq(panel.webview.sent.filter((m) => m.type === 'repos').pop()?.repos.map((r) => r.root).sort(), [inner, repo].sort());
+    eq(multi(), 'true', 'listed by the restored tab: several');
+  } finally {
+    panel.dispose();
+    vscode.workspace.workspaceFolders = saved;
+    await provider.reload();
+    await send({ type: 'ready' });
+  }
+});
+
+test("the log tab's \"…\" menu has the repository list's menu, on the tab's repository", async () => {
+  const other = path.join(tmp, 'menu-other');
+  execFileSync('git', ['init', '-q', '-b', 'main', other]);
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'first'], { cwd: other });
+  const origin = g('remote', 'get-url', 'origin');
+  g('remote', 'set-url', 'origin', 'git@github.com:acme/widgets.git');
+  const saved = vscode.workspace.workspaceFolders;
+  vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(other) }];
+  const run = (id) => globalThis.__commands[`git-spirit.logTab.${id}`]();
+  let tab;
+  try {
+    await send({ type: 'ready' });
+    await send({ type: 'setRepo', root: other });
+    tab = await globalThis.__commands['git-spirit.openEditor'](repo);
+    await provider.onMessage({ type: 'ready' }, tab.webview);
+    let from = vlog.length;
+    await run('openRemote');
+    await run('reveal');
+    eq(
+      vlog.slice(from).filter(([k, id]) => k === 'command' && (id === 'vscode.open' || id === 'revealInExplorer')).map(([, id, u]) => [id, u]),
+      [
+        ['vscode.open', 'https://github.com/acme/widgets'],
+        ['revealInExplorer', `file:${repo}`],
+      ],
+    );
+    // Color… in a quick pick: No Color first, then the palette.
+    answer(8);
+    await run('color');
+    eq(store.get('git-spirit.repoColors'), { [repo]: 7 }, 'Teal');
+    answer(0);
+    await run('color');
+    eq(store.get('git-spirit.repoColors'), {}, 'No Color');
+    // Show Branches Here: the side bar moves to the tab's repository.
+    msgs = [];
+    await run('showBranches');
+    eq(last('repos')?.current, repo);
+  } finally {
+    if (tab) provider.editors.get(repo)?.dispose();
+    g('remote', 'set-url', 'origin', origin);
+    vscode.workspace.workspaceFolders = saved;
+    await send({ type: 'ready' });
+  }
+});
+
 test('rebase the current branch onto a commit', async () => {
   const home = g('symbolic-ref', '--short', 'HEAD');
   const start = g('rev-parse', 'HEAD');
@@ -869,6 +1029,12 @@ test('with OpenCode installed, a repository in the list and a log tab in view st
     from = vlog.length;
     await send({ type: 'openCodeChat', root: tmp });
     eq(chats(from), [], 'only a repository Git Spirit shows');
+    // The side bar's title (there with one repository): the repository it shows.
+    await send({ type: 'setRepo', root: second });
+    from = vlog.length;
+    await globalThis.__commands['git-spirit.sidebar.newOpenCodeChat']();
+    eq(chats(from), [chat(second)], "the side bar's repository");
+    await send({ type: 'setRepo', root: repo });
     // The "…" menu: the log tab in view, whichever editor group is active.
     await globalThis.__commands['git-spirit.openEditor'](repo);
     const tab1 = globalThis.__panel;
@@ -1984,6 +2150,14 @@ test('a restored log tab comes back on its repository', async () => {
   await ser.deserializeWebviewPanel(outside, { root: second });
   await provider.onMessage({ type: 'ready' }, outside.webview);
   ok(!outside.webview.sent.some((m) => m.type === 'log' && m.rows.some((r) => r.subject === 'restored commit')), 'outside repository not shown');
+  // Nor does its "…" menu act on that folder.
+  const from = vlog.length;
+  const colours = store.get('git-spirit.repoColors');
+  answer(1);
+  for (const id of ['showBranches', 'openRemote', 'color', 'reveal']) await globalThis.__commands[`git-spirit.logTab.${id}`]();
+  eq(vlog.slice(from).filter(([k]) => k === 'command' || k === 'info' || k === 'quickPick'), [], "the outside tab's menu does nothing");
+  eq(store.get('git-spirit.repoColors'), colours);
+  globalThis.__answers.length = 0;
   outside.dispose();
 });
 

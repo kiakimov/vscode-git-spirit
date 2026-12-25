@@ -92,9 +92,14 @@ on commits. With Flat Review installed, it comments on the working files and Git
 staged and index versions.
 
 With OpenCode installed, **OpenCode: New Chat Here** starts an OpenCode chat in a repository: last in the
-menu of a repository in the repository list, and last in the log tab's "…" menu for the tab's
-own repository. VS Code does not tell which tab's "…" menu was used: with several log tabs in
-view, Git Spirit asks which repository. OpenCode starts chats only in folders of the open workspace.
+menu of a repository in the repository list, last in the log tab's "…" menu and its toolbar for
+the tab's own repository, and, with one repository, in the side bar's title bar. OpenCode starts
+chats only in folders of the open workspace.
+
+The log tab's "…" menu has the repository list's menu for the tab's own repository, with one
+repository or several: **Show Branches Here**, **Open on Remote**, **Color…** (in a quick pick)
+and **Reveal in Explorer View**. VS Code does not tell which tab's "…" menu was used: with
+several log tabs in view, Git Spirit asks which repository.
 
 ### Conflicts without the guesswork
 
@@ -146,7 +151,17 @@ Remote** to open its page on GitHub, GitLab or Bitbucket, or **Reveal in Explore
 select its folder in the Explorer; the log toolbar's file-with-arrow button does the same for the
 tab's repository. A repository opened by a subfolder selects that subfolder, the highest folder
 the Explorer shows; a repository that is the only folder of the window shows the Explorer
-without a selection, as the Explorer has no row for it.
+without a selection, as the Explorer has no row for it. The blue globe that shows next to a
+repository's name under the pointer opens its page too (`git-spirit.openRemote.showOnHover`
+turns it off). `git-spirit.openRemote.target` picks the page: the repository's home (the
+default), its pull requests, or its GitHub Actions runs (merge requests and pipelines on GitLab,
+pipelines on Bitbucket). With one repository, the globe in the view's title bar, next to ↗,
+opens that page; with several, the title bar has neither, as each repository's row opens its log
+and its page.
+
+Right-click a repository and pick **Color…** to give its name one of 16 colours in the list, so
+you can tell repositories apart at a glance; **No Color** takes it off. VS Code keeps the
+colours for the workspace.
 
 The side bar's search box then searches every repository: it lists those whose name, a branch
 (local or remote) or tag name, or a commit message on the current branch holds the text, in any
@@ -222,7 +237,9 @@ commit, diff any commit or branch against your working tree, export a patch, and
 commit on GitHub, GitLab or Bitbucket.
 
 The log's toolbar pulls (fast-forward) and pushes the current branch, and creates a branch at
-the selected commit (or HEAD) and switches to it. Right-click a commit to switch to a branch
+the selected commit (or HEAD) and switches to it. Its buttons come in groups: create a branch;
+pull and push; fetch and fetch tags; then the View menu, reveal in the Explorer, reload and,
+with OpenCode installed, a new OpenCode chat. Right-click a commit to switch to a branch
 on it, a remote one included (a local branch tracking it is created; one already tracking it
 from behind is switched to and pulled up to it), or to check out the commit itself.
 
@@ -245,8 +262,8 @@ One Light in light themes.
 2. Open a folder that is a Git repository.
 3. Click **Git Spirit** in the Activity Bar. Your branches show in the side bar. Click a branch to open the log as an editor tab
    with only its history; double-click it to review its last commit. ↗ in the view's title bar
-   opens the whole log. With several repositories, the view lists them too: click one to open
-   its log. To open the log whenever the view is shown, turn on `git-spirit.openLogFromSidebar`.
+   opens the whole log, and the globe next to it the repository's page on its remote. With several
+   repositories, the view lists them instead of these two buttons: click one to open its log. To open the log whenever the view is shown, turn on `git-spirit.openLogFromSidebar`.
 
 Drag **Git Spirit** to the Secondary Side Bar to keep the branches beside the log, or use **Move To**
 in its context menu; VS Code remembers where you put it. In the Secondary Side Bar, the same menu's
@@ -277,6 +294,8 @@ Log**. To bind a key, assign one to `git-spirit.openEditor` in Keyboard Shortcut
 | `git-spirit.palette` | `metro` | Line colours: `metro` (saturated) or `atom` (One Dark, One Light in light themes) |
 | `git-spirit.statusBar` | `true` | Show the Git Spirit button in the status bar |
 | `git-spirit.openLogFromSidebar` | `false` | Open the log tab when the side bar view is shown |
+| `git-spirit.openRemote.target` | `home` | The page **Open on Remote** shows: `home`, `pullRequests` or `actions` |
+| `git-spirit.openRemote.showOnHover` | `true` | With several repositories, show an **Open on Remote** button next to a repository's name under the pointer |
 | `git-spirit.githubActions.enabled` | `false` | List the GitHub Actions runs of the workspace's github.com repositories in the side bar |
 | `git-spirit.githubActions.window` | `1h` | How long a finished run stays listed: `15m`, `1h`, `6h` or `24h` |
 | `git-spirit.githubActions.showLastSuccess` | `false` | Keep each repository's latest successful run listed, however long ago it finished |
