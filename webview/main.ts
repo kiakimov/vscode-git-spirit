@@ -422,18 +422,19 @@ function renderSidebar(): void {
         const folds = n.children.length > 0;
         const runs = folds && !open ? runsDot(n.runs!) : '';
         const color = repoColor(r.color);
-        return `<div ${item}${folds ? ` aria-expanded="${open}"` : ''} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw">${folds ? (open ? icons.chevronDown : icons.chevronRight) : ''}</span>${
-          // A dot or the coloured mark takes the mark's place, so the names stay in one column. The
-          // repository shown: a yellow dot with files not committed yet, the log tab's coloured mark
-          // with everything committed. Another one: an orange dot with files not committed yet.
-          cur
-            ? r.dirty
-              ? '<span class="muted-ic"><span class="active-dot" role="img" aria-label="Shown repository, uncommitted changes" data-tip="Shown repository, uncommitted changes"></span></span>'
-              : `<span class="muted-ic"><span class="active-mark" role="img" aria-label="Shown repository" data-tip="Shown repository">${icons.markColor}</span></span>`
-            : r.dirty
-              ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
-              : `<span class="muted-ic">${icons.mark}</span>`
-        }${color ? `<span class="name colored" style="--repo-c:${color}">` : '<span class="name">'}${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}${runs}</span></div>`;
+        // A dot or the coloured mark takes the mark's place, so the names stay in one column. The
+        // repository shown: a yellow dot with files not committed yet, the log tab's coloured mark
+        // with everything committed. Another one: an orange dot with files not committed yet.
+        const mark = cur
+          ? r.dirty
+            ? '<span class="active-dot" role="img" aria-label="Shown repository, uncommitted changes" data-tip="Shown repository, uncommitted changes"></span>'
+            : `<span class="active-mark" role="img" aria-label="Shown repository" data-tip="Shown repository">${icons.markColor}</span>`
+          : r.dirty
+            ? '<span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span>'
+            : icons.mark;
+        // With git-spirit.openRemote.fromIcon, the icon opens its page on the remote: a globe takes its place under the pointer.
+        const icon = openRemoteFromIcon ? `<span class="muted-ic remote-link">${mark}<span class="remote-globe" aria-hidden="true">${icons.globe}</span></span>` : `<span class="muted-ic">${mark}</span>`;
+        return `<div ${item}${folds ? ` aria-expanded="${open}"` : ''} class="node repo${cur ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(r.root)}"><span class="tw">${folds ? (open ? icons.chevronDown : icons.chevronRight) : ''}</span>${icon}${color ? `<span class="name colored" style="--repo-c:${color}">` : '<span class="name">'}${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}${runs}</span></div>`;
       }
       if (n.kind === 'run') {
         const run = n.run!;
@@ -634,7 +635,7 @@ refTree.addEventListener('click', (e) => {
     return;
   }
   // The icon before its name opens its page on the remote's website, when the setting says so.
-  if (f.node.kind === 'repo' && openRemoteFromIcon && (e.target as HTMLElement).closest('.muted-ic')) {
+  if (f.node.kind === 'repo' && (e.target as HTMLElement).closest('.remote-link')) {
     // Once for a double click: its later clicks would open more browser tabs.
     if (e.detail <= 1) post({ type: 'openRemote', root: f.node.repo!.root });
     return;

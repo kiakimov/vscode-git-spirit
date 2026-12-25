@@ -148,8 +148,9 @@ select its folder in the Explorer; the log toolbar's file-with-arrow button does
 tab's repository. A repository opened by a subfolder selects that subfolder, the highest folder
 the Explorer shows; a repository that is the only folder of the window shows the Explorer
 without a selection, as the Explorer has no row for it. A click on the icon before a
-repository's name opens its page too, and the rest of the row its log; with
-`git-spirit.openRemote.fromIcon` off, the icon opens the log as well. `git-spirit.openRemote.target` picks the page: the repository's home (the
+repository's name opens its page too, and the rest of the row its log: under the pointer, the
+icon turns into a globe. With `git-spirit.openRemote.fromIcon` off, the icon opens the log as
+well. `git-spirit.openRemote.target` picks the page: the repository's home (the
 default), its pull requests, or its GitHub Actions runs (merge requests and pipelines on GitLab,
 pipelines on Bitbucket). With one repository, the globe in the view's title bar, next to ↗,
 opens that page; with several, the title bar has neither, as each repository's row opens its log

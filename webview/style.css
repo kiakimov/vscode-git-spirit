@@ -271,6 +271,16 @@ body.mode-sidebar .log, body:not(.mode-sidebar) .sidebar { display: none !import
 /* The colour picked for the repository; the focused selection keeps the theme's own, which the colour may not read on. */
 .node.repo .name.colored { color: var(--repo-c); }
 .tree:focus .node.repo.sel .name.colored { color: inherit; }
+/*
+ * With git-spirit.openRemote.fromIcon: under the pointer, the icon (mark or dot) gives way to a globe, as
+ * it opens the page on the remote. Faded rather than hidden, so the dots keep their hints.
+ */
+.node.repo .remote-link { position: relative; }
+.node.repo .remote-globe { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--link); opacity: 0; pointer-events: none; }
+.node.repo .remote-link:hover > :not(.remote-globe) { opacity: 0; }
+.node.repo .remote-link:hover .remote-globe { opacity: 1; }
+/* The focused selection's background may be the link colour itself. */
+.tree:focus .node.repo.sel .remote-globe { color: var(--sel-fg); }
 .node.repo .repo-branch, .node.run .repo-branch { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, transparent); }
 .badge.wt { color: var(--muted); background: var(--sel-dim); max-width: 90px; overflow: hidden; text-overflow: ellipsis; }

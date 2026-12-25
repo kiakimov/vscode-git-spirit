@@ -6,8 +6,9 @@
   home (the default, as before), its pull requests, or its GitHub Actions runs (merge requests
   and pipelines on GitLab, pipelines on Bitbucket).
 - With several repositories, a click on the icon before a repository's name in the list opens its
-  page on the remote (`git-spirit.openRemote.fromIcon`, on by default; off, the icon opens the
-  log as the rest of the row does).
+  page on the remote; under the pointer, the icon turns into a globe
+  (`git-spirit.openRemote.fromIcon`, on by default; off, the icon opens the log as the rest of the
+  row does).
 - With one repository, the side bar's title bar has an **Open on Remote** globe next to **Open
   Git Log**. With several, it has neither: each repository's row opens its log and its page.
 - A repository's context menu in the list has **Color…**: its name takes one of 4 colours in the
