@@ -85,9 +85,10 @@ button { font: inherit; color: inherit; }
 .node .dirty { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--vscode-charts-orange, #d18616); box-shadow: 0 0 6px color-mix(in srgb, var(--vscode-charts-orange, #d18616) 40%, transparent); }
 
 /* A GitHub Actions run: a spinning ring while under way (as OpenCode marks a running session), a
-   blinking red dot once failed, a green dot once it succeeded, none once it ended otherwise
+   blinking red dot once failed, a green dot once it succeeded, a grey one once it ended otherwise
    (cancelled, skipped). */
 .node .muted-ic:has(.run-dot) { width: 14px; justify-content: center; }
+.node .run-dot.ended { background: var(--muted); }
 .node .run-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .node .run-dot.running { box-sizing: border-box; width: 10px; height: 10px; border: 1.5px solid color-mix(in srgb, var(--fg) 24%, transparent); border-top-color: var(--fg); animation: run-spin 0.85s linear infinite; }
 @keyframes run-spin { to { transform: rotate(360deg); } }
@@ -125,7 +126,8 @@ button { font: inherit; color: inherit; }
 /* Selected, it takes the selection's colours like the rest of the row. */
 .node.ref.gone.sel .name { color: inherit; }
 .node.current .name { font-weight: 600; }
-.muted-ic { color: var(--muted); display: flex; }
+/* flex: none: in a row too long for the side bar it would shrink to its content, and a dot narrower than a ring would move the name. */
+.muted-ic { color: var(--muted); display: flex; flex: none; }
 .muted-ic .ic { width: 14px; }
 .muted-ic.small .ic { width: 12px; }
 .badges { display: inline-flex; gap: 3px; margin-left: auto; flex: none; }

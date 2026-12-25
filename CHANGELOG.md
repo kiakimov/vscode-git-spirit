@@ -6,6 +6,9 @@
   many of its commits no remote-tracking branch has, in the branch list and, for the current
   branch, in the repository list. It used to show nothing, as if it were in step with the remote.
 - The badges of the side bar's rows line up with the section counts on the right.
+- A GitHub Actions run that ended otherwise than in success or failure (cancelled, skipped) has a
+  grey dot instead of `[cancelled]` before its time, and every run's name lines up with the
+  others', a long one too.
 - `git-spirit.openRemote.target` picks the page **Open on Remote** shows for a repository: its
   home (the default, as before), its pull requests, or its GitHub Actions runs (merge requests
   and pipelines on GitLab, pipelines on Bitbucket).

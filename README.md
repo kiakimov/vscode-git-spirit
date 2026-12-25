@@ -187,9 +187,8 @@ repositories in the workspace, turn on `git-spirit.githubActions.showUnderReposi
 each repository's runs under it in the **Repositories** section instead; its chevron folds them,
 and a folded repository still shows a dot for its most urgent run. A run under way has a spinning ring (as OpenCode
 marks a running session), a failed run a blinking red dot, a successful run a steady green one, and a run that ended otherwise
-(cancelled, skipped) no dot. Each run says how long
-ago it started (`5m ago`, `2h ago`, `3d ago`) and, once finished, how long it took (`90s`, `13m`); one that
-was cancelled or skipped says so (`[cancelled] 50m ago · 40s`). The ▷ button in the side bar's toolbar hides or shows the runs
+(cancelled, skipped) a grey one; its tooltip says how it ended. Each run says how long
+ago it started (`5m ago`, `2h ago`, `3d ago`) and, once finished, how long it took (`90s`, `13m`). The ▷ button in the side bar's toolbar hides or shows the runs
 for now, without changing any setting. Click a run to open it:
 a failed run opens the log of its failed job. Finished runs stay listed for the time set in
 `git-spirit.githubActions.window` (an hour by default); runs under way are always listed. Turn on

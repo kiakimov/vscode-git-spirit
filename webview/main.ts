@@ -449,8 +449,9 @@ function renderSidebar(): void {
       }
       if (n.kind === 'run') {
         const run = n.run!;
-        const tip = `${run.workflow} on ${run.branch}: ${run.status.replace(/_/g, ' ')}, started ${fullDate(run.started)}${run.state === 'running' ? '' : `, took ${took(run.updated - run.started)}`}${run.actor ? `, by ${run.actor}` : ''}${run.title ? `\n${run.title}` : ''}`;
-        return `<div ${item} class="node run${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${runDot(run.state, run.status === 'success')}</span><span class="name">${esc(run.branch)}</span><span class="repo-branch">${esc(run.workflow)}</span><span class="badges run-age">${outcome(run)}${timeAgo(run.started)}${run.state === 'running' ? '' : ` · ${took(run.updated - run.started)}`}</span>` +
+        const status = run.status.replace(/_/g, ' ');
+        const tip = `${run.workflow} on ${run.branch}: ${status}, started ${fullDate(run.started)}${run.state === 'running' ? '' : `, took ${took(run.updated - run.started)}`}${run.actor ? `, by ${run.actor}` : ''}${run.title ? `\n${run.title}` : ''}`;
+        return `<div ${item} class="node run${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${runDot(run.state, run.status === 'success', status)}</span><span class="name">${esc(run.branch)}</span><span class="repo-branch">${esc(run.workflow)}</span><span class="badges run-age">${timeAgo(run.started)}${run.state === 'running' ? '' : ` · ${took(run.updated - run.started)}`}</span>` +
           // On hover (or selected): takes the run off the list now, rather than when it ages out. Delete does too.
           `<button type="button" class="iconbtn run-hide" data-hide-run tabindex="-1" title="Hide this run (Delete)" aria-label="Hide this run">${icons.close}</button></div>`;
       }
@@ -481,18 +482,15 @@ function renderSidebar(): void {
   else refTree.removeAttribute('aria-activedescendant');
 }
 
-/** A blinking dot for a run under way (green) or failed (red); none for one that ended otherwise. */
-/** A run's mark: a spinning ring under way, a blinking red dot failed, a green dot once it succeeded; none otherwise. */
-function runDot(state: ActionRun['state'], succeeded = false): string {
-  if (state === 'done') return succeeded ? '<span class="run-dot succeeded" role="img" aria-label="Succeeded"></span>' : '<span class="run-dot"></span>';
+/**
+ * A run's mark: a spinning ring under way, a blinking red dot failed, a green dot once it succeeded,
+ * a grey one once it ended otherwise (cancelled, skipped…; `ended` says how).
+ */
+function runDot(state: ActionRun['state'], succeeded = false, ended = 'Ended'): string {
+  if (state === 'done') return succeeded ? '<span class="run-dot succeeded" role="img" aria-label="Succeeded"></span>' : `<span class="run-dot ended" role="img" aria-label="${esc(ended)}"></span>`;
   // Every ring spins, and every dot blinks, in step, though the list is redrawn in between.
   if (state === 'running') return `<span class="run-dot running" style="animation-delay:-${Date.now() % 850}ms" role="img" aria-label="Running"></span>`;
   return `<span class="run-dot failed" style="animation-delay:-${Date.now() % 1600}ms" role="img" aria-label="Failed"></span>`;
-}
-
-/** How a run without a dot ended, unless it succeeded: [cancelled], [skipped]… */
-function outcome(run: ActionRun): string {
-  return run.state === 'done' && run.status !== 'success' ? `[${esc(run.status.replace(/_/g, ' '))}] ` : '';
 }
 
 /** How long a finished run took: seconds under two minutes (90s), then minutes (13m), then hours (1h5m). */

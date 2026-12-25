@@ -196,7 +196,8 @@ window.addEventListener('resize', closePopup);
 
 // Electron on macOS rarely shows native title tooltips (electron/electron#49843), so controls get
 // hints drawn here. On first hover a control's title moves to data-tip, so only one hint shows.
-const TIP_TARGET = 'button[title], select[title], a[title], .chip .x[title], [data-tip]';
+// A GitHub Actions run's row too: its hint is the only place that says how a grey-dot run ended.
+const TIP_TARGET = 'button[title], select[title], a[title], .chip .x[title], .node.run[title], [data-tip]';
 const TIP_DELAY = 500;
 let tip: HTMLElement | null = null;
 let tipFor: HTMLElement | null = null;
