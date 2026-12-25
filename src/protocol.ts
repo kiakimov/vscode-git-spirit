@@ -235,8 +235,8 @@ export type ToHost =
   | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string }
   /** Start an OpenCode chat in this repository. */
   | { type: 'openCodeChat'; root: string }
-  /** Open this repository's page on its remote's website. */
-  | { type: 'openRemote'; root: string }
+  /** Open this repository's page (by default, a log tab's own one) on its remote's website. */
+  | { type: 'openRemote'; root?: string }
   /** Colour this repository's name in the repository list; null: no colour. */
   | { type: 'setRepoColor'; root: string; color: number | null }
   /** Select the folder of this repository (by default, the one the view shows) in the Explorer view. */

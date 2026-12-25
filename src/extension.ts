@@ -17,12 +17,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, content),
     vscode.commands.registerCommand('git-spirit.openEditor', (root?: unknown) => provider.openInEditor(typeof root === 'string' ? root : undefined)),
     vscode.commands.registerCommand('git-spirit.refresh', () => provider.reload()),
-    // The repository list's menu, elsewhere: the side bar's title (one repository) and the log tab's "…" menu.
-    vscode.commands.registerCommand('git-spirit.sidebar.openRemote', () => provider.repoAction('openRemote', 'sidebar')),
-    vscode.commands.registerCommand('git-spirit.logTab.showBranches', () => provider.repoAction('showBranches', 'logTab')),
-    vscode.commands.registerCommand('git-spirit.logTab.openRemote', () => provider.repoAction('openRemote', 'logTab')),
-    vscode.commands.registerCommand('git-spirit.logTab.color', () => provider.repoAction('color', 'logTab')),
-    vscode.commands.registerCommand('git-spirit.logTab.reveal', () => provider.repoAction('reveal', 'logTab')),
+    // The side bar title's Open on Remote, there with one repository.
+    vscode.commands.registerCommand('git-spirit.sidebar.openRemote', () => provider.openActiveRemote()),
     // The log tab's "…" menu passes no repository: the chat starts in the tab's own.
     vscode.commands.registerCommand('git-spirit.newOpenCodeChat', () => provider.newOpenCodeChat()),
     vscode.commands.registerCommand('git-spirit.fileHistory', (uri?: vscode.Uri) => provider.showFileHistory(uri)),

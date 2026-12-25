@@ -156,6 +156,7 @@ app.innerHTML = `
     <button class="iconbtn" id="tFetchTags" title="Fetch Tags (Force): take every tag from the remotes, replacing local tags that differ" aria-label="Fetch Tags (Force)">${icons.fetchTags}</button>
     <span class="tb-sep" aria-hidden="true"></span>
     <button class="iconbtn" id="tView" title="View options" aria-haspopup="menu">${icons.eye}</button>
+    <button class="iconbtn" id="tRemote" title="Open the repository's page on its remote's website" aria-label="Open on Remote" disabled>${icons.globe}</button>
     <button class="iconbtn" id="tReveal" title="Reveal the repository in the Explorer view" aria-label="Reveal in Explorer View" disabled>${icons.reveal}</button>
     <button class="iconbtn" id="tRefresh" title="Reload">${icons.refresh}</button>
   </div>
@@ -432,10 +433,11 @@ function renderSidebar(): void {
             : r.dirty
               ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
               : `<span class="muted-ic">${icons.mark}</span>`
-        }${color ? `<span class="name colored" style="--repo-c:${color}">` : '<span class="name">'}${esc(r.name)}</span>${
+        }${color ? `<span class="name colored" style="--repo-c:${color}">` : '<span class="name">'}${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span>${
           // Under the pointer: opens its page on the remote's website, as its menu's Open on Remote does.
+          // After the branch, in the free space before the badges, so nothing moves when it shows.
           openRemoteHover ? `<button type="button" class="iconbtn repo-remote" data-open-remote tabindex="-1" title="Open on Remote" aria-label="Open on Remote">${icons.globe}</button>` : ''
-        }<span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}${runs}</span></div>`;
+        }<span class="badges">${op}${track}${runs}</span></div>`;
       }
       if (n.kind === 'run') {
         const run = n.run!;
@@ -1097,8 +1099,9 @@ function renderSyncButtons(): void {
   const cur = currentBranch();
   ($('tPull') as HTMLButtonElement).disabled = !cur?.upstream;
   ($('tPush') as HTMLButtonElement).disabled = !cur;
-  // No repository (gone, or none yet): nothing to reveal.
+  // No repository (gone, or none yet): nothing to reveal or open.
   ($('tReveal') as HTMLButtonElement).disabled = !state;
+  ($('tRemote') as HTMLButtonElement).disabled = !state;
 }
 
 const onCurrentBranch = (action: 'update' | 'push') => () => {
@@ -1119,6 +1122,9 @@ $('tRefresh').addEventListener('click', () => post({ type: 'refresh' }));
 $('tFetch').addEventListener('click', () => post({ type: 'fetch' }));
 $('tFetchTags').addEventListener('click', () => post({ type: 'fetchTags' }));
 $('tReveal').addEventListener('click', () => post({ type: 'revealRepo' }));
+// The tab's own repository, as the repository list's Open on Remote. No root: the host knows the
+// tab's repository right after a switch, before this view does.
+$('tRemote').addEventListener('click', () => post({ type: 'openRemote' }));
 repoSelect.addEventListener('change', () => post({ type: 'setRepo', root: repoSelect.value }));
 
 // ------------------------------------------------------------------- log

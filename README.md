@@ -94,12 +94,8 @@ staged and index versions.
 With OpenCode installed, **OpenCode: New Chat Here** starts an OpenCode chat in a repository: last in the
 menu of a repository in the repository list, and, with several repositories, last in the log
 tab's "…" menu for the tab's own repository. With one repository, start it from the OpenCode
-chat panel. OpenCode starts chats only in folders of the open workspace.
-
-With several repositories, the log tab's "…" menu has the repository list's menu for the tab's
-own repository: **Show Branches Here**, **Open on Remote**, **Color…** (in a quick pick) and
-**Reveal in Explorer View**. VS Code does not tell which tab's "…" menu was used: with
-several log tabs in view, Git Spirit asks which repository.
+chat panel. OpenCode starts chats only in folders of the open workspace. VS Code does not tell
+which tab's "…" menu was used: with several log tabs in view, Git Spirit asks which repository.
 
 ### Conflicts without the guesswork
 
@@ -151,17 +147,18 @@ Remote** to open its page on GitHub, GitLab or Bitbucket, or **Reveal in Explore
 select its folder in the Explorer; the log toolbar's file-with-arrow button does the same for the
 tab's repository. A repository opened by a subfolder selects that subfolder, the highest folder
 the Explorer shows; a repository that is the only folder of the window shows the Explorer
-without a selection, as the Explorer has no row for it. The blue globe that shows next to a
-repository's name under the pointer opens its page too (`git-spirit.openRemote.showOnHover`
+without a selection, as the Explorer has no row for it. The blue globe that shows after a
+repository's branch under the pointer opens its page too (`git-spirit.openRemote.showOnHover`
 turns it off). `git-spirit.openRemote.target` picks the page: the repository's home (the
 default), its pull requests, or its GitHub Actions runs (merge requests and pipelines on GitLab,
 pipelines on Bitbucket). With one repository, the globe in the view's title bar, next to ↗,
 opens that page; with several, the title bar has neither, as each repository's row opens its log
-and its page.
+and its page. The globe in the log toolbar opens the page of the tab's repository.
 
-Right-click a repository and pick **Color…** to give its name one of 16 colours in the list, so
+Right-click a repository and pick **Color…** to give its name one of 4 colours in the list, so
 you can tell repositories apart at a glance; **No Color** takes it off. VS Code keeps the
-colours for the workspace.
+colours for the workspace. The colours are purple, magenta, teal and brown: far apart, and none of
+those Git Spirit already uses to mark something (red, orange, yellow, green and blue).
 
 The side bar's search box then searches every repository: it lists those whose name, a branch
 (local or remote) or tag name, or a commit message on the current branch holds the text, in any
@@ -238,7 +235,8 @@ commit on GitHub, GitLab or Bitbucket.
 
 The log's toolbar pulls (fast-forward) and pushes the current branch, and creates a branch at
 the selected commit (or HEAD) and switches to it. Its buttons come in groups: create a branch;
-pull and push; fetch and fetch tags; then the View menu, reveal in the Explorer and reload.
+pull and push; fetch and fetch tags; then the View menu, Open on Remote (the globe), reveal in
+the Explorer and reload.
 Right-click a commit to switch to a branch
 on it, a remote one included (a local branch tracking it is created; one already tracking it
 from behind is switched to and pulled up to it), or to check out the commit itself.
@@ -295,7 +293,7 @@ Log**. To bind a key, assign one to `git-spirit.openEditor` in Keyboard Shortcut
 | `git-spirit.statusBar` | `true` | Show the Git Spirit button in the status bar |
 | `git-spirit.openLogFromSidebar` | `false` | Open the log tab when the side bar view is shown |
 | `git-spirit.openRemote.target` | `home` | The page **Open on Remote** shows: `home`, `pullRequests` or `actions` |
-| `git-spirit.openRemote.showOnHover` | `true` | With several repositories, show an **Open on Remote** button next to a repository's name under the pointer |
+| `git-spirit.openRemote.showOnHover` | `true` | With several repositories, show an **Open on Remote** button after a repository's branch under the pointer |
 | `git-spirit.githubActions.enabled` | `false` | List the GitHub Actions runs of the workspace's github.com repositories in the side bar |
 | `git-spirit.githubActions.window` | `1h` | How long a finished run stays listed: `15m`, `1h`, `6h` or `24h` |
 | `git-spirit.githubActions.showLastSuccess` | `false` | Keep each repository's latest successful run listed, however long ago it finished |

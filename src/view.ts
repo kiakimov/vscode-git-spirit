@@ -35,9 +35,6 @@ function norm(p: string): string {
 /** 'sidebar': the side bar view, branches only; 'log': a log tab, the log only. */
 type Mode = 'sidebar' | 'log';
 
-/** The items of the repository list's menu that VS Code's own menus offer too. */
-type RepoAction = 'showBranches' | 'openRemote' | 'color' | 'reveal';
-
 /** Compares tab icons, which are a URI or a light and a dark one. */
 function iconKey(icon: vscode.WebviewPanel['iconPath']): string {
   if (!icon) return '';
@@ -301,39 +298,9 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     await openWebPage(repoPageUrl(web, REMOTE_PAGES.find((p) => p === target) ?? 'home'));
   }
 
-  /**
-   * An item of the repository list's menu, run from elsewhere: from the side bar's title, which has
-   * them with one repository (on the repository shown), or from a log tab's "…" menu (on its own).
-   */
-  async repoAction(action: RepoAction, from: 'sidebar' | 'logTab'): Promise<void> {
-    const root = from === 'sidebar' ? this.active : await this.shownLogRepo();
-    // A restored tab keeps the folder it was saved on, though that may have left the workspace.
-    if (!root || !this.repos.includes(root)) return;
-    switch (action) {
-      case 'showBranches':
-        await this.follow(root);
-        // The side bar may be hidden: bring it up, or the menu item would show nothing.
-        await vscode.commands.executeCommand('git-spirit.branches.focus');
-        return;
-      case 'openRemote':
-        return this.openRemote(root);
-      case 'color':
-        return this.pickRepoColor(root);
-      case 'reveal':
-        await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(this.explorerFolder(root)));
-        return;
-    }
-  }
-
-  /** Color… where VS Code draws the menu: the colours by name, the current one marked. */
-  private async pickRepoColor(root: string): Promise<void> {
-    const current = this.repoColors()[root];
-    const items: { label: string; color: number | null; description?: string }[] = [
-      { label: 'No Color', color: null, description: current === undefined ? 'current' : undefined },
-      ...REPO_COLORS.map((c, i) => ({ label: c.name, color: i, description: current === i ? 'current' : undefined })),
-    ];
-    const picked = await vscode.window.showQuickPick(items, { placeHolder: `Colour of ${path.basename(root)} in the repository list` });
-    if (picked) await this.setRepoColor(root, picked.color);
+  /** The side bar title's Open on Remote, there with one repository: that repository's page. */
+  async openActiveRemote(): Promise<void> {
+    if (this.active) await this.openRemote(this.active);
   }
 
   /**
@@ -345,7 +312,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const shown = [...this.editors].filter(([, p]) => p.visible).map(([r]) => r);
     if (shown.length < 2) return shown[0];
     const items = shown.map((r) => ({ label: this.tabTitle(r), description: r, root: r }));
-    return (await vscode.window.showQuickPick(items, { placeHolder: 'Which repository?' }))?.root;
+    return (await vscode.window.showQuickPick(items, { placeHolder: 'Start an OpenCode chat in which repository?' }))?.root;
   }
 
   /**
@@ -544,7 +511,9 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     const colors = this.repoColors();
     return this.repos.map((root) => {
       const s = this.sessions.get(root)?.summary ?? { root, name: path.basename(root), branch: '', head: '', ahead: 0, behind: 0, conflicts: 0, dirty: false };
-      return colors[root] === undefined ? s : { ...s, color: colors[root] };
+      // A colour the palette no longer has (it was longer once) counts as none.
+      const color = colors[root];
+      return color === undefined || color >= REPO_COLORS.length ? s : { ...s, color };
     });
   }
 
@@ -905,9 +874,9 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     for (const p of ps) if (p !== undefined && (typeof p !== 'string' || path.isAbsolute(p) || p.split(/[\\/]/).includes('..') || p.includes('\0'))) return;
     const lines = m.type === 'setFilter' ? m.filter.lines : undefined;
     if (lines && !(Number.isInteger(lines.start) && Number.isInteger(lines.end) && lines.start > 0)) return;
-    if ((m.type === 'setRepo' || m.type === 'openCodeChat' || m.type === 'openRemote' || m.type === 'setRepoColor' || (m.type === 'revealRepo' && m.root !== undefined)) && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
+    if ((m.type === 'setRepo' || m.type === 'openCodeChat' || m.type === 'setRepoColor' || ((m.type === 'revealRepo' || m.type === 'openRemote') && m.root !== undefined)) && (typeof m.root !== 'string' || !this.repos.includes(norm(m.root)))) return;
     if (m.type === 'openCodeChat') return this.newOpenCodeChat(norm(m.root));
-    if (m.type === 'openRemote') return this.openRemote(norm(m.root));
+    if (m.type === 'openRemote' && m.root !== undefined) return this.openRemote(norm(m.root));
     if (m.type === 'setRepoColor') return this.setRepoColor(norm(m.root), m.color);
     if (m.type === 'fetchAll') return this.fetchAll();
     if (m.type === 'reloadAll') return this.reload();
@@ -921,6 +890,13 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (m.type === 'revealRepo') {
       const root = m.root !== undefined ? norm(m.root) : v.session?.root;
       if (root) await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(this.explorerFolder(root)));
+      return;
+    }
+    if (m.type === 'openRemote') {
+      // The log toolbar's: the tab's repository. fixedRoot follows a switch as soon as it is asked
+      // for, while the session (and what the tab knows) follow only once the new one has started.
+      const root = v.fixedRoot ?? v.session?.root;
+      if (root && this.repos.includes(root)) await this.openRemote(root);
       return;
     }
     if (m.type === 'searchRepos') return typeof m.query === 'string' && Number.isSafeInteger(m.seq) ? this.searchRepos(m.query.trim(), m.seq, v) : undefined;
