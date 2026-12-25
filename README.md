@@ -147,9 +147,9 @@ Remote** to open its page on GitHub, GitLab or Bitbucket, or **Reveal in Explore
 select its folder in the Explorer; the log toolbar's file-with-arrow button does the same for the
 tab's repository. A repository opened by a subfolder selects that subfolder, the highest folder
 the Explorer shows; a repository that is the only folder of the window shows the Explorer
-without a selection, as the Explorer has no row for it. The blue globe that shows after a
-repository's branch under the pointer opens its page too (`git-spirit.openRemote.showOnHover`
-turns it off). `git-spirit.openRemote.target` picks the page: the repository's home (the
+without a selection, as the Explorer has no row for it. A click on the icon before a
+repository's name opens its page too, and the rest of the row its log; with
+`git-spirit.openRemote.fromIcon` off, the icon opens the log as well. `git-spirit.openRemote.target` picks the page: the repository's home (the
 default), its pull requests, or its GitHub Actions runs (merge requests and pipelines on GitLab,
 pipelines on Bitbucket). With one repository, the globe in the view's title bar, next to ↗,
 opens that page; with several, the title bar has neither, as each repository's row opens its log
@@ -293,7 +293,7 @@ Log**. To bind a key, assign one to `git-spirit.openEditor` in Keyboard Shortcut
 | `git-spirit.statusBar` | `true` | Show the Git Spirit button in the status bar |
 | `git-spirit.openLogFromSidebar` | `false` | Open the log tab when the side bar view is shown |
 | `git-spirit.openRemote.target` | `home` | The page **Open on Remote** shows: `home`, `pullRequests` or `actions` |
-| `git-spirit.openRemote.showOnHover` | `true` | With several repositories, show an **Open on Remote** button after a repository's branch under the pointer |
+| `git-spirit.openRemote.fromIcon` | `true` | With several repositories, a click on the icon before a repository's name opens its page on the remote instead of its log |
 | `git-spirit.githubActions.enabled` | `false` | List the GitHub Actions runs of the workspace's github.com repositories in the side bar |
 | `git-spirit.githubActions.window` | `1h` | How long a finished run stays listed: `15m`, `1h`, `6h` or `24h` |
 | `git-spirit.githubActions.showLastSuccess` | `false` | Keep each repository's latest successful run listed, however long ago it finished |

@@ -260,9 +260,9 @@ export type ToView =
   | { type: 'actions'; groups: ActionGroup[]; underRepos: boolean }
   /**
    * `openCode`: OpenCode is installed, so the repository menu offers a new chat there. `view`: what commit rows show.
-   * `openRemoteHover`: a repository row shows an Open on Remote button under the pointer.
+   * `openRemoteFromIcon`: a click on the icon before a repository's name opens its page on the remote, not its log.
    */
-  | { type: 'settings'; palette: Palette; openCode: boolean; view: LogViewOptions; openRemoteHover: boolean }
+  | { type: 'settings'; palette: Palette; openCode: boolean; view: LogViewOptions; openRemoteFromIcon: boolean }
   | { type: 'state'; state: RepoState }
   | { type: 'log'; rows: LogRow[]; append: boolean; hasMore: boolean; filtered: boolean }
   | { type: 'fileCounts'; counts: Record<string, number> }

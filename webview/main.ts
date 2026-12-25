@@ -56,8 +56,8 @@ function applyPalette(): void {
 applyPalette();
 /** OpenCode is installed: the repository menu offers a new chat there. */
 let openCode = false;
-/** A repository row shows an Open on Remote button under the pointer. */
-let openRemoteHover = true;
+/** A click on the icon before a repository's name opens its page on the remote, not its log. */
+let openRemoteFromIcon = true;
 const repoColor = (i: number | undefined): string | undefined => (i === undefined ? undefined : REPO_COLORS[i]?.[isLight() ? 'light' : 'dark']);
 // VS Code swaps the body's theme class when the user changes theme.
 let wasLight = isLight();
@@ -433,11 +433,7 @@ function renderSidebar(): void {
             : r.dirty
               ? '<span class="muted-ic"><span class="dirty" role="img" aria-label="Uncommitted changes" data-tip="Uncommitted changes"></span></span>'
               : `<span class="muted-ic">${icons.mark}</span>`
-        }${color ? `<span class="name colored" style="--repo-c:${color}">` : '<span class="name">'}${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span>${
-          // Under the pointer: opens its page on the remote's website, as its menu's Open on Remote does.
-          // After the branch, in the free space before the badges, so nothing moves when it shows.
-          openRemoteHover ? `<button type="button" class="iconbtn repo-remote" data-open-remote tabindex="-1" title="Open on Remote" aria-label="Open on Remote">${icons.globe}</button>` : ''
-        }<span class="badges">${op}${track}${runs}</span></div>`;
+        }${color ? `<span class="name colored" style="--repo-c:${color}">` : '<span class="name">'}${esc(r.name)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${op}${track}${runs}</span></div>`;
       }
       if (n.kind === 'run') {
         const run = n.run!;
@@ -637,8 +633,10 @@ refTree.addEventListener('click', (e) => {
     toggleNode(f.node.id);
     return;
   }
-  if (f.node.kind === 'repo' && (e.target as HTMLElement).closest('[data-open-remote]')) {
-    post({ type: 'openRemote', root: f.node.repo!.root });
+  // The icon before its name opens its page on the remote's website, when the setting says so.
+  if (f.node.kind === 'repo' && openRemoteFromIcon && (e.target as HTMLElement).closest('.muted-ic')) {
+    // Once for a double click: its later clicks would open more browser tabs.
+    if (e.detail <= 1) post({ type: 'openRemote', root: f.node.repo!.root });
     return;
   }
   if (f.node.kind === 'repo') {
@@ -2014,7 +2012,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       return;
     case 'settings':
       openCode = m.openCode;
-      openRemoteHover = m.openRemoteHover;
+      openRemoteFromIcon = m.openRemoteFromIcon;
       palette = m.palette;
       applyPalette();
       applyView(m.view);

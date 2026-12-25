@@ -602,11 +602,13 @@ test('several repositories: the view title drops Open Git Log and Open on Remote
   try {
     await send({ type: 'ready' });
     eq(multi(), 'false', 'one repository: the title has both buttons');
-    eq(last('settings').openRemoteHover, true, 'the button on a repository row, by default');
-    globalThis.__config = { ...globalThis.__config, 'git-spirit.openRemote.showOnHover': false };
-    await send({ type: 'ready' });
-    eq(last('settings').openRemoteHover, false, 'or not, when turned off');
-    delete globalThis.__config['git-spirit.openRemote.showOnHover'];
+    eq(last('settings').openRemoteFromIcon, true, "a repository's icon opens its page, by default");
+    // Turned off: the views follow at once, without being reloaded.
+    globalThis.__config = { ...globalThis.__config, 'git-spirit.openRemote.fromIcon': false };
+    msgs = [];
+    provider.configChanged({ affectsConfiguration: (key) => key === 'git-spirit.openRemote.fromIcon' });
+    eq(last('settings')?.openRemoteFromIcon, false, 'or its log, when turned off');
+    delete globalThis.__config['git-spirit.openRemote.fromIcon'];
 
     vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(other) }];
     await send({ type: 'ready' });

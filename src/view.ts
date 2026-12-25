@@ -229,8 +229,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   private settings(): ToView {
     const view = { ...DEFAULT_LOG_VIEW, ...this.ctx.workspaceState.get<Partial<LogViewOptions>>(LOG_VIEW_KEY) };
-    const openRemoteHover = vscode.workspace.getConfiguration('git-spirit.openRemote').get<boolean>('showOnHover', true);
-    return { type: 'settings', palette: this.config().palette, openCode: this.openCode.available(), view, openRemoteHover };
+    const openRemoteFromIcon = vscode.workspace.getConfiguration('git-spirit.openRemote').get<boolean>('fromIcon', true);
+    return { type: 'settings', palette: this.config().palette, openCode: this.openCode.available(), view, openRemoteFromIcon };
   }
 
   private repoColors(): Record<string, number> {
@@ -426,7 +426,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (e.affectsConfiguration('git-spirit.githubActions.showUnderRepositories')) {
       for (const v of this.views.values()) if (v.mode === 'sidebar') v.reply(this.actionsMessage());
     }
-    if (e.affectsConfiguration('git-spirit.palette') || e.affectsConfiguration('git-spirit.openRemote.showOnHover')) {
+    if (e.affectsConfiguration('git-spirit.palette') || e.affectsConfiguration('git-spirit.openRemote.fromIcon')) {
       for (const v of this.views.values()) v.webview.postMessage(this.settings());
     }
     if (e.affectsConfiguration('git-spirit.gitPath')) {

@@ -577,12 +577,12 @@
             "Its GitHub Actions runs (pipelines on GitLab and Bitbucket)."
           ],
           "default": "home",
-          "markdownDescription": "The page of a repository's website that **Open on Remote** shows: with one repository, in the side bar's title bar; with several, in a repository's context menu and its button in the repository list. The log toolbar's globe opens the page of its repository either way."
+          "markdownDescription": "The page of a repository's website that **Open on Remote** shows: with one repository, in the side bar's title bar; with several, in a repository's context menu and, with `#git-spirit.openRemote.fromIcon#`, its icon in the repository list. The log toolbar's globe opens the page of its repository either way."
         },
-        "git-spirit.openRemote.showOnHover": {
+        "git-spirit.openRemote.fromIcon": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "With several repositories, show an **Open on Remote** button after a repository's branch when the pointer is on its row."
+          "markdownDescription": "With several repositories, a click on the icon before a repository's name in the list opens its page on the remote (**Open on Remote**). Off: the icon opens the repository's log, as the rest of its row does."
         },
         "git-spirit.githubActions.enabled": {
           "type": "boolean",

@@ -271,11 +271,6 @@ body.mode-sidebar .log, body:not(.mode-sidebar) .sidebar { display: none !import
 /* The colour picked for the repository; the focused selection keeps the theme's own, which the colour may not read on. */
 .node.repo .name.colored { color: var(--repo-c); }
 .tree:focus .node.repo.sel .name.colored { color: inherit; }
-/* Open on Remote: after the branch, only on the row under the pointer. */
-/* Its room is kept when hidden: on a narrow side bar, showing it would otherwise squeeze the name and branch. */
-.node.repo .repo-remote { visibility: hidden; width: 18px; height: 18px; color: var(--link); }
-.node.repo .repo-remote .ic { width: 14px; }
-.node.repo:hover .repo-remote { visibility: visible; }
 .node.repo .repo-branch, .node.run .repo-branch { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, transparent); }
 .badge.wt { color: var(--muted); background: var(--sel-dim); max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
