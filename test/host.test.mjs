@@ -613,6 +613,10 @@ test('several repositories: the view title drops Open Git Log and Open on Remote
     vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(other) }];
     await send({ type: 'ready' });
     eq(multi(), 'true', 'several: neither');
+    // Without remote branches nothing is published, so no branch is marked as not published.
+    let otherSummary;
+    for (let i = 0; i < 100 && !(otherSummary = last('repos').repos.find((r) => r.root === other && r.branch)); i++) await new Promise((r) => setTimeout(r, 20));
+    eq([otherSummary?.branch, otherSummary?.unpublished], ['main', undefined], 'a repository with no remote');
     const colour = (root, sent = msgs) => lastIn(sent, 'repos').repos.find((r) => r.root === root)?.color;
     await withLogTab(async (tabSent) => {
       await send({ type: 'setRepoColor', root: other, color: 3 });
@@ -658,6 +662,44 @@ test('several repositories: the view title drops Open Git Log and Open on Remote
     vscode.workspace.workspaceFolders = saved;
     await provider.reload();
     await send({ type: 'ready' });
+  }
+});
+
+test('a local branch never pushed counts the commits no remote branch has, in its badge and the repository list', async () => {
+  const home = g('symbolic-ref', '--short', 'HEAD');
+  const saved = vscode.workspace.workspaceFolders;
+  const other = path.join(tmp, 'unpub-other');
+  execFileSync('git', ['init', '-q', '-b', 'main', other]);
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.x', 'commit', '-q', '--allow-empty', '-m', 'first'], { cwd: other });
+  const one = g('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'only here');
+  g('branch', 'unpub-none', 'HEAD');
+  g('branch', 'unpub-one', one);
+  try {
+    await send({ type: 'refresh' });
+    const ref = (name) => last('state').state.refs.find((r) => r.name === name);
+    const tracking = last('state').state.refs.find((r) => r.kind === 'local' && r.upstream);
+    ok(tracking, 'a branch with an upstream to compare with');
+    eq([ref('unpub-none')?.unpublished, ref('unpub-one')?.unpublished, tracking.unpublished], [0, 1, undefined], 'none yet, one, and a branch with an upstream');
+    // Checked out: the repository list says so too.
+    g('checkout', '-q', 'unpub-one');
+    await send({ type: 'refresh' });
+    eq(provider.summaries().find((s) => s.root === repo)?.unpublished, 1);
+    // Out of sight (the side bar shows another repository), only the current branch is counted.
+    vscode.workspace.workspaceFolders = [...saved, { uri: vscode.Uri.file(other) }];
+    await send({ type: 'ready' });
+    await send({ type: 'setRepo', root: other });
+    const session = provider.sessions.get(repo);
+    await session.loadState();
+    const hidden = (name) => session.refs.find((r) => r.name === name)?.unpublished;
+    eq([hidden('unpub-one'), hidden('unpub-none')], [1, undefined], 'the current branch only');
+    eq(provider.summaries().find((s) => s.root === repo)?.unpublished, 1, 'still in the repository list');
+  } finally {
+    vscode.workspace.workspaceFolders = saved;
+    await send({ type: 'ready' });
+    await send({ type: 'setRepo', root: repo });
+    g('checkout', '-q', home);
+    g('branch', '-D', 'unpub-none', 'unpub-one');
+    await send({ type: 'refresh' });
   }
 });
 

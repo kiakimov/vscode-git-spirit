@@ -56,6 +56,8 @@ export interface Ref {
   /** The upstream branch was deleted on the remote. */
   gone?: boolean;
   current?: boolean;
+  /** A local branch with no upstream, in a repository with remote branches: how many of its commits no remote-tracking branch has. */
+  unpublished?: number;
 }
 
 export type Palette = 'metro' | 'atom';
@@ -102,6 +104,8 @@ export interface RepoSummary {
   conflicts: number;
   /** It has files not committed yet (staged, unstaged or untracked). */
   dirty: boolean;
+  /** Its branch has no upstream: how many of its commits no remote-tracking branch has. */
+  unpublished?: number;
   /** The colour picked for its name in the repository list: an index into the view's repository palette. */
   color?: number;
 }

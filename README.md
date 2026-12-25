@@ -112,7 +112,11 @@ lists every conflicted file:
 
 ### Branches at a glance
 
-- The current branch shows its commits to push ↑ and to pull ↓. **Fetch All** (in the
+- The current branch shows its commits to push ↑ and to pull ↓. A local branch with no upstream
+  (usually never pushed) shows a cloud with an arrow up instead, as VS Code's Publish Branch, and
+  how many of its commits no remote-tracking branch has; the repository list shows it for the
+  current branch too. Not in a repository without remote branches.
+  **Fetch All** (in the
   side bar's toolbar) fetches every repository in the workspace, a few at a time, under one progress
   notification. The log toolbar's Fetch fetches only its own repository; **Fetch Tags (Force)**
   next to it takes every tag from its remotes and replaces local tags that differ. **Reload**, the last

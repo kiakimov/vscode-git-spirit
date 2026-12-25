@@ -354,8 +354,19 @@ function buildSidebar(): SNode[] {
   return out;
 }
 
+/**
+ * A local branch with no upstream: a cloud, and how many of its commits no remote-tracking branch
+ * has (none: the cloud only). No upstream usually means never pushed, though not always.
+ */
+function unpublishedBadge(branch: string, n: number | undefined): string {
+  if (n === undefined) return '';
+  const tip = `${branch} has no upstream${n ? `: ${n} commit${n === 1 ? ' is' : 's are'} on no remote branch known here` : ''}`;
+  return `<span class="badge out unpub" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${icons.publish}${n || ''}</span>`;
+}
+
 function trackBadges(r: Ref): string {
   if (r.gone) return `<span class="badges" title="${esc(r.upstream ?? 'The upstream')} was deleted on the remote"><span class="badge warn">gone</span></span>`;
+  if (r.unpublished !== undefined) return `<span class="badges">${unpublishedBadge(r.name, r.unpublished)}</span>`;
   if (!r.ahead && !r.behind) return '';
   return `<span class="badges" title="${r.ahead ?? 0} to push, ${r.behind ?? 0} to pull (${esc(r.upstream ?? '')})">${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}</span>`;
 }
@@ -417,7 +428,7 @@ function renderSidebar(): void {
         const cur = r.root === currentRepo;
         const where = r.branch || (r.head ? `detached ${r.head.slice(0, 7)}` : 'no commits');
         const op = r.operation ? `<span class="badge warn" title="${esc(r.operation)} in progress${r.conflicts ? `, ${r.conflicts} conflict${r.conflicts === 1 ? '' : 's'}` : ''}">${r.conflicts ? `⚠${r.conflicts}` : r.operation}</span>` : '';
-        const track = r.ahead || r.behind ? `${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}` : '';
+        const track = r.ahead || r.behind ? `${r.ahead ? `<span class="badge out">↑${r.ahead}</span>` : ''}${r.behind ? `<span class="badge in">↓${r.behind}</span>` : ''}` : unpublishedBadge(r.branch, r.unpublished);
         // Its GitHub Actions runs under it: a chevron folds them; folded, a dot still shows one under way or failed.
         const folds = n.children.length > 0;
         const runs = folds && !open ? runsDot(n.runs!) : '';

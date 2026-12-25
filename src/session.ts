@@ -286,6 +286,7 @@ export class RepoSession implements vscode.Disposable {
     const showsLog = this.host.showsLog(this);
     const run = ++this.statusRuns;
     const [head, refs, me, worktrees, status] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees(), git.status(showsLog ? 'all' : 'normal').catch(() => undefined)]);
+    await this.countUnpublished(refs);
     if (status) {
       this.conflictsKey = JSON.stringify(status.conflicts);
       this.conflictCount = status.conflicts.length;
@@ -325,11 +326,29 @@ export class RepoSession implements vscode.Disposable {
       operation: operation?.kind,
       conflicts: operation?.conflicts.length ?? 0,
       dirty: this.dirty,
+      unpublished: cur?.unpublished,
     };
     if (JSON.stringify(summary) !== JSON.stringify(this.summary)) {
       this.summary = summary;
       this.host.summaryChanged();
     }
+  }
+
+  /**
+   * Marks the local branches with no upstream with how many of their commits no remote-tracking
+   * branch has, as ahead counts need an upstream. Not where there are no remote branches: there,
+   * every branch would say so. Out of sight, only the current branch: the repository list shows
+   * just that one, and a branch list shown again loads the state anew.
+   */
+  private async countUnpublished(refs: Ref[]): Promise<void> {
+    if (!refs.some((r) => r.kind === 'remote')) return;
+    const all = this.anyVisible();
+    const local = refs.filter((r) => r.kind === 'local' && !r.upstream && (all || r.current));
+    await mapLimit(local, GIT_PARALLEL, async (r) => {
+      // allowFail: a branch deleted meanwhile counts nothing.
+      const n = (await this.git.run(['rev-list', '--count', r.full, '--not', '--remotes'], { allowFail: true })).trim();
+      if (/^\d+$/.test(n)) r.unpublished = +n;
+    });
   }
 
   private favorites(): string[] {

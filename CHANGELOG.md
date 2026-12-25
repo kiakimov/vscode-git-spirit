@@ -2,6 +2,10 @@
 
 ## 2.1.0
 
+- A local branch with no upstream (usually never pushed) shows a cloud with an arrow up and how
+  many of its commits no remote-tracking branch has, in the branch list and, for the current
+  branch, in the repository list. It used to show nothing, as if it were in step with the remote.
+- The badges of the side bar's rows line up with the section counts on the right.
 - `git-spirit.openRemote.target` picks the page **Open on Remote** shows for a repository: its
   home (the default, as before), its pull requests, or its GitHub Actions runs (merge requests
   and pipelines on GitLab, pipelines on Bitbucket).
