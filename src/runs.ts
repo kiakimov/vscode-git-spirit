@@ -32,6 +32,18 @@ export const WINDOWS: Record<string, number> = {
   '24h': 24 * 60 * 60_000,
 };
 
+/** GitHub cancels a workflow run after 35 days, waiting and approval included: none finishes later. */
+const MAX_RUN = 35 * 24 * 60 * 60_000;
+
+/**
+ * When a run last changed, in ms: when it finished, once completed. GitHub also changes
+ * `updated_at` of a run finished months ago (seen over 90 days after it ran), so a time
+ * later than the run could have lasted is not taken.
+ */
+function finishedAt(run: ApiRun): number {
+  return Math.min(Date.parse(run.updated_at), Date.parse(run.run_started_at || run.created_at) + MAX_RUN);
+}
+
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 
 /** A run or job that ended in a failure worth a look (not one cancelled or skipped). */
@@ -69,12 +81,12 @@ export function latestRuns(runs: ApiRun[], now: number, windowMs: number, lastSu
     if (newer) latest.set(key, run);
   }
   const green = lastSuccess
-    ? [...latest.values()].filter((run) => run.conclusion === 'success').sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0]
+    ? [...latest.values()].filter((run) => run.conclusion === 'success').sort((a, b) => finishedAt(b) - finishedAt(a))[0]
     : undefined;
   const rank = { running: 0, failed: 1, done: 2 };
   return [...latest.values()]
-    .filter((run) => !hidden.has(runKey(run)) && (run === green || run.status !== 'completed' || now - Date.parse(run.updated_at) <= windowMs))
-    .sort((a, b) => rank[runState(a)] - rank[runState(b)] || Date.parse(b.updated_at) - Date.parse(a.updated_at));
+    .filter((run) => !hidden.has(runKey(run)) && (run === green || run.status !== 'completed' || now - finishedAt(run) <= windowMs))
+    .sort((a, b) => rank[runState(a)] - rank[runState(b)] || finishedAt(b) - finishedAt(a));
 }
 
 export function toActionRun(run: ApiRun): ActionRun {
@@ -86,7 +98,7 @@ export function toActionRun(run: ApiRun): ActionRun {
     state: runState(run),
     status: run.status === 'completed' ? run.conclusion ?? 'completed' : run.status ?? 'queued',
     started: Math.floor(Date.parse(run.run_started_at || run.created_at) / 1000),
-    updated: Math.floor(Date.parse(run.updated_at) / 1000),
+    updated: Math.floor(finishedAt(run) / 1000),
     actor: run.triggering_actor?.login ?? run.actor?.login,
     title: run.display_title ?? undefined,
   };
@@ -153,7 +165,9 @@ export class FinishWatch {
         this.running.add(key);
         continue;
       }
-      if (this.told.has(key) || !(this.running.has(key) || Date.parse(run.updated_at) > this.since)) continue;
+      // Never seen running, with an updated_at later than it could have lasted: when it finished is unknown, so not news.
+      const updated = Date.parse(run.updated_at);
+      if (this.told.has(key) || !(this.running.has(key) || (updated > this.since && updated === finishedAt(run)))) continue;
       this.told.add(key);
       finished.push(run);
     }

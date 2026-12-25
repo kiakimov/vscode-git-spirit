@@ -54,6 +54,23 @@ test('the latest run of each branch and workflow; finished ones only within the 
   assert.deepEqual(latestRuns([run({ conclusion: 'failure', created_at: ago(9) }), latest], NOW, WINDOWS['1h']).map((r) => r.id), [latest.id]);
 });
 
+test('a run finished months ago that GitHub touched since is not taken as just finished', () => {
+  const DAY = 24 * 60;
+  const sec = (iso) => Math.floor(Date.parse(iso) / 1000);
+  // Seen on GitHub: started 101 days ago, updated_at half an hour ago.
+  const touched = run({ head_branch: 'feature/old', created_at: ago(101 * DAY), run_started_at: ago(101 * DAY), updated_at: ago(30) });
+  assert.deepEqual(latestRuns([touched], NOW, WINDOWS['1h']), [], 'not within the window');
+  assert.equal(toActionRun(touched).updated, sec(ago(66 * DAY)), 'at most 35 days after it started');
+  // The last success: a run that did finish lately comes first.
+  const green = run({ head_branch: 'release', created_at: ago(600), updated_at: ago(590) });
+  assert.deepEqual(latestRuns([touched, green], NOW, WINDOWS['1h'], true).map((r) => r.id), [green.id]);
+  // A re-run: 35 days from when this attempt started.
+  const rerun = run({ created_at: ago(101 * DAY), run_started_at: ago(20), updated_at: ago(10) });
+  assert.deepEqual(latestRuns([rerun], NOW, WINDOWS['1h']).map((r) => r.id), [rerun.id]);
+  assert.deepEqual(new FinishWatch(NOW - 60 * 60_000).update([touched]), [], 'not news');
+  assert.deepEqual(new FinishWatch(NOW - 70 * DAY).update([touched]), [], 'nor when watching started before the 35 days ended');
+});
+
 test('a run the user hid is not listed, nor an older one in its place; a re-run of it is', () => {
   const older = run({ created_at: ago(20), updated_at: ago(19) });
   const failed = run({ conclusion: 'failure', created_at: ago(5), updated_at: ago(4) });

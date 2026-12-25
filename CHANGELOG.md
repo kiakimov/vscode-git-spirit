@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+- GitHub Actions: a run that finished months ago no longer shows up as just finished, with a
+  duration of thousands of hours, and no longer brings a notification. GitHub changes such a
+  run's `updated_at` long after it ended; a run is now taken as finished at most 35 days (the
+  longest a workflow run can last) after it started.
+
 ## 2.0.0
 
 - GitMetro is now Git Spirit, at kiakimov/vscode-git-spirit: the extension ID is now
