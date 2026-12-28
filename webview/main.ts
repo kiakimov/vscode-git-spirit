@@ -1,4 +1,4 @@
-import type { ActionGroup, ActionRun, CommitMode, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, ToHost, ToView, Worktree } from '../src/protocol';
+import type { ActionGroup, ActionRun, CommitMode, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, Stash, StashAction, ToHost, ToView, Worktree } from '../src/protocol';
 import { REPO_COLORS } from '../src/repoColors';
 import { icons } from './icons';
 import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker } from './ui';
@@ -255,10 +255,11 @@ function indexRefs(): void {
 interface SNode {
   id: string;
   label: string;
-  kind: 'section' | 'folder' | 'ref' | 'repo' | 'worktree' | 'actionRepo' | 'run';
+  kind: 'section' | 'folder' | 'ref' | 'repo' | 'worktree' | 'actionRepo' | 'run' | 'stash';
   ref?: Ref;
   repo?: RepoSummary;
   worktree?: Worktree;
+  stash?: Stash;
   run?: ActionRun;
   /** A repository's GitHub Actions runs: its node shows the most urgent of their states. */
   runs?: ActionRun[];
@@ -346,6 +347,10 @@ function buildSidebar(): SNode[] {
       })),
     });
   if (branches.length) out.push({ id: 's:branches', label: 'Branches', kind: 'section', count: local.length + remote.length, children: branches });
+  // The stash under the branches, once it holds an entry.
+  const stashes = (state.stashes ?? []).filter((s) => !q || s.message.toLowerCase().includes(q));
+  if (stashes.length)
+    out.push({ id: 's:stashes', label: 'Stashes', kind: 'section', count: state.stashes.length, children: stashes.map((s) => ({ id: `st:${s.index}:${s.hash}`, label: s.message, kind: 'stash' as const, stash: s, children: [] })) });
   const wts = (state.worktrees ?? []).filter((w) => !q || w.path.toLowerCase().includes(q) || w.branch.toLowerCase().includes(q));
   if ((state.worktrees?.length ?? 0) > 1 && wts.length)
     out.push({ id: 's:worktrees', label: 'Worktrees', kind: 'section', count: state.worktrees.length, children: wts.map((w) => ({ id: 'w:' + w.path, label: w.path.split(/[\\/]/).pop() || w.path, kind: 'worktree' as const, worktree: w, children: [] })) });
@@ -464,6 +469,13 @@ function renderSidebar(): void {
         const where = w.branch || (w.head ? `detached ${w.head.slice(0, 7)}` : '');
         const marks = `${w.main ? '<span class="badge" title="The main worktree: the repository\'s own folder">primary</span>' : ''}${w.locked !== undefined ? `<span class="badge warn" title="Locked${w.locked ? ': ' + esc(w.locked) : ''}">locked</span>` : ''}${w.prunable ? '<span class="badge warn" title="Its folder is gone: prune it">missing</span>' : ''}`;
         return `<div ${item} class="node repo${w.current ? ' current' : ''}${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(w.path)}${w.current ? ' (this window)' : ''}"><span class="tw"></span><span class="muted-ic">${icons.folder}</span><span class="name">${esc(n.label)}</span><span class="repo-branch">${esc(where)}</span><span class="badges">${marks}</span></div>`;
+      }
+      if (n.kind === 'stash') {
+        const s = n.stash!;
+        // git's "WIP on main: 1a2b3c4 Subject" or "On main: message": the branch goes after the text, smaller.
+        const m = /^(?:WIP on|On) ([^:]+): ([\s\S]*)$/.exec(s.message);
+        const tip = `stash@{${s.index}}: ${s.message}\n${fullDate(s.time)}`;
+        return `<div ${item} class="node stash${sel}" data-id="${esc(n.id)}" style="${pad}" title="${esc(tip)}"><span class="tw"></span><span class="muted-ic">${icons.stash}</span><span class="name">${esc(m ? m[2] : s.message)}</span>${m ? `<span class="repo-branch">${esc(m[1])}</span>` : ''}<span class="badges stash-age">${timeAgo(s.time)}</span></div>`;
       }
       if (n.kind === 'folder') {
         return `<div ${item} aria-expanded="${open}" class="node${sel}" data-id="${esc(n.id)}" style="${pad}"><span class="tw">${open ? icons.chevronDown : icons.chevronRight}</span><span class="muted-ic">${icons.folder}</span><span class="name">${esc(n.label)}</span></div>`;
@@ -655,6 +667,13 @@ refTree.addEventListener('click', (e) => {
     sideSel = f.node.id;
     return;
   }
+  // A stash entry: a click selects it, a double click shows its changes in the review tab.
+  if (f.node.kind === 'stash') {
+    sideSel = f.node.id;
+    renderSidebar();
+    if (double) stashAct('review', f.node.stash!);
+    return;
+  }
   if (f.node.kind !== 'ref') {
     sideSel = f.node.id;
     toggleNode(f.node.id);
@@ -696,10 +715,33 @@ refTree.addEventListener('contextmenu', (e) => {
     ]);
     return;
   }
+  if (f?.node.kind === 'stash') {
+    sideSel = f.node.id;
+    renderSidebar();
+    showMenu(at!.x, at!.y, stashMenu(f.node.stash!));
+    return;
+  }
   if (!f?.node.ref) return;
   selectSide(f.node.id, false);
   showMenu(at!.x, at!.y, refMenu(f.node.ref));
 });
+
+/** Acts on a stash entry of the repository whose state is shown; nothing while another one's state is on its way. */
+const stashAct = (action: StashAction, s: Stash) => {
+  if (state && !stateStale) post({ type: 'stashAction', action, hash: s.hash, index: s.index, root: state.root });
+};
+
+function stashMenu(s: Stash): MenuItem[] {
+  return [
+    { label: 'Show Changes', run: () => stashAct('review', s), key: 'Enter' },
+    'sep',
+    { label: 'Apply', run: () => stashAct('apply', s) },
+    { label: 'Pop (Apply and Drop)', run: () => stashAct('pop', s) },
+    { label: 'Create Branch from Stash…', run: () => stashAct('branch', s) },
+    'sep',
+    { label: 'Drop…', run: () => stashAct('drop', s), key: 'Del' },
+  ];
+}
 
 refTree.addEventListener('keydown', (e) => {
   const i = sideFlat.findIndex((f) => f.node.id === sideSel);
@@ -726,10 +768,12 @@ refTree.addEventListener('keydown', (e) => {
     case 'Enter':
       if (f?.node.ref) showBranch(f.node.ref);
       else if (f?.node.run) post({ type: 'openRun', id: f.node.run.id });
+      else if (f?.node.stash) stashAct('review', f.node.stash);
       break;
     case 'Delete':
       if (f?.node.ref && !f.node.ref.current) post({ type: 'refAction', action: 'delete', ref: f.node.ref.full });
       else if (f?.node.run) hideRun(f.node);
+      else if (f?.node.stash) stashAct('drop', f.node.stash);
       break;
     default:
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) refSearch.focus();
@@ -1727,6 +1771,8 @@ list.addEventListener('contextmenu', (e) => {
       'sep',
       { label: `Commit Staged (${staged})…`, run: () => openCommitBox(), disabled: !staged },
       { label: `Amend Last Commit with Staged (${staged})…`, run: () => openCommitBox('amend'), disabled: !staged || !state?.head },
+      'sep',
+      { label: 'Stash Changes…', run: () => state && post({ type: 'stashPush', root: state.root }), disabled: stateStale || !state?.head },
     ]);
     return;
   }

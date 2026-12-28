@@ -34,5 +34,7 @@ export const icons = {
   /** A local branch with no upstream: a cloud with an arrow up, as VS Code's Publish Branch (cloud-upload). */
   publish: svg('<path d="M4.5 11.5a3 3 0 0 1 .3-6 4 4 0 0 1 7.6 1.2 2.5 2.5 0 0 1-.4 4.8"/><path d="M8 13.5v-5M6 10.5l2-2 2 2"/>'),
   globe: svg('<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c-2.2 2.4-2.2 9.6 0 12M8 2c2.2 2.4 2.2 9.6 0 12"/>'),
+  /** A stash entry: a box with a lid, as VS Code's archive codicon. */
+  stash: svg('<path d="M2 3.5h12v2.5H2z"/><path d="M3 6v6.5h10V6M6.5 8.5h3"/>'),
   eye: svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>'),
 };

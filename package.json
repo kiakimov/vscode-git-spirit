@@ -2,7 +2,7 @@
   "name": "git-spirit",
   "displayName": "Git Spirit — Git Log, Commit Graph & Change Review",
   "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more, with your branches in the side bar.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -157,6 +157,12 @@
         "icon": "$(discard)"
       },
       {
+        "command": "git-spirit.stashFile",
+        "title": "Stash File…",
+        "category": "Git Spirit",
+        "icon": "$(archive)"
+      },
+      {
         "command": "git-spirit.openWorkingFile",
         "title": "Open File",
         "category": "Git Spirit",
@@ -307,6 +313,10 @@
           "when": "false"
         },
         {
+          "command": "git-spirit.stashFile",
+          "when": "false"
+        },
+        {
           "command": "git-spirit.openWorkingFile",
           "when": "false"
         },
@@ -402,14 +412,19 @@
           "group": "6_git_spirit_local@3"
         },
         {
-          "command": "git-spirit.openWorkingFile",
+          "command": "git-spirit.stashFile",
           "when": "git-spirit.reviewUncommitted",
           "group": "6_git_spirit_local@4"
         },
         {
+          "command": "git-spirit.openWorkingFile",
+          "when": "git-spirit.reviewUncommitted",
+          "group": "6_git_spirit_local@5"
+        },
+        {
           "command": "git-spirit.commentOnFile",
           "when": "git-spirit.canComment && git-spirit.reviewUncommitted",
-          "group": "6_git_spirit_local@5"
+          "group": "6_git_spirit_local@6"
         }
       ],
       "editor/lineNumber/context": [

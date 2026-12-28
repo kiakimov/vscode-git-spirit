@@ -29,6 +29,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('git-spirit.stageFile', (uri?: unknown) => provider.stageFile(uri)),
     vscode.commands.registerCommand('git-spirit.unstageFile', (uri?: unknown) => provider.unstageFile(uri)),
     vscode.commands.registerCommand('git-spirit.discardFile', (uri?: unknown) => provider.discardFile(uri)),
+    vscode.commands.registerCommand('git-spirit.stashFile', (uri?: unknown) => provider.stashFile(uri)),
     vscode.commands.registerCommand('git-spirit.openWorkingFile', (uri?: unknown) => provider.openWorkingFile(uri)),
     vscode.commands.registerCommand('git-spirit.commentOnFile', (uri?: unknown) => provider.commentOnFile(uri)),
     vscode.commands.registerCommand('git-spirit.addComment', (reply: vscode.CommentReply) => provider.comments.add(reply)),

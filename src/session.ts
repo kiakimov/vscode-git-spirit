@@ -7,7 +7,7 @@ import { openWebPage } from './browser';
 import { Layer, revUri, shortRef, WORKTREE } from './content';
 import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
 import { GraphLayout } from './graph';
-import type { Commit, FileChange, LogFilter, Palette, Ref, RemotePage, RepoState, RepoSummary, ToHost, ToView, Worktree } from './protocol';
+import type { Commit, FileChange, LogFilter, Palette, Ref, RemotePage, RepoState, RepoSummary, Stash, StashAction, ToHost, ToView, Worktree } from './protocol';
 
 export const FAVORITES_KEY = 'git-spirit.favorites';
 /** For git commands given a single file: its path is a name, never a pattern or a magic pathspec. */
@@ -162,7 +162,8 @@ export class RepoSession implements vscode.Disposable {
     const patterns = [
       new vscode.RelativePattern(vscode.Uri.file(gitDir), '{HEAD,index,config.worktree,MERGE_HEAD,REBASE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge/**,rebase-apply/**}'),
       // config: a branch's upstream (where Push goes) can change with no ref moving.
-      new vscode.RelativePattern(vscode.Uri.file(common), '{packed-refs,FETCH_HEAD,config,refs/**,worktrees/*}'),
+      // logs/refs/stash: dropping an older stash entry changes only the stash's reflog.
+      new vscode.RelativePattern(vscode.Uri.file(common), '{packed-refs,FETCH_HEAD,config,refs/**,worktrees/*,logs/refs/stash}'),
     ];
     for (const p of patterns) {
       const w = vscode.workspace.createFileSystemWatcher(p);
@@ -285,7 +286,18 @@ export class RepoSession implements vscode.Disposable {
     // only while the row is on screen; a failing status must not hide the rest.
     const showsLog = this.host.showsLog(this);
     const run = ++this.statusRuns;
-    const [head, refs, me, worktrees, status] = await Promise.all([git.head(), git.refs(), git.me(), git.worktrees(), git.status(showsLog ? 'all' : 'normal').catch(() => undefined)]);
+    // The stash only for a view on screen: the repository list doesn't show it, and a view shown again loads the state anew.
+    const [head, refs, me, worktrees, status, stashes] = await Promise.all([
+      git.head(),
+      git.refs(),
+      git.me(),
+      git.worktrees(),
+      git.status(showsLog ? 'all' : 'normal').catch(() => undefined),
+      // A stash that can't be read leaves the rest of the state: logged, and listed as empty.
+      this.anyVisible()
+        ? git.stashes().catch((e): Stash[] => (this.log.warn(`${this.name}: stash list: ${e instanceof Error ? e.message : e}`), []))
+        : Promise.resolve<Stash[]>([]),
+    ]);
     await this.countUnpublished(refs);
     if (status) {
       this.conflictsKey = JSON.stringify(status.conflicts);
@@ -313,7 +325,7 @@ export class RepoSession implements vscode.Disposable {
     this.lastHeadKey = head.hash + head.branch + refs.map((r) => r.full + r.hash).join() + worktrees.map((w) => w.path + w.branch + w.head).join();
     this.worktreeList = worktrees;
     this.headHash = head.hash;
-    const state: RepoState = { root: git.root, head: head.hash, branch: head.branch, refs, favorites: this.favorites(), me, operation, worktrees, local: this.local };
+    const state: RepoState = { root: git.root, head: head.hash, branch: head.branch, refs, favorites: this.favorites(), me, operation, worktrees, local: this.local, stashes };
     this.post({ type: 'state', state });
     const cur = refs.find((r) => r.current);
     const summary: RepoSummary = {
@@ -681,6 +693,146 @@ export class RepoSession implements vscode.Disposable {
       await this.refreshLocal(false).catch((e) => this.fail(e));
       await this.host.filesChanged(this, true);
     }
+  }
+
+  // ---------------------------------------------------------------- stash
+
+  /** The stash entry's message, or undefined when the user cancels. `value`: what the box starts with. */
+  private askStashMessage(value = ''): Thenable<string | undefined> {
+    return vscode.window.showInputBox({ prompt: 'Stash message (optional)', value, placeHolder: 'Left empty, git names it after the last commit' });
+  }
+
+  /** Puts every file not committed yet, untracked ones too, in the stash: the working tree is clean then. */
+  async stashPush(): Promise<void> {
+    const { staged, unstaged } = await this.git.status('normal');
+    if (!staged && !unstaged) {
+      vscode.window.showInformationMessage('Nothing to stash: every file is committed.');
+      return;
+    }
+    const message = (await this.askStashMessage())?.trim();
+    if (message === undefined) return;
+    await this.exec('Stash changes', ['stash', 'push', '--include-untracked', ...(message ? ['-m', message] : [])]);
+    // Even a failed stash may have taken some files out.
+    await this.host.filesChanged(this, true);
+  }
+
+  /**
+   * Puts every uncommitted change of one file in the stash, staged or not; an untracked file too.
+   * Checked right before git runs, as the file may change while the message is asked for.
+   */
+  async stashFile(file: string): Promise<void> {
+    try {
+      file = await this.stashablePath(file);
+    } catch (e) {
+      vscode.window.showInformationMessage(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    const message = (await this.askStashMessage(file))?.trim();
+    if (message === undefined) return;
+    await this.fileAction(`Stash ${file}`, async () => {
+      if ((await this.stashablePath(file)) !== file) throw new Error(`${file} changed while the message was asked for. Nothing was stashed; try again.`);
+      await this.git.run(['--literal-pathspecs', 'stash', 'push', '--include-untracked', ...(message ? ['-m', message] : []), '--', file]);
+    });
+    // The new entry in the branch list, without waiting for the file watcher.
+    await this.loadState().catch((e) => this.fail(e));
+  }
+
+  /**
+   * The path a stash of one file acts on; throws, saying why, when git would get it wrong. git
+   * builds a path-limited stash from the whole index, so any other staged file would go into the
+   * entry too. And it takes a stashed path out with `git add`, which fails on a path gone from the
+   * index and the working tree (a staged deletion, a rename's old path) after the entry is made.
+   */
+  private async stashablePath(file: string): Promise<string> {
+    const all = await this.git.uncommitted();
+    const state = all.get(file) ?? [...all.values()].find((s) => s.staged === 'R' && s.stagedFrom === file);
+    if (!state) throw new Error(`${file} has no changes to stash.`);
+    if (state.conflicted) throw new Error(`${state.path} is in conflict: resolve it first.`);
+    if (state.staged === 'D' || state.staged === 'R') {
+      throw new Error(`${state.path} has a staged ${state.staged === 'D' ? 'deletion' : 'rename'}, which git can't stash on its own. Unstage it first, or stash every change from the log.`);
+    }
+    const others = [...all.values()].filter((s) => s.path !== state.path && s.staged).map((s) => s.path);
+    if (others.length) {
+      throw new Error(`Other files are staged (${others.slice(0, 3).join(', ')}${others.length > 3 ? '…' : ''}): git would stash their staged changes too. Unstage them first, or stash every change from the log.`);
+    }
+    await this.assertOnePath(state.path, true);
+    return state.path;
+  }
+
+  /**
+   * The name of the stash entry whose commit is `hash`, at its place now: entries shift as others
+   * are pushed or dropped. Of several entries of that commit, the one at `index`, else the first:
+   * they hold the same changes. Undefined, after saying so, when it is gone.
+   */
+  private async stashRef(hash: string, index?: number): Promise<{ ref: string; stash: Stash } | undefined> {
+    const same = (await this.git.stashes()).filter((s) => s.hash === hash);
+    const stash = same.find((s) => s.index === index) ?? same[0];
+    if (stash) return { ref: `stash@{${stash.index}}`, stash };
+    vscode.window.showInformationMessage('That stash entry is gone. The list shows the stash as it is now.');
+    await this.loadState();
+    return undefined;
+  }
+
+  /**
+   * Applies and makes branches by the entry's commit, which can't shift; git drops an entry only
+   * by its place, so pop and branch drop it in a step of their own, once applied, at its place then.
+   */
+  private async stashAction(action: StashAction, hash: string, index: number | undefined, review: ReviewOpener): Promise<void> {
+    // Reserved before running git, so a review asked for later wins.
+    const show = action === 'review' ? review() : undefined;
+    // Only an entry git lists: the hash comes from the webview.
+    const found = await this.stashRef(hash, index);
+    if (!found) return;
+    const { ref, stash } = found;
+    switch (action) {
+      case 'review':
+        return this.reviewStash(ref, stash, show!);
+      case 'apply':
+      case 'pop': {
+        const applied = await this.exec(`${action === 'pop' ? 'Pop' : 'Apply'} ${ref}`, ['stash', 'apply', stash.hash], { refreshLog: action === 'apply' });
+        // A conflict keeps the entry, as git's own pop does.
+        if (action === 'pop') await this.dropApplied(applied, stash);
+        // The files changed, even when the entry stopped on a conflict.
+        await this.host.filesChanged(this, true);
+        return;
+      }
+      case 'drop': {
+        if (!(await this.confirm(`Drop ${ref}?`, 'Drop', `${stash.message}\n\nIts changes are lost.`))) return;
+        // Looked up again: the entry may have moved while the confirmation was open.
+        const now = await this.stashRef(hash, stash.index);
+        if (now) await this.exec(`Drop ${now.ref}`, ['stash', 'drop', now.ref]);
+        return;
+      }
+      case 'branch': {
+        const name = await this.askName(`New branch from ${ref}: made where the stash was, with its changes applied and the entry dropped`);
+        if (!name) return;
+        // By its commit, git applies it without dropping it.
+        const made = await this.exec(`Branch ${name} from ${ref}`, ['stash', 'branch', name, stash.hash], { refreshLog: false });
+        await this.dropApplied(made, stash);
+        await this.host.filesChanged(this, true);
+        return;
+      }
+    }
+  }
+
+  /** Drops `stash` at its place now, once its changes are `applied`; reloads either way. */
+  private async dropApplied(applied: boolean, stash: Stash): Promise<void> {
+    const now = applied && (await this.stashRef(stash.hash, stash.index));
+    if (now) await this.exec(`Drop ${now.ref}`, ['stash', 'drop', now.ref]);
+    else await this.reload().catch((e) => this.fail(e));
+  }
+
+  /**
+   * Shows a stash entry in the review tab: its tracked files against the commit it was made on
+   * (what was staged and what was not, together), then its untracked files, when it kept some.
+   */
+  private async reviewStash(ref: string, stash: Stash, show: ReturnType<ReviewOpener>): Promise<void> {
+    const commit = await this.git.commit(stash.hash);
+    const base = commit?.parents[0];
+    if (!commit || !base) return;
+    const untrackedCommit = commit.parents[2];
+    const [tracked, untracked] = await Promise.all([this.git.diffFiles(base, stash.hash), untrackedCommit ? this.git.treeFiles(untrackedCommit) : Promise.resolve([])]);
+    await show(`${ref}: ${stash.message}`, [...this.reviewFiles(base, stash.hash, tracked), ...(untrackedCommit ? this.reviewFiles('', untrackedCommit, untracked) : [])]);
   }
 
   // -------------------------------------------------------------- actions
@@ -1512,6 +1664,13 @@ export class RepoSession implements vscode.Disposable {
         return;
       case 'worktree':
         await this.worktreeAction(m.action, m.path);
+        return;
+      // Only for the repository whose state the view showed: it may have switched since, and worktrees share one stash.
+      case 'stashPush':
+        if (m.root === this.root) await this.stashPush();
+        return;
+      case 'stashAction':
+        if (m.root === this.root && typeof m.hash === 'string') await this.stashAction(m.action, m.hash, Number.isSafeInteger(m.index) ? m.index : undefined, review);
         return;
       case 'pickPaths': {
         const picked = await vscode.window.showOpenDialog({

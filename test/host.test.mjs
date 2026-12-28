@@ -1637,6 +1637,129 @@ test('from the review of uncommitted changes: stage, unstage and discard a file;
   }
 });
 
+test('stash: every uncommitted file, or one from the review; listed in the state; reviewed, applied, popped, branched and dropped', async () => {
+  const restore = liveReviewTabs();
+  const [a, b] = g('ls-files').split('\n').filter((f) => !f.includes('/'));
+  const branch = g('symbolic-ref', '--short', 'HEAD');
+  const stashes = () => last('state').state.stashes;
+  const info = () => vlog.filter((l) => l[0] === 'info' || l[0] === 'error').map((l) => l[1]).join('\n');
+  try {
+    g('stash', 'clear');
+    await send({ type: 'refresh' });
+    eq(stashes(), [], 'no stash, no entries');
+    appendFileSync(path.join(repo, a), 'stashed edit\n');
+    writeFileSync(path.join(repo, 'untracked-stash.txt'), 'new\n');
+    answer('all of it');
+    await send({ type: 'stashPush', root: repo });
+    eq(g('status', '--porcelain'), '', 'the working tree is clean, untracked files included');
+    eq(stashes().map((s) => [s.index, s.message]), [[0, `On ${branch}: all of it`]], 'the entry is in the state');
+    const hash = stashes()[0].hash;
+    eq(hash, g('rev-parse', 'stash@{0}'));
+
+    await send({ type: 'stashAction', action: 'review', hash, root: repo });
+    ok(reviewed().title.startsWith('stash@{0}: '), reviewed().title);
+    const files = reviewed().resources.map(([n]) => path.relative(repo, n.path)).sort();
+    eq(files, [a, 'untracked-stash.txt'].sort(), 'tracked and untracked files of the entry');
+
+    await send({ type: 'stashAction', action: 'apply', hash, root: repo });
+    ok(readFileSync(path.join(repo, a), 'utf8').endsWith('stashed edit\n'), 'applied');
+    eq(stashes().length, 1, 'apply keeps the entry');
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'untracked-stash.txt'));
+    await send({ type: 'stashAction', action: 'pop', hash, root: repo });
+    ok(existsSync(path.join(repo, 'untracked-stash.txt')), 'popped, untracked file too');
+    eq(stashes(), [], 'pop drops the entry');
+
+    // One file from the review of uncommitted changes: the others stay.
+    appendFileSync(path.join(repo, b), 'other edit\n');
+    await send({ type: 'reviewLocal', focus: true });
+    answer('only a');
+    await globalThis.__commands['git-spirit.stashFile'](vscode.Uri.file(path.join(repo, a)));
+    eq(g('stash', 'show', '--name-only', 'stash@{0}'), a, 'only that file is stashed');
+    eq(g('status', '--porcelain', '--', a), '', 'its edit left the working tree');
+    ok(g('status', '--porcelain', '--', b), 'the other edit stays');
+    eq(g('log', '-1', '--format=%gs', '-g', 'refs/stash'), `On ${branch}: only a`);
+    ok(!reviewed().resources.some(([n]) => n.path === path.join(repo, a)), 'the review shows the files as they are then');
+    const entries = () => g('stash', 'list').split('\n').filter(Boolean).length;
+
+    // Another file staged: git would put its staged change in the entry too, so nothing is stashed.
+    appendFileSync(path.join(repo, a), 'again\n');
+    g('add', b);
+    await send({ type: 'reviewLocal', focus: true });
+    vlog.length = 0;
+    await globalThis.__commands['git-spirit.stashFile'](vscode.Uri.file(path.join(repo, a)));
+    ok(/Other files are staged \(/.test(info()), 'says why');
+    eq(entries(), 1, 'nothing stashed with another file staged');
+    // A staged deletion: git would make the entry, then fail to take the file out.
+    g('reset', '-q', '--hard');
+    g('rm', '-q', b);
+    await send({ type: 'reviewLocal', focus: true });
+    vlog.length = 0;
+    const [, deleted] = reviewed().resources.find(([, l]) => l && query(l).file === b);
+    await globalThis.__commands['git-spirit.stashFile'](deleted);
+    ok(/staged deletion/.test(info()), 'says why');
+    eq(entries(), 1, 'nothing stashed for a staged deletion');
+    g('reset', '-q', '--hard');
+    // A view that showed another repository's state: nothing runs in this one.
+    appendFileSync(path.join(repo, b), 'other edit\n');
+    await send({ type: 'stashPush', root: path.join(tmp, 'elsewhere') });
+    eq(entries(), 1, 'nothing stashed for another root');
+
+    msgs = [];
+    await provider.onMessage({ type: 'refresh' });
+    const fileEntry = stashes()[0].hash;
+
+    // An entry that is gone: nothing runs, the user is told.
+    vlog.length = 0;
+    await send({ type: 'stashAction', action: 'apply', hash: 'f'.repeat(40), root: repo });
+    ok(/stash entry is gone/.test(info()), 'says so');
+
+    // An entry pushed while the confirmation is open moves the one picked: that one is dropped, at its place then.
+    const original = vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = () => (g('stash', 'push', '-q', '-m', 'pushed meanwhile'), Promise.resolve('Drop'));
+    try {
+      await send({ type: 'stashAction', action: 'drop', hash: fileEntry, root: repo });
+    } finally {
+      vscode.window.showWarningMessage = original;
+    }
+    eq(g('stash', 'list', '--format=%gs'), `On ${branch}: pushed meanwhile`, 'the entry picked is dropped');
+    g('stash', 'drop', '-q');
+
+    // Two entries of one commit (git stash store): the one picked, by its place.
+    appendFileSync(path.join(repo, a), 'first\n');
+    g('stash', 'push', '-q', '-m', 'first');
+    appendFileSync(path.join(repo, b), 'second\n');
+    g('stash', 'push', '-q', '-m', 'second');
+    g('stash', 'store', '-m', 'first again', g('rev-parse', 'stash@{1}'));
+    await send({ type: 'refresh' });
+    eq(stashes().map((s) => s.message), ['first again', `On ${branch}: second`, `On ${branch}: first`]);
+    const picked = stashes()[2];
+    answer('Drop');
+    await send({ type: 'stashAction', action: 'drop', hash: picked.hash, index: picked.index, root: repo });
+    eq(g('stash', 'list', '--format=%gs').split('\n'), ['first again', `On ${branch}: second`], 'the entry at its place is dropped');
+    g('stash', 'clear');
+
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'untracked-stash.txt'), { force: true });
+    appendFileSync(path.join(repo, a), 'for a branch\n');
+    answer('');
+    await send({ type: 'stashPush', root: repo });
+    ok(/^WIP on /.test(stashes()[0].message), 'an empty message: git names the entry');
+    answer('from-stash');
+    await send({ type: 'stashAction', action: 'branch', hash: stashes()[0].hash, root: repo });
+    eq(g('symbolic-ref', '--short', 'HEAD'), 'from-stash', 'on the new branch');
+    ok(readFileSync(path.join(repo, a), 'utf8').endsWith('for a branch\n'), 'with the changes');
+    eq(g('stash', 'list'), '', 'and the entry dropped');
+  } finally {
+    restore();
+    g('reset', '-q', '--hard');
+    g('checkout', '-q', branch);
+    if (g('branch', '--list', 'from-stash')) g('branch', '-q', '-D', 'from-stash');
+    g('stash', 'clear');
+    rmSync(path.join(repo, 'untracked-stash.txt'), { force: true });
+  }
+});
+
 test('file actions in the review: only its files, renames whole, no folders, nothing discarded that changed meanwhile', async () => {
   const restore = liveReviewTabs();
   const [a, b] = g('ls-files').split('\n').filter((f) => !f.includes('/'));

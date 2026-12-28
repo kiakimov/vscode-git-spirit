@@ -1086,6 +1086,11 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (f) await (await this.session(f.root)).discardFile(f.file);
   }
 
+  async stashFile(arg: unknown): Promise<void> {
+    const f = this.localFileOf(arg);
+    if (f) await (await this.session(f.root)).stashFile(f.file);
+  }
+
   /** Opens the working copy, which the staged change shows only as its read-only index version. */
   async openWorkingFile(arg: unknown): Promise<void> {
     const f = this.localFileOf(arg);

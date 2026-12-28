@@ -99,6 +99,8 @@ button { font: inherit; color: inherit; }
 .node.run .run-age { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; padding-left: 6px; }
 /* In a narrow side bar the time gives way too, so the hide button below always has room. */
 .node.run .run-age { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* When a stash entry was made, at the end of its row. */
+.node.stash .stash-age { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; padding-left: 6px; }
 /* Hide this run: shown on the row under the pointer and on the selected one. */
 .node.run .run-hide { display: none; width: 18px; height: 18px; }
 .node.run .run-hide .ic { width: 14px; }
@@ -286,7 +288,7 @@ body.mode-sidebar .log, body:not(.mode-sidebar) .sidebar { display: none !import
 .node.repo .remote-link:hover .remote-globe { opacity: 1; }
 /* The focused selection's background may be the link colour itself. */
 .tree:focus .node.repo.sel .remote-globe { color: var(--sel-fg); }
-.node.repo .repo-branch, .node.run .repo-branch { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.node.repo .repo-branch, .node.run .repo-branch, .node.stash .repo-branch { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, transparent); }
 .badge.wt { color: var(--muted); background: var(--sel-dim); max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
 

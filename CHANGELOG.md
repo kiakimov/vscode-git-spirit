@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0
+
+- Stash: **Stash Changes…** in the menu of the log's uncommitted-changes row puts every file not
+  committed yet, untracked ones too, in the stash; **Stash File…** in the review of uncommitted
+  changes stashes one file, unless another file is staged or the file's staged change is a
+  deletion or a rename. Both ask for a message, which may be left empty.
+- Once the stash holds an entry, the side bar lists it in a **Stashes** section under the
+  branches. Double-click or `Enter` shows an entry's changes in the review tab; its menu applies,
+  pops, drops (`Delete`) or makes a branch of it.
+
 ## 2.1.0
 
 - During a merge, rebase or cherry-pick with conflicts, the **Uncommitted changes** review tab

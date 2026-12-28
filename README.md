@@ -82,9 +82,12 @@ restored or cherry-picked.
 
 The review of uncommitted changes works on its files as [Flat Review](https://github.com/kiakimov/vscode-flat-review)
 does. Right-click inside a file's diff for **Stage File**, **Unstage File**, **Discard Unstaged
-Changes** (an untracked file goes to the trash), **Open File** and **Comment on File**; the
-same buttons show in the tab's title bar for the file in front, when VS Code tells which one it
-is. The review then shows the files as they are. With [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`)
+Changes** (an untracked file goes to the trash), **Stash File…**, **Open File** and **Comment
+on File**; the same buttons, but for Stash File, show in the tab's title bar for the file in
+front, when VS Code tells which one it is. The review then shows the files as they are.
+Stash File puts all of the file's changes, staged or not, in the stash under the message you
+give. It refuses while another file is staged (git would stash that file's staged change too) and
+for a staged deletion or rename (git can't take those out alone): stash every change instead. With [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`)
 installed, the changed lines of a diff take review comments (the + in the gutter): each goes to
 the OpenCode chat draft at once, quoting the lines, and leaves the diff when OpenCode sends it, when
 you delete it, or when its diff changes. OpenCode takes comments on uncommitted changes only, not
@@ -219,6 +222,17 @@ until **Reload**.
 A **Worktrees** section lists every worktree with its branch. Create one from a branch or a
 commit, open it in a new window, lock, remove or prune it. Branches checked out in another
 worktree say where.
+
+### Stash
+
+Right-click the uncommitted-changes row of the log for **Stash Changes…**: every file not
+committed yet, untracked ones too, goes to the stash under the message you give (left empty, git
+names it after the last commit). One file goes from the review of uncommitted changes.
+
+Once the stash holds an entry, a **Stashes** section lists it under the branches, newest first,
+with its branch and age. Double-click an entry (or press `Enter`) to see its changes in the
+review tab, untracked files included. Right-click it to apply it, pop it (apply and drop),
+create a branch from it, or drop it (`Delete`, after a confirmation).
 
 ### Search and filters
 

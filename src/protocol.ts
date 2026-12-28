@@ -124,7 +124,24 @@ export interface RepoState {
   worktrees: Worktree[];
   /** Files not committed yet: staged, and unstaged or untracked. */
   local: { staged: number; unstaged: number };
+  /** The stash, newest first; empty while no view shows the repository. */
+  stashes: Stash[];
 }
+
+/** One stash entry, as `git stash list` gives it. */
+export interface Stash {
+  /** Its place in the list now: 0 for stash@{0}. It shifts as entries are pushed or dropped. */
+  index: number;
+  /** The stash commit: names the entry an action is for, whatever its place by then. */
+  hash: string;
+  /** git's description: "WIP on main: 1a2b3c4 Subject", or "On main: " and the message it was given. */
+  message: string;
+  /** When it was made, in seconds since the epoch. */
+  time: number;
+}
+
+/** What can be done with a stash entry: see its changes, apply it (and drop it: pop), drop it, or make a branch of it. */
+export type StashAction = 'review' | 'apply' | 'pop' | 'drop' | 'branch';
 
 export interface LogFilter {
   text?: string;
@@ -237,6 +254,16 @@ export type ToHost =
   /** `review: false` selects the revealed commit without opening it in the review tab. */
   | { type: 'openLog'; reveal?: string; filter?: LogFilter; review?: boolean }
   | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string }
+  /**
+   * Put every file not committed yet, untracked ones too, in the stash. `root`: the repository
+   * whose state the view showed, which must still be the one it shows.
+   */
+  | { type: 'stashPush'; root: string }
+  /**
+   * Act on the stash entry whose commit is `hash`, listed for repository `root`. `index`: its
+   * place as listed, which picks it among entries of the same commit (git stash store can make those).
+   */
+  | { type: 'stashAction'; action: StashAction; hash: string; index: number; root: string }
   /** Start an OpenCode chat in this repository. */
   | { type: 'openCodeChat'; root: string }
   /** Open this repository's page (by default, a log tab's own one) on its remote's website. */

@@ -2,7 +2,7 @@ import { spawn } from 'child_process';
 import { existsSync, promises as fs, readFileSync } from 'fs';
 import * as os from 'os';
 import * as nodePath from 'path';
-import type { Commit, Conflict, FileChange, FileStatus, LogFilter, Operation, Ref, Worktree } from './protocol';
+import type { Commit, Conflict, FileChange, FileStatus, LogFilter, Operation, Ref, Stash, Worktree } from './protocol';
 
 export class GitError extends Error {}
 
@@ -473,6 +473,19 @@ export class Git {
     return lines;
   }
 
+  /** The stash, newest first: none when there is no stash. */
+  async stashes(): Promise<Stash[]> {
+    // No stash (or no commit) lists nothing and succeeds: a failure is a real one.
+    const out = await this.run(['stash', 'list', '-z', `--format=%gd${US}%H${US}%ct${US}%gs`]);
+    return parseStashes(out);
+  }
+
+  /** Every file a commit holds, as an added file: the untracked files a stash kept. */
+  async treeFiles(rev: string): Promise<FileChange[]> {
+    const out = await this.run(['ls-tree', '-r', '-z', '--name-only', '--end-of-options', assertRev(rev)]);
+    return out.split('\0').filter(Boolean).map((path) => ({ status: 'A', path }));
+  }
+
   /** Whether `name` is acceptable as a new branch name. */
   async isValidBranchName(name: string): Promise<boolean> {
     if (!name || name.startsWith('-')) return false;
@@ -610,6 +623,21 @@ export function parseLog(out: string): Commit[] {
     commits.push(commit);
   }
   return commits;
+}
+
+/**
+ * Reads `git stash list -z` with selector, hash, commit time and reflog subject per entry. Each
+ * entry's place comes from its own selector (stash@{2}): one skipped as malformed shifts no other.
+ */
+export function parseStashes(out: string): Stash[] {
+  const stashes: Stash[] = [];
+  for (const rec of out.split('\0')) {
+    const [selector = '', hash = '', time, ...message] = rec.replace(/^\n/, '').split(US);
+    const index = /^stash@\{(\d+)\}$/.exec(selector);
+    if (!index || !HASH.test(hash)) continue;
+    stashes.push({ index: +index[1], hash, time: +(time ?? 0) || 0, message: message.join(US).trim() });
+  }
+  return stashes;
 }
 
 /** Reads `git status --porcelain=v1 -z`: conflicted files, and how many files are staged or not. */
