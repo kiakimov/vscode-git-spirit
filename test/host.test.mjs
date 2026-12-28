@@ -1446,6 +1446,61 @@ test('uncommitted files: counted in the state, reviewed as git keeps them', () =
   eq(lastIn(tabSent, 'state').state.local, { staged: 0, unstaged: 0 });
 }));
 
+test('uncommitted files in a merge conflict: each conflicted file once, HEAD to the working copy', async () => {
+  const start = g('symbolic-ref', '--short', 'HEAD');
+  const w = (f, text) => writeFileSync(path.join(repo, f), text);
+  try {
+    g('checkout', '-qb', 'mc-ours');
+    w('mc-uu.txt', 'a\nb\nc\n');
+    w('mc-du.txt', 'base\n');
+    w('mc-ud.txt', 'base\n');
+    g('add', 'mc-uu.txt', 'mc-du.txt', 'mc-ud.txt');
+    g('commit', '-qm', 'mc base');
+    g('checkout', '-qb', 'mc-theirs');
+    w('mc-uu.txt', 'a\nTHEIRS\nc\n');
+    w('mc-du.txt', 'theirs\n');
+    w('mc-aa.txt', 'theirs\n');
+    w('mc-clean.txt', 'clean\n');
+    g('rm', '-q', 'mc-ud.txt');
+    g('add', 'mc-uu.txt', 'mc-du.txt', 'mc-aa.txt', 'mc-clean.txt');
+    g('commit', '-qm', 'mc theirs');
+    g('checkout', '-q', 'mc-ours');
+    w('mc-uu.txt', 'a\nOURS\nc\n');
+    w('mc-ud.txt', 'ours\n');
+    w('mc-aa.txt', 'ours\n');
+    g('rm', '-q', 'mc-du.txt');
+    g('add', 'mc-uu.txt', 'mc-ud.txt', 'mc-aa.txt');
+    g('commit', '-qm', 'mc ours');
+    const head = g('rev-parse', 'HEAD');
+    assert.throws(() => execFileSync('git', ['merge', '-q', 'mc-theirs'], { cwd: repo, stdio: 'ignore' }), 'the merge stops on conflicts');
+
+    await send({ type: 'reviewLocal', focus: true });
+    const { resources } = reviewed();
+    const keys = resources.map((r) => JSON.stringify(r.map((u) => u?.toString())));
+    eq(new Set(keys).size, keys.length, 'no two files with the same versions: the changes editor hangs on them');
+    const local = (f) => resources.filter(([n]) => n.scheme === 'file' && path.relative(repo, n.path) === f);
+    for (const f of ['mc-uu.txt', 'mc-du.txt', 'mc-ud.txt', 'mc-aa.txt']) {
+      eq(local(f).length, 1, `${f} shows once`);
+      ok(!resources.some(([, , r]) => r?.scheme === 'git-spirit' && query(r).file === f), `${f} is not in the staged block`);
+      const [, left, right] = local(f)[0];
+      eq(right.scheme, 'file', `${f}: the working copy on the right`);
+      if (f === 'mc-du.txt') eq(left, undefined, 'deleted by us: no HEAD version, shown as added');
+      else eq([query(left).ref, query(left).file], [head, f], `${f}: HEAD (ours) on the left`);
+    }
+    ok(resources.some(([, , r]) => r?.scheme === 'git-spirit' && query(r).file === 'mc-clean.txt'), 'a file merged cleanly is staged');
+
+    rmSync(path.join(repo, 'mc-uu.txt'));
+    await send({ type: 'reviewLocal', focus: true });
+    const gone = reviewed().resources.filter((r) => r.some((u) => u && path.relative(repo, u.path) === 'mc-uu.txt'));
+    eq(gone.length, 1, 'deleted in the working copy: still once');
+    eq([query(gone[0][1]).ref, gone[0][2]], [head, undefined], 'HEAD on the left, nothing on the right');
+  } finally {
+    g('reset', '-q', '--hard');
+    g('checkout', '-q', start);
+    g('branch', '-qD', 'mc-ours', 'mc-theirs');
+  }
+});
+
 test('commit what is staged with the message written in the log; what is not staged stays', async () => {
   const [a, b] = g('ls-files').split('\n');
   const start = g('rev-parse', 'HEAD');

@@ -2,6 +2,10 @@
 
 ## 2.1.0
 
+- During a merge, rebase or cherry-pick with conflicts, the **Uncommitted changes** review tab
+  shows each file in conflict once, as HEAD (ours) to the working copy with its markers. It used
+  to list such a file twice with the same versions, and VS Code hung when it was opened; it also
+  showed it as staged, against an empty index version.
 - A local branch with no upstream (usually never pushed) shows a cloud with an arrow up and how
   many of its commits no remote-tracking branch has, in the branch list and, for the current
   branch, in the repository list. It used to show nothing, as if it were in step with the remote.

@@ -466,17 +466,38 @@ export class RepoSession implements vscode.Disposable {
    * Shows the files not committed yet in the review tab, as git keeps them: what is not staged (the
    * index to the working tree, untracked files too), then what is (HEAD to the index), its paths
    * marked "(staged)" (see revUri). A file changed in both shows twice, so nothing going into the
-   * next commit hides behind an edit.
+   * next commit hides behind an edit. A file in conflict shows once, as HEAD (ours) to the working
+   * copy with its markers: the index has no version of it, and git diff lists it more than once,
+   * which the changes editor can't show (it hangs on two files with the same versions).
    */
   async reviewLocal(open: ReviewOpener, reply: (msg: ToView) => void, focus = false): Promise<void> {
     const show = open();
     const git = this.git;
     // '' before the first commit: then everything staged counts as added.
     const base = (await git.head()).hash;
-    const [staged, unstaged, untracked] = await Promise.all([git.diffStaged(base), git.diffUnstaged(), git.untracked()]);
+    // The conflicts from a status run that fails loudly: none read by mistake would bring the duplicates back.
+    const [staged, unstaged, untracked, { conflicts }] = await Promise.all([git.diffStaged(base), git.diffUnstaged(), git.untracked(), git.status('no')]);
+    const conflicted = new Set(conflicts.map((c) => c.path));
+    // Each git run reads the index on its own: a file whose conflict is undone meanwhile may be in several lists.
+    const settled = (f: FileChange) => f.status !== 'U' && !conflicted.has(f.path);
+    const inConflict = (
+      await Promise.all(
+        conflicts.map(async ({ path: p, code }): Promise<FileChange | undefined> => {
+          // The status's first letter is HEAD's side: D (deleted by us) or UA (added by them) has no HEAD version.
+          const inHead = code[0] !== 'D' && code !== 'UA';
+          const inWorktree = await fs.lstat(path.join(git.root, p)).then(
+            () => true,
+            (e: NodeJS.ErrnoException) => e.code !== 'ENOENT' && e.code !== 'ENOTDIR',
+          );
+          if (!inHead && !inWorktree) return undefined;
+          return { status: !inHead ? 'A' : !inWorktree ? 'D' : 'M', path: p };
+        }),
+      )
+    ).filter((f) => !!f);
     const files = [
-      ...this.reviewFiles(INDEX, WORKTREE, [...unstaged, ...untracked.map((p) => ({ status: 'A' as const, path: p }))], false, 'unstaged'),
-      ...this.reviewFiles(base, INDEX, staged, true, 'staged'),
+      ...this.reviewFiles(base, WORKTREE, inConflict, false, 'unstaged'),
+      ...this.reviewFiles(INDEX, WORKTREE, [...unstaged.filter(settled), ...untracked.filter((p) => !conflicted.has(p)).map((p) => ({ status: 'A' as const, path: p }))], false, 'unstaged'),
+      ...this.reviewFiles(base, INDEX, staged.filter(settled), true, 'staged'),
     ];
     if (this.tooManyToShow(files.length, focus, reply)) return;
     await show('Uncommitted changes', files, focus, this.root);
