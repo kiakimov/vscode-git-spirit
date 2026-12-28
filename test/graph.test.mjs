@@ -111,8 +111,14 @@ test('status: conflicts are not staged, and a rename in either column skips its 
 test("stash list: each entry's place comes from its own selector; a malformed entry shifts no other", () => {
   const { parseStashes } = require('../dist/core/git.js');
   const h = (c) => c.repeat(40);
-  const out = [`stash@{0}\x1fnot-a-hash\x1f1\x1fOn main: broken`, `\nstash@{1}\x1f${h('a')}\x1f1700000000\x1fOn main: kept`, `stash@{x}\x1f${h('b')}\x1f1\x1fbad selector`, ''].join('\0');
-  assert.deepEqual(parseStashes(out), [{ index: 1, hash: h('a'), time: 1700000000, message: 'On main: kept' }]);
+  const out = [
+    `stash@{0}\x1fnot-a-hash\x1f1\x1f${h('c')}\x1fOn main: broken`,
+    `\nstash@{1}\x1f${h('a')}\x1f1700000000\x1f${h('c')} ${h('d')}\x1fOn main: kept`,
+    `stash@{x}\x1f${h('b')}\x1f1\x1f${h('c')}\x1fbad selector`,
+    `stash@{3}\x1f${h('e')}\x1f1\x1f\x1fno parents`,
+    '',
+  ].join('\0');
+  assert.deepEqual(parseStashes(out), [{ index: 1, hash: h('a'), time: 1700000000, parents: [h('c'), h('d')], message: 'On main: kept' }]);
 });
 
 test('a file version: its text, nothing when missing, and a submodule as git diff shows it', async (t) => {

@@ -7,7 +7,7 @@ import { openWebPage } from './browser';
 import { Layer, revUri, shortRef, WORKTREE } from './content';
 import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
 import { GraphLayout } from './graph';
-import type { Commit, FileChange, LogFilter, Palette, Ref, RemotePage, RepoState, RepoSummary, Stash, StashAction, ToHost, ToView, Worktree } from './protocol';
+import type { Commit, FileChange, LogFilter, Palette, Ref, RemotePage, RepoState, RepoSummary, Stash, StashAction, StashMode, ToHost, ToView, Worktree } from './protocol';
 
 export const FAVORITES_KEY = 'git-spirit.favorites';
 /** For git commands given a single file: its path is a name, never a pattern or a magic pathspec. */
@@ -287,17 +287,18 @@ export class RepoSession implements vscode.Disposable {
     const showsLog = this.host.showsLog(this);
     const run = ++this.statusRuns;
     // The stash only for a view on screen: the repository list doesn't show it, and a view shown again loads the state anew.
-    const [head, refs, me, worktrees, status, stashes] = await Promise.all([
+    const stashRun = this.anyVisible() ? ++this.stashRuns : 0;
+    const [head, refs, me, worktrees, status, read] = await Promise.all([
       git.head(),
       git.refs(),
       git.me(),
       git.worktrees(),
       git.status(showsLog ? 'all' : 'normal').catch(() => undefined),
-      // A stash that can't be read leaves the rest of the state: logged, and listed as empty.
-      this.anyVisible()
-        ? git.stashes().catch((e): Stash[] => (this.log.warn(`${this.name}: stash list: ${e instanceof Error ? e.message : e}`), []))
-        : Promise.resolve<Stash[]>([]),
+      // A stash that can't be read leaves the rest of the state, and the list the views have: logged only.
+      stashRun ? git.stashes().catch((e) => void this.log.warn(`${this.name}: stash list: ${e instanceof Error ? e.message : e}`)) : Promise.resolve(undefined),
     ]);
+    // Only the latest read counts: an older one finishing last would bring an old list back.
+    const stashes = stashRun && stashRun === this.stashRuns && read ? read : undefined;
     await this.countUnpublished(refs);
     if (status) {
       this.conflictsKey = JSON.stringify(status.conflicts);
@@ -322,6 +323,7 @@ export class RepoSession implements vscode.Disposable {
       await this.ctx.workspaceState.update(FAVORITES_KEY + ':' + git.root, favorites);
       await this.ctx.workspaceState.update(FAVORITES_KEY + ':' + git.root + ':init', true);
     }
+    if (stashes) this.stashesRead(stashes);
     this.lastHeadKey = head.hash + head.branch + refs.map((r) => r.full + r.hash).join() + worktrees.map((w) => w.path + w.branch + w.head).join();
     this.worktreeList = worktrees;
     this.headHash = head.hash;
@@ -372,6 +374,45 @@ export class RepoSession implements vscode.Disposable {
   /** Filters whose results aren't a closed graph: only parents within the results are drawn. */
   private isGraphFilter(f: LogFilter): boolean {
     return !!(f.text || f.authors?.length || f.since || f.until || f.lines || f.follow);
+  }
+
+  /** The stash entries as of the last read of the list, by commit. */
+  private stashByHash = new Map<string, Stash>();
+  /** git's index and untracked-files commits of every stash entry: bookkeeping the log never shows. */
+  private stashParts = new Set<string>();
+  /** Reads of the stash list started: only the latest one's list is taken. */
+  private stashRuns = 0;
+
+  /**
+   * Takes a new stash list. A log filtered to an entry gone since (popped, dropped) keeps the rest
+   * of its filter, or shows the whole log: git would still find the commit until it is collected.
+   */
+  private stashesRead(stashes: Stash[]): void {
+    const gone = new Set([...this.stashByHash.keys()].filter((h) => !stashes.some((s) => s.hash === h)));
+    this.stashByHash = new Map(stashes.map((s) => [s.hash, s]));
+    this.stashParts = new Set(stashes.flatMap((s) => s.parents.slice(1)));
+    const { branches, ...rest } = this.filter;
+    if (!branches?.some((b) => gone.has(b))) return;
+    const kept = branches.filter((b) => !gone.has(b));
+    this.filter = kept.length ? { ...rest, branches: kept } : rest;
+    this.post({ type: 'filterSync', filter: this.filter });
+    // The next refresh reloads the log.
+    this.logKey = '';
+  }
+
+  /**
+   * A stash entry shows as one row on the commit it was made on: its index and untracked-files
+   * commits are left out, wherever a filter or a search finds them, and so are its links to them.
+   */
+  private foldStashes(commits: Commit[]): Commit[] {
+    if (!this.stashParts.size) return commits;
+    const out: Commit[] = [];
+    for (const c of commits) {
+      if (this.stashParts.has(c.hash)) continue;
+      if (this.stashByHash.has(c.hash)) c.parents = c.parents.filter((p) => !this.stashParts.has(p));
+      out.push(c);
+    }
+    return out;
   }
 
   async reloadLog(): Promise<void> {
@@ -426,6 +467,8 @@ export class RepoSession implements vscode.Disposable {
         if (c) commits.unshift(c);
       }
     }
+    // After counting: the pages go by what git listed.
+    commits = this.foldStashes(commits);
 
     if (this.isGraphFilter(filter)) {
       if (!append) this.layout = new GraphLayout(new Set());
@@ -702,16 +745,19 @@ export class RepoSession implements vscode.Disposable {
     return vscode.window.showInputBox({ prompt: 'Stash message (optional)', value, placeHolder: 'Left empty, git names it after the last commit' });
   }
 
-  /** Puts every file not committed yet, untracked ones too, in the stash: the working tree is clean then. */
-  async stashPush(): Promise<void> {
+  /** Puts changes not committed yet in the stash: all of them, untracked files too, with or without the staged ones staying in place, or only those staged. */
+  async stashPush(mode: StashMode): Promise<void> {
     const { staged, unstaged } = await this.git.status('normal');
-    if (!staged && !unstaged) {
-      vscode.window.showInformationMessage('Nothing to stash: every file is committed.');
+    const nothing = mode === 'staged' ? !staged : mode === 'keepStaged' ? !unstaged : !staged && !unstaged;
+    if (nothing) {
+      vscode.window.showInformationMessage(mode === 'staged' ? 'Nothing is staged to stash.' : mode === 'keepStaged' ? 'Nothing unstaged to stash.' : 'Nothing to stash: every file is committed.');
       return;
     }
     const message = (await this.askStashMessage())?.trim();
     if (message === undefined) return;
-    await this.exec('Stash changes', ['stash', 'push', '--include-untracked', ...(message ? ['-m', message] : [])]);
+    const how = { all: ['--include-untracked'], keepStaged: ['--keep-index', '--include-untracked'], staged: ['--staged'] }[mode];
+    const title = { all: 'Stash changes', keepStaged: 'Stash changes, keeping staged', staged: 'Stash staged changes' }[mode];
+    await this.exec(title, ['stash', 'push', ...how, ...(message ? ['-m', message] : [])]);
     // Even a failed stash may have taken some files out.
     await this.host.filesChanged(this, true);
   }
@@ -769,7 +815,8 @@ export class RepoSession implements vscode.Disposable {
     const stash = same.find((s) => s.index === index) ?? same[0];
     if (stash) return { ref: `stash@{${stash.index}}`, stash };
     vscode.window.showInformationMessage('That stash entry is gone. The list shows the stash as it is now.');
-    await this.loadState();
+    // The log too, when it showed that entry.
+    await this.refreshIfChanged();
     return undefined;
   }
 
@@ -777,7 +824,7 @@ export class RepoSession implements vscode.Disposable {
    * Applies and makes branches by the entry's commit, which can't shift; git drops an entry only
    * by its place, so pop and branch drop it in a step of their own, once applied, at its place then.
    */
-  private async stashAction(action: StashAction, hash: string, index: number | undefined, review: ReviewOpener): Promise<void> {
+  private async stashAction(action: StashAction, hash: string, index: number | undefined, review: ReviewOpener, focus = false): Promise<void> {
     // Reserved before running git, so a review asked for later wins.
     const show = action === 'review' ? review() : undefined;
     // Only an entry git lists: the hash comes from the webview.
@@ -786,7 +833,7 @@ export class RepoSession implements vscode.Disposable {
     const { ref, stash } = found;
     switch (action) {
       case 'review':
-        return this.reviewStash(ref, stash, show!);
+        return this.reviewStash(ref, stash, show!, focus);
       case 'apply':
       case 'pop': {
         const applied = await this.exec(`${action === 'pop' ? 'Pop' : 'Apply'} ${ref}`, ['stash', 'apply', stash.hash], { refreshLog: action === 'apply' });
@@ -826,13 +873,18 @@ export class RepoSession implements vscode.Disposable {
    * Shows a stash entry in the review tab: its tracked files against the commit it was made on
    * (what was staged and what was not, together), then its untracked files, when it kept some.
    */
-  private async reviewStash(ref: string, stash: Stash, show: ReturnType<ReviewOpener>): Promise<void> {
-    const commit = await this.git.commit(stash.hash);
-    const base = commit?.parents[0];
-    if (!commit || !base) return;
-    const untrackedCommit = commit.parents[2];
+  private async reviewStash(ref: string, stash: Stash, show: ReturnType<ReviewOpener>, focus: boolean): Promise<void> {
+    const [base, , untrackedCommit] = stash.parents;
     const [tracked, untracked] = await Promise.all([this.git.diffFiles(base, stash.hash), untrackedCommit ? this.git.treeFiles(untrackedCommit) : Promise.resolve([])]);
-    await show(`${ref}: ${stash.message}`, [...this.reviewFiles(base, stash.hash, tracked), ...(untrackedCommit ? this.reviewFiles('', untrackedCommit, untracked) : [])]);
+    await show(`${ref}: ${stash.message}`, [...this.reviewFiles(base, stash.hash, tracked), ...(untrackedCommit ? this.reviewFiles('', untrackedCommit, untracked) : [])], focus);
+  }
+
+  /** A stash entry's row counts its untracked files too, as its review shows them. */
+  private async countStashUntracked(counts: Record<string, number>): Promise<void> {
+    await mapLimit(Object.keys(counts), GIT_PARALLEL, async (hash) => {
+      const untracked = this.stashByHash.get(hash)?.parents[2];
+      if (untracked) counts[hash] += (await this.git.treeFiles(untracked).catch(() => [])).length;
+    });
   }
 
   // -------------------------------------------------------------- actions
@@ -1638,7 +1690,10 @@ export class RepoSession implements vscode.Disposable {
       case 'fileCounts': {
         // Counts are extra: when git can't tell, the rows just go without them.
         const counts = await this.git.fileCounts(m.hashes).catch((e) => void this.log.warn(`file counts: ${e instanceof Error ? e.message : e}`));
-        if (counts) reply({ type: 'fileCounts', counts });
+        if (counts) {
+          await this.countStashUntracked(counts);
+          reply({ type: 'fileCounts', counts });
+        }
         return;
       }
       case 'commitAction':
@@ -1667,10 +1722,10 @@ export class RepoSession implements vscode.Disposable {
         return;
       // Only for the repository whose state the view showed: it may have switched since, and worktrees share one stash.
       case 'stashPush':
-        if (m.root === this.root) await this.stashPush();
+        if (m.root === this.root && (m.mode === 'all' || m.mode === 'keepStaged' || m.mode === 'staged')) await this.stashPush(m.mode);
         return;
       case 'stashAction':
-        if (m.root === this.root && typeof m.hash === 'string') await this.stashAction(m.action, m.hash, Number.isSafeInteger(m.index) ? m.index : undefined, review);
+        if (m.root === this.root && typeof m.hash === 'string') await this.stashAction(m.action, m.hash, Number.isSafeInteger(m.index) ? m.index : undefined, review, m.focus === true);
         return;
       case 'pickPaths': {
         const picked = await vscode.window.showOpenDialog({

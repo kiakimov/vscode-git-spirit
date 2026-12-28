@@ -124,8 +124,8 @@ export interface RepoState {
   worktrees: Worktree[];
   /** Files not committed yet: staged, and unstaged or untracked. */
   local: { staged: number; unstaged: number };
-  /** The stash, newest first; empty while no view shows the repository. */
-  stashes: Stash[];
+  /** The stash, newest first. Not read while no view is on screen: then absent, and the views keep the list they have. */
+  stashes?: Stash[];
 }
 
 /** One stash entry, as `git stash list` gives it. */
@@ -138,7 +138,16 @@ export interface Stash {
   message: string;
   /** When it was made, in seconds since the epoch. */
   time: number;
+  /** The commit it was made on, then git's commit of what was staged, then (with untracked files) the commit of those. */
+  parents: string[];
 }
+
+/**
+ * What Stash Changes takes: every change, untracked files too ('all'); what is not staged,
+ * untracked files too, leaving the staged changes in place ('keepStaged': git's --keep-index, whose
+ * entry records the staged changes as well); or only what is staged ('staged': git's --staged).
+ */
+export type StashMode = 'all' | 'keepStaged' | 'staged';
 
 /** What can be done with a stash entry: see its changes, apply it (and drop it: pop), drop it, or make a branch of it. */
 export type StashAction = 'review' | 'apply' | 'pop' | 'drop' | 'branch';
@@ -255,15 +264,15 @@ export type ToHost =
   | { type: 'openLog'; reveal?: string; filter?: LogFilter; review?: boolean }
   | { type: 'worktree'; action: 'open' | 'openHere' | 'remove' | 'lock' | 'unlock' | 'prune'; path: string }
   /**
-   * Put every file not committed yet, untracked ones too, in the stash. `root`: the repository
-   * whose state the view showed, which must still be the one it shows.
+   * Put changes not committed yet in the stash: see StashMode. `root`: the repository whose state
+   * the view showed, which must still be the one it shows.
    */
-  | { type: 'stashPush'; root: string }
+  | { type: 'stashPush'; root: string; mode: StashMode }
   /**
    * Act on the stash entry whose commit is `hash`, listed for repository `root`. `index`: its
    * place as listed, which picks it among entries of the same commit (git stash store can make those).
    */
-  | { type: 'stashAction'; action: StashAction; hash: string; index: number; root: string }
+  | { type: 'stashAction'; action: StashAction; hash: string; index: number; root: string; focus?: boolean }
   /** Start an OpenCode chat in this repository. */
   | { type: 'openCodeChat'; root: string }
   /** Open this repository's page (by default, a log tab's own one) on its remote's website. */

@@ -1650,7 +1650,7 @@ test('stash: every uncommitted file, or one from the review; listed in the state
     appendFileSync(path.join(repo, a), 'stashed edit\n');
     writeFileSync(path.join(repo, 'untracked-stash.txt'), 'new\n');
     answer('all of it');
-    await send({ type: 'stashPush', root: repo });
+    await send({ type: 'stashPush', root: repo, mode: 'all' });
     eq(g('status', '--porcelain'), '', 'the working tree is clean, untracked files included');
     eq(stashes().map((s) => [s.index, s.message]), [[0, `On ${branch}: all of it`]], 'the entry is in the state');
     const hash = stashes()[0].hash;
@@ -1661,6 +1661,23 @@ test('stash: every uncommitted file, or one from the review; listed in the state
     const files = reviewed().resources.map(([n]) => path.relative(repo, n.path)).sort();
     eq(files, [a, 'untracked-stash.txt'].sort(), 'tracked and untracked files of the entry');
 
+    // In the log, as a branch's tip: one row on the commit it was made on, its index and untracked-files commits left out.
+    await send({ type: 'setFilter', filter: { branches: [hash] } });
+    const logged = last('log').rows;
+    eq(logged[0].hash, hash);
+    eq(logged[0].parents, [g('rev-parse', 'HEAD')], 'on the commit it was made on');
+    const parts = g('rev-parse', `${hash}^2`, `${hash}^3`).split('\n');
+    ok(!logged.some((r) => parts.includes(r.hash)), 'no bookkeeping commits');
+    // Nor where a search finds them alone, by their messages or a hash.
+    for (const text of ['index on', 'untracked files on', parts[0]]) {
+      await send({ type: 'setFilter', filter: { branches: [hash], text } });
+      ok(!last('log').rows.some((r) => parts.includes(r.hash)), `no bookkeeping commits for "${text}"`);
+    }
+    // Its row counts its untracked files too, as its review shows them.
+    await send({ type: 'fileCounts', hashes: [hash] });
+    eq(last('fileCounts').counts[hash], 2, 'the edit and the untracked file');
+    await send({ type: 'setFilter', filter: { branches: [hash] } });
+
     await send({ type: 'stashAction', action: 'apply', hash, root: repo });
     ok(readFileSync(path.join(repo, a), 'utf8').endsWith('stashed edit\n'), 'applied');
     eq(stashes().length, 1, 'apply keeps the entry');
@@ -1669,8 +1686,39 @@ test('stash: every uncommitted file, or one from the review; listed in the state
     await send({ type: 'stashAction', action: 'pop', hash, root: repo });
     ok(existsSync(path.join(repo, 'untracked-stash.txt')), 'popped, untracked file too');
     eq(stashes(), [], 'pop drops the entry');
+    // The log showed it: the whole log again, in every view.
+    eq(provider.sessions.get(repo).filter, {}, 'the filter on the entry is gone');
+    eq(last('filterSync')?.filter, {}, 'the views are told');
+    ok(!last('log').rows.some((r) => r.hash === hash), 'the log no longer shows it');
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'untracked-stash.txt'));
+
+    // Unstaged only (--keep-index): the staged change stays. Staged only (--staged): the unstaged one stays.
+    const split = () => {
+      appendFileSync(path.join(repo, a), 'staged part\n');
+      g('add', a);
+      appendFileSync(path.join(repo, b), 'unstaged part\n');
+    };
+    split();
+    answer('unstaged');
+    await send({ type: 'stashPush', root: repo, mode: 'keepStaged' });
+    eq([g('diff', '--cached', '--name-only'), g('diff', '--name-only')], [a, ''], 'the staged change stays, the unstaged one is stashed');
+    eq(g('stash', 'show', '--name-only', 'stash@{0}').split('\n').sort(), [a, b].sort(), 'as git does, the entry records the staged change too');
+    g('reset', '-q', '--hard');
+    g('stash', 'clear');
+    split();
+    answer('staged');
+    await send({ type: 'stashPush', root: repo, mode: 'staged' });
+    eq([g('diff', '--cached', '--name-only'), g('diff', '--name-only')], ['', b], 'the staged change is stashed, the unstaged one stays');
+    eq(g('stash', 'show', '--name-only', 'stash@{0}'), a, 'only the staged change');
+    vlog.length = 0;
+    await send({ type: 'stashPush', root: repo, mode: 'staged' });
+    ok(/Nothing is staged to stash/.test(info()), 'nothing staged: says so');
+    g('reset', '-q', '--hard');
+    g('stash', 'clear');
 
     // One file from the review of uncommitted changes: the others stay.
+    appendFileSync(path.join(repo, a), 'stashed edit\n');
     appendFileSync(path.join(repo, b), 'other edit\n');
     await send({ type: 'reviewLocal', focus: true });
     answer('only a');
@@ -1702,7 +1750,7 @@ test('stash: every uncommitted file, or one from the review; listed in the state
     g('reset', '-q', '--hard');
     // A view that showed another repository's state: nothing runs in this one.
     appendFileSync(path.join(repo, b), 'other edit\n');
-    await send({ type: 'stashPush', root: path.join(tmp, 'elsewhere') });
+    await send({ type: 'stashPush', root: path.join(tmp, 'elsewhere'), mode: 'all' });
     eq(entries(), 1, 'nothing stashed for another root');
 
     msgs = [];
@@ -1743,7 +1791,7 @@ test('stash: every uncommitted file, or one from the review; listed in the state
     rmSync(path.join(repo, 'untracked-stash.txt'), { force: true });
     appendFileSync(path.join(repo, a), 'for a branch\n');
     answer('');
-    await send({ type: 'stashPush', root: repo });
+    await send({ type: 'stashPush', root: repo, mode: 'all' });
     ok(/^WIP on /.test(stashes()[0].message), 'an empty message: git names the entry');
     answer('from-stash');
     await send({ type: 'stashAction', action: 'branch', hash: stashes()[0].hash, root: repo });

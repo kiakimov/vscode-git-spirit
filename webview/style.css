@@ -196,6 +196,9 @@ button { font: inherit; color: inherit; }
 .pill.tag { --c: var(--warn); border-radius: 4px; }
 .pill.tag .ic { width: 12px; }
 .pill.more { --c: var(--muted); }
+/* A stash entry in the log: on the commit it was made on. */
+.pill.stash { --c: var(--muted); border-radius: 4px; }
+.pill.stash .ic { width: 12px; }
 /* A local branch whose upstream was deleted on the remote: grey border and fill instead of its
    line's colour, the text kept readable. */
 .pill.gone { --c: var(--muted); color: var(--fg); }

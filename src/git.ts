@@ -476,7 +476,8 @@ export class Git {
   /** The stash, newest first: none when there is no stash. */
   async stashes(): Promise<Stash[]> {
     // No stash (or no commit) lists nothing and succeeds: a failure is a real one.
-    const out = await this.run(['stash', 'list', '-z', `--format=%gd${US}%H${US}%ct${US}%gs`]);
+    // %P before %gs: the subject comes last, so a separator in it can't shift the fields.
+    const out = await this.run(['stash', 'list', '-z', `--format=%gd${US}%H${US}%ct${US}%P${US}%gs`]);
     return parseStashes(out);
   }
 
@@ -536,6 +537,7 @@ export function readableGitError(msg: string): string {
     [/cannot remove a locked working tree/, () => 'This worktree is locked. Unlock it first.'],
     [/\[rejected\][^\n]*\(fetch first\)|\[rejected\][^\n]*\(non-fast-forward\)/, () => 'The remote has commits you do not have yet. Pull (or fetch and merge) first, then push again.'],
     [/There is no path (\S+) in the commit/, (m) => `${m[1]} isn't committed yet: it has no history.`],
+    [/unknown option [`']staged'/, () => 'Stashing only the staged changes needs git 2.35 or newer.'],
   ];
   for (const [re, say] of known) {
     const m = re.exec(msg);
@@ -632,10 +634,11 @@ export function parseLog(out: string): Commit[] {
 export function parseStashes(out: string): Stash[] {
   const stashes: Stash[] = [];
   for (const rec of out.split('\0')) {
-    const [selector = '', hash = '', time, ...message] = rec.replace(/^\n/, '').split(US);
+    const [selector = '', hash = '', time, parentList = '', ...message] = rec.replace(/^\n/, '').split(US);
     const index = /^stash@\{(\d+)\}$/.exec(selector);
-    if (!index || !HASH.test(hash)) continue;
-    stashes.push({ index: +index[1], hash, time: +(time ?? 0) || 0, message: message.join(US).trim() });
+    const parents = parentList.split(' ').filter(Boolean);
+    if (!index || !HASH.test(hash) || !parents.length || !parents.every((p) => HASH.test(p))) continue;
+    stashes.push({ index: +index[1], hash, time: +(time ?? 0) || 0, parents, message: message.join(US).trim() });
   }
   return stashes;
 }

@@ -225,14 +225,24 @@ worktree say where.
 
 ### Stash
 
-Right-click the uncommitted-changes row of the log for **Stash Changes…**: every file not
-committed yet, untracked ones too, goes to the stash under the message you give (left empty, git
-names it after the last commit). One file goes from the review of uncommitted changes.
+Right-click the uncommitted-changes row of the log to stash under the message you give (left
+empty, git names the entry after the last commit):
+
+- **Stash All Changes…**: every file not committed yet, untracked ones too.
+- **Stash All Changes, Keeping Staged in Place…**: the same entry, but the staged changes also
+  stay staged in the working tree (git's `--keep-index`). Handy to test or commit just what is
+  staged; unstash once it is committed.
+- **Stash Staged Only…**: what is staged; the rest stays (git's `--staged`, git 2.35 or newer).
+
+One file goes from the review of uncommitted changes.
 
 Once the stash holds an entry, a **Stashes** section lists it under the branches, newest first,
-with its branch and age. Double-click an entry (or press `Enter`) to see its changes in the
-review tab, untracked files included. Right-click it to apply it, pop it (apply and drop),
-create a branch from it, or drop it (`Delete`, after a confirmation).
+with its branch and age. A click shows the entry in the log as a branch's tip: its row, marked
+`stash@{n}`, on the history of the commit it was made on. Double-click it (or press `Enter`) to see
+its changes in the review tab, untracked files included. Right-click it, in the list or in the
+log, to **Unstash (Pop)** it, apply it and keep it, create a branch from it, or drop it (`Delete`
+in the list, after a confirmation). Unstashed changes come back unstaged, as with `git stash pop`.
+Once the entry is gone, the log shows the whole history again.
 
 ### Search and filters
 

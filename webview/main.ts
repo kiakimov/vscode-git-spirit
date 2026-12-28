@@ -1,4 +1,4 @@
-import type { ActionGroup, ActionRun, CommitMode, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, Stash, StashAction, ToHost, ToView, Worktree } from '../src/protocol';
+import type { ActionGroup, ActionRun, CommitMode, LogFilter, LogRow, LogViewOptions, Palette, Ref, RepoState, RepoSummary, Stash, StashAction, StashMode, ToHost, ToView, Worktree } from '../src/protocol';
 import { REPO_COLORS } from '../src/repoColors';
 import { icons } from './icons';
 import { closePopup, esc, formatDate, fullDate, MenuItem, PickItem, showMenu, showPicker } from './ui';
@@ -95,6 +95,8 @@ let emptyMessage = '';
 /** Why the branch list is empty when there is no repository at all (none found, or still looking). */
 let noRepoMessage = '';
 let refsByHash = new Map<string, Ref[]>();
+/** The stash entries by their commit: the log labels those rows stash@{n} and gives them the stash's menu. */
+let stashByHash = new Map<string, Stash[]>();
 const selected = new Set<string>();
 let anchor = -1;
 let cursor = -1;
@@ -244,6 +246,9 @@ function colorOf(hash: string): string | undefined {
 
 function indexRefs(): void {
   refsByHash = new Map();
+  // Newest first: several entries can share a commit (git stash store).
+  stashByHash = new Map();
+  for (const s of state?.stashes ?? []) pushTo(stashByHash, s.hash, s);
   if (!state) return;
   const order = (r: Ref) => (r.current ? 0 : r.kind === 'local' ? 1 : r.kind === 'remote' ? 2 : 3);
   for (const r of state.refs) pushTo(refsByHash, r.hash, r);
@@ -350,7 +355,7 @@ function buildSidebar(): SNode[] {
   // The stash under the branches, once it holds an entry.
   const stashes = (state.stashes ?? []).filter((s) => !q || s.message.toLowerCase().includes(q));
   if (stashes.length)
-    out.push({ id: 's:stashes', label: 'Stashes', kind: 'section', count: state.stashes.length, children: stashes.map((s) => ({ id: `st:${s.index}:${s.hash}`, label: s.message, kind: 'stash' as const, stash: s, children: [] })) });
+    out.push({ id: 's:stashes', label: 'Stashes', kind: 'section', count: state.stashes?.length ?? 0, children: stashes.map((s) => ({ id: `st:${s.index}:${s.hash}`, label: s.message, kind: 'stash' as const, stash: s, children: [] })) });
   const wts = (state.worktrees ?? []).filter((w) => !q || w.path.toLowerCase().includes(q) || w.branch.toLowerCase().includes(q));
   if ((state.worktrees?.length ?? 0) > 1 && wts.length)
     out.push({ id: 's:worktrees', label: 'Worktrees', kind: 'section', count: state.worktrees.length, children: wts.map((w) => ({ id: 'w:' + w.path, label: w.path.split(/[\\/]/).pop() || w.path, kind: 'worktree' as const, worktree: w, children: [] })) });
@@ -389,6 +394,18 @@ function showBranch(r: Ref, review = true): void {
   // Already filtered to it (the first click of a double click): no second reload of the same log.
   const same = filter.branches?.length === 1 && filter.branches[0] === r.full;
   post({ type: 'openLog', filter: same ? undefined : { ...filter, branches: [r.full] }, reveal: r.hash, review });
+}
+
+/**
+ * The log tab shows a stash entry as a branch's tip: its row alone on the history of the commit it
+ * was made on, selected. The whole log has no stash rows: they would sit above the uncommitted changes.
+ */
+function showStash(s: Stash): void {
+  // Its hash would name a commit of another repository.
+  if (!state || stateStale) return;
+  // Already filtered to it alone (the first click of a double click): no second reload. Any other filter is replaced.
+  const same = Object.keys(filter).length === 1 && filter.branches?.length === 1 && filter.branches[0] === s.hash;
+  post({ type: 'openLog', filter: same ? undefined : { branches: [s.hash] }, reveal: s.hash, review: false });
 }
 
 /** Restrict the log to one ref, wherever the log is. */
@@ -667,10 +684,11 @@ refTree.addEventListener('click', (e) => {
     sideSel = f.node.id;
     return;
   }
-  // A stash entry: a click selects it, a double click shows its changes in the review tab.
+  // A stash entry: a click shows it in the log, on the commit it was made on; a double click its changes in the review tab too.
   if (f.node.kind === 'stash') {
     sideSel = f.node.id;
     renderSidebar();
+    showStash(f.node.stash!);
     if (double) stashAct('review', f.node.stash!);
     return;
   }
@@ -727,19 +745,21 @@ refTree.addEventListener('contextmenu', (e) => {
 });
 
 /** Acts on a stash entry of the repository whose state is shown; nothing while another one's state is on its way. */
-const stashAct = (action: StashAction, s: Stash) => {
-  if (state && !stateStale) post({ type: 'stashAction', action, hash: s.hash, index: s.index, root: state.root });
+const stashAct = (action: StashAction, s: Stash, focus = false) => {
+  if (state && !stateStale) post({ type: 'stashAction', action, hash: s.hash, index: s.index, root: state.root, ...(focus ? { focus } : {}) });
 };
 
-function stashMenu(s: Stash): MenuItem[] {
+/** A stash entry's menu. `named`: each item says which entry, for a log row of several entries of one commit. */
+function stashMenu(s: Stash, named = false): MenuItem[] {
+  const of = named ? ` stash@{${s.index}}` : '';
   return [
-    { label: 'Show Changes', run: () => stashAct('review', s), key: 'Enter' },
+    { label: `Show Changes${of}`, run: () => stashAct('review', s), key: named ? undefined : 'Enter' },
     'sep',
-    { label: 'Apply', run: () => stashAct('apply', s) },
-    { label: 'Pop (Apply and Drop)', run: () => stashAct('pop', s) },
-    { label: 'Create Branch from Stash…', run: () => stashAct('branch', s) },
+    { label: `Unstash${of} (Pop)`, run: () => stashAct('pop', s) },
+    { label: `Apply${of}, Keeping It in the Stash`, run: () => stashAct('apply', s) },
+    { label: `Create Branch from${of || ' Stash'}…`, run: () => stashAct('branch', s) },
     'sep',
-    { label: 'Drop…', run: () => stashAct('drop', s), key: 'Del' },
+    { label: `Drop${of}…`, run: () => stashAct('drop', s), key: 'Del' },
   ];
 }
 
@@ -984,7 +1004,7 @@ const FILTERS: { id: FilterId; name: string; keys: (keyof LogFilter)[]; pick: (a
 /** What a set filter shows on its chip; undefined while the filter is not set. */
 function filterValue(id: FilterId): string | undefined {
   const many = (xs: string[] | undefined, fmt = (s: string) => s) => (xs?.length ? (xs.length === 1 ? fmt(xs[0]) : `${fmt(xs[0])} +${xs.length - 1}`) : undefined);
-  if (id === 'branch') return many(filter.branches, refLabel);
+  if (id === 'branch') return many(filter.branches, (b) => (stashByHash.has(b) ? stashNames(b) : refLabel(b)));
   if (id === 'user') return many(filter.authors, (a) => (a === state?.me ? 'Me' : a));
   if (id === 'date') return filter.since || filter.until ? [filter.since && `since ${filter.since}`, filter.until && `until ${filter.until}`].filter(Boolean).join(', ') : undefined;
   return filter.lines ? `${filter.lines.path.split('/').pop()}:${filter.lines.start}${filter.lines.end > filter.lines.start ? '–' + filter.lines.end : ''}` : many(filter.paths, (p) => (p.split('/').pop() || p) + (filter.follow ? ' (renames)' : ''));
@@ -1261,15 +1281,24 @@ function highlight(text: string): string {
  * Ref pills in the commit's line colour. A local branch level with its upstream shows as one pill.
  * `max` limits the branch pills only: every tag shows.
  */
+/** The names of the stash entries of a commit: stash@{0}, or stash@{0}, stash@{2} for several. */
+const stashNames = (hash: string) => (stashByHash.get(hash) ?? []).map((s) => `stash@{${s.index}}`).join(', ');
+
 function pills(hash: string, c: string, max = 2): string {
   const refs = refsByHash.get(hash) ?? [];
   const detached = state && !state.branch && state.head === hash;
-  if (!refs.length && !detached) return '';
+  const stash = stashByHash.get(hash);
+  if (!refs.length && !detached && !stash) return '';
   const merged = new Set<string>();
   const out: string[] = [];
   // Branch names in the order of `out`, for the hint of the "+N" pill.
   const names: string[] = [];
   const tags: string[] = [];
+  if (stash) {
+    const tip = stash.map((s) => `stash@{${s.index}}: ${s.message}`).join('\n');
+    out.push(`<span class="pill stash" data-tip="${esc(`${tip}\nRight-click for stash actions`)}">${icons.stash}<span>${esc(stashNames(hash))}</span></span>`);
+    names.push(stashNames(hash));
+  }
   if (detached) {
     out.push(`<span class="pill head" style="--c:${c};--head-text:${textOn(c)}">HEAD</span>`);
     names.push('HEAD');
@@ -1611,7 +1640,15 @@ function selectionChanged(review = false): void {
   clearTimeout(reviewTimer);
   if (!review) return;
   const hashes = selectedHashes();
-  if (hashes.length) reviewTimer = window.setTimeout(() => post({ type: 'review', hashes }), 250);
+  if (hashes.length) reviewTimer = window.setTimeout(() => postReview(hashes), 250);
+}
+
+/** Reviews commits; a stash entry alone as the stash's review does, with its untracked files. */
+function postReview(hashes: string[], focus?: boolean): void {
+  // Entries of one commit hold the same changes: the newest one's review.
+  const stash = hashes.length === 1 ? stashByHash.get(hashes[0])?.[0] : undefined;
+  if (stash) stashAct('review', stash, focus);
+  else post({ type: 'review', hashes, ...(focus ? { focus } : {}) });
 }
 
 /** Selects the uncommitted-changes row (a double click or Enter reviews its files). */
@@ -1766,13 +1803,19 @@ list.addEventListener('contextmenu', (e) => {
     if (!localSelected) selectLocal();
     else clearTimeout(reviewTimer);
     const staged = state?.local.staged ?? 0;
+    const unstaged = state?.local.unstaged ?? 0;
+    const stash = (mode: StashMode) => () => state && post({ type: 'stashPush', root: state.root, mode });
+    const noStash = stateStale || !state?.head;
     showMenu(at.x, at.y, [
       { label: 'Review Changes', run: () => reviewNow(), key: 'Enter' },
       'sep',
       { label: `Commit Staged (${staged})…`, run: () => openCommitBox(), disabled: !staged },
       { label: `Amend Last Commit with Staged (${staged})…`, run: () => openCommitBox('amend'), disabled: !staged || !state?.head },
       'sep',
-      { label: 'Stash Changes…', run: () => state && post({ type: 'stashPush', root: state.root }), disabled: stateStale || !state?.head },
+      { label: 'Stash All Changes…', run: stash('all'), disabled: noStash },
+      // git's --keep-index: the entry takes the staged changes too, which also stay in place.
+      { label: `Stash All Changes, Keeping Staged in Place…`, run: stash('keepStaged'), disabled: noStash || !unstaged },
+      { label: `Stash Staged (${staged}) Only…`, run: stash('staged'), disabled: noStash || !staged },
     ]);
     return;
   }
@@ -1783,10 +1826,14 @@ list.addEventListener('contextmenu', (e) => {
   if (!selected.has(rows[i].hash)) selectRow(i, false, false);
   else clearTimeout(reviewTimer);
   list.focus();
-  // A branch or tag label gets that ref's own menu, the one the branch list shows.
+  // A branch or tag label gets that ref's own menu, the one the branch list shows; a stash entry the stash's.
   const ref = refAt(e.target);
+  const stashes = selected.size === 1 ? stashByHash.get(rows[i].hash) : undefined;
+  // Several entries of one commit: each one's items, named.
+  const stashItems = stashes?.flatMap((s, k): MenuItem[] => [...(k ? ['sep' as const] : []), ...stashMenu(s, stashes.length > 1)]);
   // (Without the branch list's shortcut hints: those keys don't act on the log.)
-  showMenu(at.x, at.y, ref ? refMenu(ref).map((it) => (it === 'sep' ? it : { ...it, key: undefined })) : commitMenu());
+  const items = ref ? refMenu(ref) : stashItems;
+  showMenu(at.x, at.y, items ? items.map((it) => (it === 'sep' || it.key === 'Enter' ? it : { ...it, key: undefined })) : commitMenu());
 });
 
 /** The selected commits in log order (newest first). One commit, the usual case, without a pass over every row. */
@@ -1876,7 +1923,7 @@ function reviewNow(): void {
     return;
   }
   const hashes = selectedHashes();
-  if (hashes.length) post({ type: 'review', hashes, focus: true });
+  if (hashes.length) postReview(hashes, true);
 }
 
 function goParent(): void {
@@ -2075,8 +2122,11 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       renderRows();
       renderSidebar();
       return;
-    case 'state':
+    case 'state': {
       noRepoMessage = '';
+      // The log showed a stash entry that is gone now (popped, dropped): back to the whole log.
+      // The stash isn't read while out of sight, or when reading it failed: the list stays as it was.
+      if (!m.state.stashes) m.state.stashes = !stateStale && state?.root === m.state.root ? state.stashes : [];
       state = m.state;
       searchIfChanged();
       stateStale = false;
@@ -2087,6 +2137,7 @@ window.addEventListener('message', (ev: MessageEvent<ToView>) => {
       renderFilters();
       renderRows();
       return;
+    }
     case 'log':
       loadingMore = false;
       firstLog = firstLog === null ? true : false;

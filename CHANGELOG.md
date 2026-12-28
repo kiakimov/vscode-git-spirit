@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.0
+
+- A click on a stash entry in the side bar shows it in the log as a branch's tip: its row,
+  marked `stash@{n}`, on the history of the commit it was made on (git's index and
+  untracked-files commits of the entry are left out). Its row in the log has the stash's menu,
+  with **Unstash (Pop)**; Enter or a double click reviews it as the stash, untracked files
+  included. Once the entry is popped or dropped, the log shows the whole history again.
+- The uncommitted-changes row's menu stashes all changes; all of them while the staged ones
+  also stay in place (git's `--keep-index`); or only the staged ones (git 2.35 or newer).
+- A stash entry's row counts its untracked files too. Several entries of one commit show
+  together on its row, each with its own items in the menu.
+
 ## 2.2.0
 
 - Stash: **Stash Changes…** in the menu of the log's uncommitted-changes row puts every file not
