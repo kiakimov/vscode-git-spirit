@@ -28,6 +28,10 @@ export function activate(ctx: vscode.ExtensionContext): void {
     // The uncommitted changes in the review tab: per-file actions and review comments, as in Flat Review.
     vscode.commands.registerCommand('git-spirit.stageFile', (uri?: unknown) => provider.stageFile(uri)),
     vscode.commands.registerCommand('git-spirit.unstageFile', (uri?: unknown) => provider.unstageFile(uri)),
+    // A file's header in the review tab: stages it from the unstaged block, unstages it from the staged one.
+    vscode.commands.registerCommand('git-spirit.toggleStaged', (uri?: unknown) => provider.toggleStaged(uri)),
+    vscode.commands.registerCommand('git-spirit.stageAll', () => provider.stageAll()),
+    vscode.commands.registerCommand('git-spirit.unstageAll', () => provider.unstageAll()),
     vscode.commands.registerCommand('git-spirit.discardFile', (uri?: unknown) => provider.discardFile(uri)),
     vscode.commands.registerCommand('git-spirit.stashFile', (uri?: unknown) => provider.stashFile(uri)),
     vscode.commands.registerCommand('git-spirit.openWorkingFile', (uri?: unknown) => provider.openWorkingFile(uri)),

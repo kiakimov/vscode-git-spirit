@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 
 import { openWebPage } from './browser';
 import { Layer, revUri, shortRef, WORKTREE } from './content';
-import { assertRev, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
+import { assertRev, type FileState, Git, GitError, INDEX, parseNameStatus, readableGitError } from './git';
 import { GraphLayout } from './graph';
 import type { Commit, FileChange, LogFilter, Palette, Ref, RemotePage, RepoState, RepoSummary, Stash, StashAction, StashMode, ToHost, ToView, Worktree } from './protocol';
 
@@ -67,6 +67,8 @@ export interface SessionHost {
   visible(session: RepoSession): boolean;
   /** A view shows this repository's commit list (not just its branches): the uncommitted-files row is on screen. */
   showsLog(session: RepoSession): boolean;
+  /** The review tab in front shows this repository's uncommitted changes: its title buttons follow them. */
+  reviewsLocal(session: RepoSession): boolean;
   /** A repository's branch, ahead/behind or conflict state changed. */
   summaryChanged(): void;
   /** git can't be run for this repository any more (or at all). */
@@ -215,7 +217,7 @@ export class RepoSession implements vscode.Disposable {
     if (this.localTimer) clearTimeout(this.localTimer);
     this.localTimer = setTimeout(() => {
       this.localTimer = undefined;
-      if (!this.host.showsLog(this)) {
+      if (!this.host.showsLog(this) && !this.host.reviewsLocal(this)) {
         const { conflicts, changed } = seen();
         if (conflicts !== this.conflictCount) this.scheduleRefresh(0);
         // A change seen marks the repository; no change seen is checked with git, as VS Code's Git
@@ -647,9 +649,54 @@ export class RepoSession implements vscode.Disposable {
     const state = await this.git.fileState(file);
     if (!state?.staged) return nothingTo('unstage', file);
     file = state.path;
-    const paths = [file, ...(state.staged === 'R' && state.stagedFrom ? [state.stagedFrom] : [])];
+    const paths = unstagePaths(state);
     for (const p of paths) if (!(await this.onePath('Unstage', p, false))) return;
     await this.fileAction(`Unstage ${file}`, () => this.git.run(['--literal-pathspecs', 'reset', '--quiet', '--', ...paths]));
+  }
+
+  /**
+   * Stages every unstaged change, untracked files included. A file in conflict is left alone: its
+   * markers are checked one file at a time (stageFile).
+   */
+  async stageAll(): Promise<void> {
+    const { settled, conflicted } = await this.uncommittedFiles();
+    const files = settled.filter((f) => f.unstaged).map((f) => f.path);
+    if (files.length) await this.fileAction('Stage all changes', () => this.withPaths(['add', '-A'], files));
+    else if (!conflicted.length) vscode.window.showInformationMessage('Nothing to stage.');
+    skippedConflicts(conflicted);
+  }
+
+  /**
+   * Moves every staged change back to the working tree, which stays as it is; a staged rename gives
+   * its old path back too. A file in conflict is left alone: git reset would end its conflict.
+   */
+  async unstageAll(): Promise<void> {
+    const { settled, conflicted } = await this.uncommittedFiles();
+    const files = settled.filter((f) => f.staged).flatMap(unstagePaths);
+    if (files.length) await this.fileAction('Unstage all changes', () => this.withPaths(['reset', '--quiet'], files));
+    else if (!conflicted.length) vscode.window.showInformationMessage('Nothing to unstage.');
+    skippedConflicts(conflicted);
+  }
+
+  /** The uncommitted files, those in conflict apart. */
+  private async uncommittedFiles(): Promise<{ settled: FileState[]; conflicted: string[] }> {
+    const all = [...(await this.git.uncommitted()).values()];
+    return { settled: all.filter((f) => !f.conflicted), conflicted: all.filter((f) => f.conflicted).map((f) => f.path) };
+  }
+
+  /**
+   * Runs a git command on these very paths: several runs for many paths, as a command line has a
+   * length limit (about 32K characters on Windows). Not --pathspec-from-file: that needs git 2.25.
+   */
+  private async withPaths(args: string[], paths: string[]): Promise<void> {
+    for (let i = 0; i < paths.length; ) {
+      const chunk: string[] = [];
+      for (let length = 0; i < paths.length && (!chunk.length || length + paths[i].length < 24000); i++) {
+        chunk.push(paths[i]);
+        length += paths[i].length + 1;
+      }
+      await this.git.run(['--literal-pathspecs', ...args, '--', ...chunk]);
+    }
   }
 
   /**
@@ -1759,6 +1806,18 @@ async function hasConflictMarkers(file: string): Promise<boolean> {
 }
 
 const hashOf = (content: string | Uint8Array): string => createHash('sha1').update(content).digest('hex');
+
+/** The paths an unstage of a file resets: a staged rename's old path too; a copy leaves its source alone. */
+function unstagePaths(state: FileState): string[] {
+  return [state.path, ...(state.staged === 'R' && state.stagedFrom ? [state.stagedFrom] : [])];
+}
+
+/** Says which files in conflict Stage All or Unstage All left alone. */
+function skippedConflicts(files: string[]): void {
+  if (!files.length) return;
+  const which = files.length === 1 ? `${files[0]} is` : `${files.length} files are`;
+  void vscode.window.showWarningMessage(`${which} in conflict and left as ${files.length === 1 ? 'it is' : 'they are'}: stage each one on its own once resolved.`);
+}
 
 /** Says a file has nothing a file action could act on. */
 function nothingTo(action: string, file: string): void {

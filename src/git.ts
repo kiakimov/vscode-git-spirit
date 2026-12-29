@@ -305,16 +305,23 @@ export class Git {
    * untracked file) has both of its states.
    */
   async uncommitted(): Promise<Map<string, FileState>> {
-    const out = await this.run(['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']);
+    // Renames whatever status.renames says: a staged rename then unstages whole, as the review shows it.
+    const out = await this.run(['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--renames', '--untracked-files=all']);
     const files = new Map<string, FileState>();
     const parts = out.split('\0');
     for (let i = 0; i < parts.length; i++) {
       const e = parts[i];
       if (e.length < 4) continue;
       const [x, y, p] = [e[0], e[1], e.slice(3)];
-      // A rename or copy in the index is followed by the path it came from.
-      const from = x === 'R' || x === 'C' ? parts[++i] : undefined;
+      // A rename or copy, in the index or the working tree, is followed by the path it came from.
+      const from = 'RC'.includes(x) || 'RC'.includes(y) ? parts[++i] : undefined;
+      const stagedFrom = 'RC'.includes(x) ? from : undefined;
       if (x === '!') continue;
+      // A rename in the working tree (its new path added with git add -N): the old path is gone there.
+      if (y === 'R' && !stagedFrom && from) {
+        const old = files.get(from) ?? { path: from, untracked: false, conflicted: false };
+        files.set(from, { ...old, unstaged: 'D' });
+      }
       const state = files.get(p) ?? { path: p, untracked: false, conflicted: false };
       if (x === '?') {
         state.untracked = true;
@@ -325,7 +332,7 @@ export class Git {
         if (conflicted) state.unstaged = 'U';
         else {
           if (x !== ' ') state.staged = x;
-          if (from) state.stagedFrom = from;
+          if (stagedFrom) state.stagedFrom = stagedFrom;
           if (y !== ' ') state.unstaged = y;
         }
       }

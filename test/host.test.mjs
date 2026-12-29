@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, appendFileSync, realpathSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, appendFileSync, realpathSync, renameSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import Module, { createRequire } from 'module';
@@ -1634,6 +1634,209 @@ test('from the review of uncommitted changes: stage, unstage and discard a file;
     restore();
     g('reset', '-q', '--hard');
     rmSync(path.join(repo, 'untracked-one.txt'), { force: true });
+  }
+});
+
+test('a file header in the review of uncommitted changes: stage or unstage by its block; discard only from the unstaged block', async () => {
+  const restore = liveReviewTabs();
+  const [a, b] = g('ls-files').split('\n').filter((f) => !f.includes('/'));
+  const info = () => vlog.filter((l) => l[0] === 'info').map((l) => l[1]).join('\n');
+  const cached = () => g('diff', '--cached', '--name-only').split('\n').filter(Boolean).sort();
+  /** What a file's header button gets: its right side, its left one for a deletion (VS Code's modifiedUri ?? originalUri). */
+  const header = (file, layer) => {
+    const sideOf = (u) => (u.scheme === 'file' ? { layer: 'unstaged', file: path.relative(repo, u.path) } : query(u));
+    const found = reviewed().resources.map(([, l, r]) => r ?? l).find((u) => u && sideOf(u).layer === layer && sideOf(u).file === file);
+    ok(found, `${file} in the ${layer} block`);
+    return found;
+  };
+  const toggle = (file, layer) => globalThis.__commands['git-spirit.toggleStaged'](header(file, layer));
+  try {
+    appendFileSync(path.join(repo, a), 'an edit\n');
+    await send({ type: 'reviewLocal', focus: true });
+    await toggle(a, 'unstaged');
+    eq(cached(), [a], 'staged from the unstaged block');
+    await toggle(a, 'staged');
+    eq(cached(), [], 'unstaged from the staged block');
+
+    // Partly staged: from the staged block it all goes back, from the unstaged one the rest is staged.
+    g('add', a);
+    appendFileSync(path.join(repo, a), 'a second edit\n');
+    await send({ type: 'reviewLocal', focus: true });
+    await toggle(a, 'staged');
+    eq([cached(), g('diff', '--name-only')], [[], a], 'nothing staged, the working copy as it was');
+    g('add', a);
+    appendFileSync(path.join(repo, a), 'a third edit\n');
+    await send({ type: 'reviewLocal', focus: true });
+    await toggle(a, 'unstaged');
+    eq([cached(), g('diff', '--name-only')], [[a], ''], 'the rest staged too');
+
+    // Discard from the staged block: the unstaged change it would drop shows in the other block.
+    appendFileSync(path.join(repo, a), 'unstaged tail\n');
+    await send({ type: 'reviewLocal', focus: true });
+    vlog.length = 0;
+    await globalThis.__commands['git-spirit.discardFile'](header(a, 'staged'));
+    ok(readFileSync(path.join(repo, a), 'utf8').endsWith('unstaged tail\n'), 'the unstaged change stays');
+    ok(/Discard drops unstaged changes/.test(info()), 'says why');
+    g('reset', '-q', '--hard');
+
+    // A deletion: the header gives its left side.
+    rmSync(path.join(repo, b));
+    await send({ type: 'reviewLocal', focus: true });
+    await toggle(b, 'unstaged');
+    eq(cached(), [b], 'the deletion is staged');
+    await toggle(b, 'staged');
+    eq(cached(), [], 'and unstaged');
+    g('reset', '-q', '--hard');
+
+    // A staged rename unstages whole even where git status doesn't look for renames: no deletion left staged.
+    g('config', 'status.renames', 'false');
+    g('mv', a, 'header-moved.txt');
+    await send({ type: 'reviewLocal', focus: true });
+    await toggle('header-moved.txt', 'staged');
+    eq(cached(), [], 'both paths left the index');
+  } finally {
+    restore();
+    try {
+      g('config', '--unset', 'status.renames');
+    } catch {
+      // Never set: the test stopped before.
+    }
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'header-moved.txt'), { force: true });
+  }
+});
+
+test('Stage All and Unstage All in the review of uncommitted changes: files in conflict left alone; title buttons by what there is', async () => {
+  const restore = liveReviewTabs();
+  const [a, b] = g('ls-files').split('\n').filter((f) => !f.includes('/'));
+  const branch = g('symbolic-ref', '--short', 'HEAD');
+  const head = g('rev-parse', 'HEAD');
+  const untracked = path.join(repo, 'stage-all-new.txt');
+  const said = (kind) => vlog.filter((l) => l[0] === kind).map((l) => l[1]).join('\n');
+  const cached = () => g('diff', '--cached', '--name-only').split('\n').filter(Boolean).sort();
+  /** The title buttons' context keys, as last set: [Stage All shows, Unstage All shows]. */
+  const keys = async () => {
+    vlog.length = 0;
+    await provider.syncReviewState();
+    const set = (k) => vlog.find((l) => l[0] === 'command' && l[1] === 'setContext' && l[2] === k)?.[3];
+    return [set('git-spirit.reviewHasUnstaged'), set('git-spirit.reviewHasStaged')];
+  };
+  try {
+    appendFileSync(path.join(repo, a), 'an edit\n');
+    rmSync(path.join(repo, b));
+    writeFileSync(untracked, 'new\n');
+    await send({ type: 'reviewLocal', focus: true });
+    eq(await keys(), ['true', 'false'], 'Stage All only');
+    await globalThis.__commands['git-spirit.stageAll']();
+    eq([cached(), g('diff', '--name-only')], [[a, b, 'stage-all-new.txt'].sort(), ''], 'an edit, a deletion and an untracked file');
+    ok(!reviewed().resources.some(([, , r]) => r?.scheme === 'file'), 'the review shows them staged');
+    eq(await keys(), ['false', 'true'], 'Unstage All only');
+    await globalThis.__commands['git-spirit.unstageAll']();
+    eq(cached(), [], 'all unstaged');
+    ok(existsSync(untracked) && readFileSync(path.join(repo, a), 'utf8').endsWith('an edit\n'), 'the working tree stays');
+    g('reset', '-q', '--hard');
+    rmSync(untracked);
+
+    // A staged rename gives its old path back; with both kinds of change, both buttons.
+    g('mv', a, 'stage-all-renamed.txt');
+    appendFileSync(path.join(repo, b), 'unstaged\n');
+    await send({ type: 'reviewLocal', focus: true });
+    eq(await keys(), ['true', 'true']);
+    await globalThis.__commands['git-spirit.unstageAll']();
+    eq(cached(), [], 'both paths left the index');
+    ok(existsSync(path.join(repo, 'stage-all-renamed.txt')), 'the renamed file stays');
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'stage-all-renamed.txt'));
+
+    // A rename in the working tree (git add -N): both paths staged, no made-up path from the old one.
+    renameSync(path.join(repo, a), path.join(repo, 'stage-all-intent.txt'));
+    g('add', '-N', 'stage-all-intent.txt');
+    eq([...(await provider.sessions.get(repo).git.uncommitted()).keys()].sort(), [a, 'stage-all-intent.txt'].sort(), 'the old path is a file of its own');
+    await send({ type: 'reviewLocal', focus: true });
+    await globalThis.__commands['git-spirit.stageAll']();
+    const bothPaths = g('diff', '--cached', '--name-only', '--no-renames').split('\n').sort();
+    eq([bothPaths, g('diff', '--name-only')], [[a, 'stage-all-intent.txt'].sort(), ''], 'the rename is staged');
+    g('reset', '-q', '--hard');
+    rmSync(path.join(repo, 'stage-all-intent.txt'), { force: true });
+
+    // An untracked file made outside, with no log on screen: Stage All shows, from VS Code Git's notice alone.
+    appendFileSync(path.join(repo, a), 'staged\n');
+    g('add', a);
+    await send({ type: 'reviewLocal', focus: true });
+    eq(await keys(), ['false', 'true']);
+    writeFileSync(untracked, 'new\n');
+    vlog.length = 0;
+    provider.sessions.get(repo).scheduleLocalRefresh(0, () => ({ conflicts: 0, changed: true }));
+    const shown = () => vlog.some((l) => l[1] === 'setContext' && l[2] === 'git-spirit.reviewHasUnstaged' && l[3] === 'true');
+    for (let i = 0; i < 100 && !shown(); i++) await new Promise((r) => setTimeout(r, 20));
+    ok(shown(), 'Stage All shows');
+    g('reset', '-q', '--hard');
+    rmSync(untracked);
+
+    // Nothing to act on: says so.
+    vlog.length = 0;
+    await globalThis.__commands['git-spirit.stageAll']();
+    await globalThis.__commands['git-spirit.unstageAll']();
+    ok(/Nothing to stage\./.test(said('info')) && /Nothing to unstage\./.test(said('info')), said('info'));
+    eq(await keys(), ['false', 'false'], 'no title buttons');
+
+    // A file in conflict: neither stages it (its markers) nor unstages it (git reset would end the conflict).
+    g('checkout', '-qb', 'stage-all-side');
+    writeFileSync(path.join(repo, a), 'side\n');
+    g('commit', '-qam', 'side');
+    g('checkout', '-q', branch);
+    writeFileSync(path.join(repo, a), 'main\n');
+    g('commit', '-qam', 'main');
+    assert.throws(() => execFileSync('git', ['merge', '-q', 'stage-all-side'], { cwd: repo, stdio: 'ignore' }), 'the merge stops on a conflict');
+    appendFileSync(path.join(repo, b), 'edit\n');
+    await send({ type: 'reviewLocal', focus: true });
+    vlog.length = 0;
+    const stagedEdits = () => g('diff', '--cached', '--name-only', '--diff-filter=M').split('\n');
+    await globalThis.__commands['git-spirit.stageAll']();
+    ok(stagedEdits().includes(b), `${b} staged`);
+    eq(g('diff', '--name-only', '--diff-filter=U'), a, 'still in conflict');
+    ok(/is in conflict and left as it is/.test(said('warning')), 'says which was left');
+    await globalThis.__commands['git-spirit.unstageAll']();
+    ok(!stagedEdits().includes(b), `${b} unstaged`);
+    eq(g('diff', '--name-only', '--diff-filter=U'), a, 'still in conflict');
+    eq(await keys(), ['true', 'false'], 'the conflict counts for neither button');
+  } finally {
+    restore();
+    g('reset', '-q', '--hard', head);
+    if (g('branch', '--list', 'stage-all-side')) g('branch', '-q', '-D', 'stage-all-side');
+    rmSync(untracked, { force: true });
+    rmSync(path.join(repo, 'stage-all-renamed.txt'), { force: true });
+    rmSync(path.join(repo, 'stage-all-intent.txt'), { force: true });
+  }
+});
+
+test('the review of a commit: no file buttons, and its files are not acted on', async () => {
+  const restore = liveReviewTabs();
+  const file = g('ls-files').split('\n')[0];
+  const info = () => vlog.filter((l) => l[0] === 'info').map((l) => l[1]).join('\n');
+  try {
+    appendFileSync(path.join(repo, file), 'an edit\n');
+    await send({ type: 'review', hashes: [g('rev-parse', 'HEAD')], focus: true });
+    const [, left, right] = reviewed().resources[0];
+    vlog.length = 0;
+    await globalThis.__commands['git-spirit.toggleStaged'](right ?? left);
+    await globalThis.__commands['git-spirit.discardFile'](right ?? left);
+    await globalThis.__commands['git-spirit.stageAll']();
+    await globalThis.__commands['git-spirit.unstageAll']();
+    eq([g('diff', '--cached', '--name-only'), g('diff', '--name-only')], ['', file], 'nothing staged, nothing discarded');
+    ok(/acts on the files of the review of uncommitted changes/.test(info()) && /from the review of uncommitted changes/.test(info()), info());
+    vlog.length = 0;
+    await provider.syncReviewState();
+    eq(vlog.filter((l) => l[1] === 'setContext' && /^git-spirit\.reviewHas/.test(l[2])).map((l) => l[3]), ['false', 'false'], 'no title buttons');
+
+    // Every new button needs the review of uncommitted changes in front.
+    const { menus } = JSON.parse(readFileSync('package.json', 'utf8')).contributes;
+    const buttons = [...menus['multiDiffEditor/resource/title'], ...menus['editor/title'].filter((i) => /^git-spirit\.(un)?stageAll$/.test(i.command))];
+    eq(buttons.length, 5);
+    for (const i of buttons) ok(/(^| && )git-spirit\.reviewUncommitted( && |$)/.test(i.when), `${i.command}: ${i.when}`);
+  } finally {
+    restore();
+    g('reset', '-q', '--hard');
   }
 });
 

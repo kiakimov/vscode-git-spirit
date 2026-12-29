@@ -2,7 +2,7 @@
   "name": "git-spirit",
   "displayName": "Git Spirit — Git Log, Commit Graph & Change Review",
   "description": "See your repository as a metro map: commit graph, branch tree, every change of a commit in one review tab, conflict resolution, cherry-pick, rebase and more, with your branches in the side bar.",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "publisher": "kiakimov",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -22,6 +22,9 @@
   "engines": {
     "vscode": "^1.106.0"
   },
+  "enabledApiProposals": [
+    "contribMultiDiffEditorMenus"
+  ],
   "categories": [
     "SCM Providers",
     "Visualization"
@@ -147,6 +150,24 @@
       {
         "command": "git-spirit.unstageFile",
         "title": "Unstage File",
+        "category": "Git Spirit",
+        "icon": "$(circle-slash)"
+      },
+      {
+        "command": "git-spirit.toggleStaged",
+        "title": "Stage or Unstage File",
+        "category": "Git Spirit",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "git-spirit.stageAll",
+        "title": "Stage All Changes",
+        "category": "Git Spirit",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "git-spirit.unstageAll",
+        "title": "Unstage All Changes",
         "category": "Git Spirit",
         "icon": "$(circle-slash)"
       },
@@ -309,6 +330,18 @@
           "when": "false"
         },
         {
+          "command": "git-spirit.toggleStaged",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.stageAll",
+          "when": "false"
+        },
+        {
+          "command": "git-spirit.unstageAll",
+          "when": "false"
+        },
+        {
           "command": "git-spirit.discardFile",
           "when": "false"
         },
@@ -434,30 +467,32 @@
           "group": "7_git_spirit"
         }
       ],
-      "editor/title": [
+      "multiDiffEditor/resource/title": [
         {
           "command": "git-spirit.commentOnFile",
-          "when": "git-spirit.canComment && git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState",
-          "group": "navigation@-6"
-        },
-        {
-          "command": "git-spirit.stageFile",
-          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(unstaged|partial|untracked|conflicted)$/",
-          "group": "navigation@-4"
-        },
-        {
-          "command": "git-spirit.unstageFile",
-          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(staged|partial)$/",
-          "group": "navigation@-3"
+          "when": "git-spirit.reviewUncommitted && git-spirit.canComment",
+          "group": "navigation@1"
         },
         {
           "command": "git-spirit.discardFile",
-          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(unstaged|partial|untracked)$/",
+          "when": "git-spirit.reviewUncommitted",
+          "group": "navigation@2"
+        },
+        {
+          "command": "git-spirit.toggleStaged",
+          "when": "git-spirit.reviewUncommitted",
+          "group": "navigation@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "git-spirit.stageAll",
+          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.reviewHasUnstaged",
           "group": "navigation@-2"
         },
         {
-          "command": "git-spirit.openWorkingFile",
-          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.fileState =~ /^(unstaged|partial|untracked|conflicted|staged)$/",
+          "command": "git-spirit.unstageAll",
+          "when": "git-spirit.reviewUncommitted && activeEditor == multiDiffEditor && git-spirit.reviewHasStaged",
           "group": "navigation@-1"
         },
         {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.4.0
+
+- In the review of uncommitted changes, each file's header has **Comment on File**, **Discard
+  Unstaged Changes** and **Stage or Unstage File** (staged from the unstaged block, unstaged
+  from the staged one). They need VS Code to allow a proposed API: add
+  `"enable-proposed-api": ["kiakimov.git-spirit"]` to `~/.vscode/argv.json` and restart.
+- The tab's title bar has **Stage All Changes** and **Unstage All Changes**, each only while it
+  has something to do; files in conflict are left alone. The per-file buttons that title bar
+  showed for the file in front are gone: they are on the files' headers and in the right-click
+  menu.
+- Discard Unstaged Changes refuses on a file of the staged block: its unstaged change shows in
+  the other block.
+- Unstage File takes a staged rename out of the index whole, also with `status.renames` off; it
+  used to leave the old path's deletion staged. A rename in the working tree (its new path added
+  with `git add -N`) no longer shows up as a made-up file named after the end of its old path.
+
 ## 2.3.0
 
 - A click on a stash entry in the side bar shows it in the log as a branch's tip: its row,

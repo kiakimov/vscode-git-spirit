@@ -83,8 +83,26 @@ restored or cherry-picked.
 The review of uncommitted changes works on its files as [Flat Review](https://github.com/kiakimov/vscode-flat-review)
 does. Right-click inside a file's diff for **Stage File**, **Unstage File**, **Discard Unstaged
 Changes** (an untracked file goes to the trash), **Stash File…**, **Open File** and **Comment
-on File**; the same buttons, but for Stash File, show in the tab's title bar for the file in
-front, when VS Code tells which one it is. The review then shows the files as they are.
+on File**. The review then shows the files as they are.
+
+Each file's header in that review has buttons of its own, next to VS Code's Open File:
+**Comment on File**, **Discard Unstaged Changes** and **Stage or Unstage File**, which stages a
+file of the unstaged block and unstages a file of the staged block. VS Code shows the same
+buttons on every header: Discard refuses on a file of the staged block, whose unstaged change shows
+in the other block, and on a file with nothing to discard. The tab's title bar has **Stage All
+Changes** while there is something to stage, and **Unstage All Changes** while something is
+staged; both leave files in conflict alone. None of these buttons show in the review of a commit.
+
+The header buttons use a VS Code API that is still a proposal (`contribMultiDiffEditorMenus`):
+VS Code shows them only once told to, in `~/.vscode/argv.json` (**Preferences: Configure Runtime
+Arguments**), and restarted:
+
+```jsonc
+"enable-proposed-api": ["kiakimov.git-spirit"]
+```
+
+Without it, the right-click menu and the title bar buttons still work.
+
 Stash File puts all of the file's changes, staged or not, in the stash under the message you
 give. It refuses while another file is staged (git would stash that file's staged change too) and
 for a staged deletion or rename (git can't take those out alone): stash every change instead. With [OpenCode](https://github.com/kiakimov/vscode-opencode) (`kiakimov.opencode`)

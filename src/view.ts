@@ -141,8 +141,8 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   readonly comments: ReviewComments;
   /** OpenCode, when installed: the log tab and the repository list offer a new chat in a repository. */
   private readonly openCode = new OpenCodeSink();
-  /** Of several file-state checks under way, only the last one sets the context key. */
-  private fileStateRun = 0;
+  /** Of several checks of the review's files under way, only the last one sets the context keys. */
+  private reviewStateRun = 0;
   /** The GitHub Actions runs of the workspace's GitHub repositories, for the side bar view. */
   readonly actions: ActionsMonitor;
 
@@ -169,14 +169,13 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
       sink,
       this.log,
     );
-    this.reviewTab.onDidChange = () => void this.syncFileState();
+    this.reviewTab.onDidChange = () => void this.syncReviewState();
     this.openCodeChanged();
     this.disposables.push(
       this.actions,
       sink,
       this.comments,
       vscode.extensions.onDidChange(() => this.openCodeChanged()),
-      vscode.window.onDidChangeActiveTextEditor(() => this.syncFileState()),
       this.log,
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.discover()),
       vscode.workspace.onDidChangeConfiguration((e) => this.configChanged(e)),
@@ -193,7 +192,7 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   async filesChanged(session: RepoSession, byGitSpirit: boolean, refocus?: () => void): Promise<void> {
     this.onIndexChanged?.(session.root);
     void this.comments.repoChanged(session.root);
-    void this.syncFileState();
+    if (session.root === this.reviewTab.local) void this.syncReviewState();
     // Staged, discarded or committed by Git Spirit: the review tab shows the files as they are now.
     if (byGitSpirit && this.reviewTab.local === session.root) {
       const since = this.reviewTab.mark();
@@ -478,6 +477,10 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   showsLog(session: RepoSession): boolean {
     return [...this.views.values()].some((v) => v.session === session && v.visible() && v.mode !== 'sidebar');
+  }
+
+  reviewsLocal(session: RepoSession): boolean {
+    return this.reviewTab.active && this.reviewTab.local === session.root;
   }
 
   summaryChanged(): void {
@@ -1046,16 +1049,17 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   /**
    * The uncommitted file a command from the review tab acts on: a side of a diff the review of
-   * uncommitted changes shows, the one the menu was opened on. From a title button (which gets the
-   * tab, not a file), the file in front of it. Any other file is refused: the menus' context keys
-   * are the window's, so a command may come from another editor. `layer`: the change of that side.
+   * uncommitted changes shows, the one the menu was opened on; from a file's header button, its
+   * right side (its left one for a deletion). Without one, the file in front of the tab. Any other
+   * file is refused: the menus' context keys are the window's, so a command may come from another
+   * editor. `layer`: the change of that side.
    */
-  private localFileOf(arg: unknown, quiet = false): { root: string; file: string; layer: Layer } | undefined {
+  private localFileOf(arg: unknown): { root: string; file: string; layer: Layer } | undefined {
     const root = this.reviewTab.local;
     const fromMenu = arg instanceof vscode.Uri && (arg.scheme === SCHEME || arg.scheme === 'file');
     const uri = fromMenu ? arg : this.reviewTab.active ? vscode.window.activeTextEditor?.document.uri : undefined;
     const found = root && uri && this.reviewTab.shows(uri) ? this.localSide(root, uri) : undefined;
-    if (!found && !quiet) vscode.window.showInformationMessage('Git Spirit acts on the files of the review of uncommitted changes: right-click inside one of its diffs.');
+    if (!found) vscode.window.showInformationMessage('Git Spirit acts on the files of the review of uncommitted changes: right-click inside one of its diffs.');
     return found;
   }
 
@@ -1081,9 +1085,43 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (f) await (await this.session(f.root)).unstageFile(f.file);
   }
 
+  /** The file's header button: what its block shows moves to the other block. */
+  async toggleStaged(arg: unknown): Promise<void> {
+    const f = this.localFileOf(arg);
+    if (!f) return;
+    const session = await this.session(f.root);
+    await (f.layer === 'unstaged' ? session.stageFile(f.file) : session.unstageFile(f.file));
+  }
+
+  async stageAll(): Promise<void> {
+    const root = this.localRoot();
+    if (root) await (await this.session(root)).stageAll();
+  }
+
+  async unstageAll(): Promise<void> {
+    const root = this.localRoot();
+    if (root) await (await this.session(root)).unstageAll();
+  }
+
+  /** The repository whose uncommitted changes the review tab shows; says so when it shows none. */
+  private localRoot(): string | undefined {
+    const root = this.reviewTab.local;
+    if (!root) vscode.window.showInformationMessage('Git Spirit stages and unstages all files from the review of uncommitted changes.');
+    return root;
+  }
+
+  /**
+   * Drops the unstaged change of a file. Not from its staged block: that change shows in the other
+   * block, and the user would discard what they don't see.
+   */
   async discardFile(arg: unknown): Promise<void> {
     const f = this.localFileOf(arg);
-    if (f) await (await this.session(f.root)).discardFile(f.file);
+    if (!f) return;
+    if (f.layer === 'staged') {
+      vscode.window.showInformationMessage(`Discard drops unstaged changes: use it on ${f.file} in the unstaged block.`);
+      return;
+    }
+    await (await this.session(f.root)).discardFile(f.file);
   }
 
   async stashFile(arg: unknown): Promise<void> {
@@ -1111,19 +1149,18 @@ export class LogViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
   }
 
   /**
-   * git-spirit.fileState: the uncommitted state of the file in front in the review of uncommitted
-   * changes (staged, unstaged, partial, untracked, conflicted), for its title buttons.
+   * git-spirit.reviewHasUnstaged and git-spirit.reviewHasStaged: whether the repository the review
+   * of uncommitted changes shows has files Stage All or Unstage All would act on, for its title
+   * buttons. Files in conflict count for neither: those buttons leave them alone.
    */
-  private async syncFileState(): Promise<void> {
-    const run = ++this.fileStateRun;
+  private async syncReviewState(): Promise<void> {
+    const run = ++this.reviewStateRun;
     const local = this.reviewTab.active ? this.reviewTab.local : undefined;
-    const f = local ? this.localFileOf(undefined, true) : undefined;
-    let state = '';
-    if (f && f.root === local) {
-      const s = await this.sessions.get(f.root)?.git.fileState(f.file).catch(() => undefined);
-      state = !s ? '' : s.conflicted ? 'conflicted' : s.staged && s.unstaged ? 'partial' : s.untracked ? 'untracked' : s.staged ? 'staged' : 'unstaged';
-    }
-    if (run === this.fileStateRun) void vscode.commands.executeCommand('setContext', 'git-spirit.fileState', state);
+    const files = local ? await this.sessions.get(local)?.git.uncommitted().catch(() => undefined) : undefined;
+    const settled = [...(files?.values() ?? [])].filter((f) => !f.conflicted);
+    if (run !== this.reviewStateRun) return;
+    void vscode.commands.executeCommand('setContext', 'git-spirit.reviewHasUnstaged', settled.some((f) => !!f.unstaged));
+    void vscode.commands.executeCommand('setContext', 'git-spirit.reviewHasStaged', settled.some((f) => !!f.staged));
   }
 
   /** Opens a file version from the review tab in an editor of its own; the working copy as it is. */
